@@ -32,7 +32,7 @@ const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, de
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
 // ---- parseAmount: what is typed in an amount box ----
-const amounts = { '12.50': 12.5, '£1,234.50': 1234.5, '£ 3': 3, ' 7 ': 7, '.5': 0.5, '12.': 12, '0': 0, '1,234,567.89': 1234567.89,
+const amounts = { '12.50': 12.5, '12.556': 12.56, '0.004': 0, '0.005': 0.01, '£1,234.50': 1234.5, '£ 3': 3, ' 7 ': 7, '.5': 0.5, '12.': 12, '0': 0, '1,234,567.89': 1234567.89,
   '': 0, '   ': 0, '£': 0 };   // a lone £ is an empty box
 Object.keys(amounts).forEach(t => test(`amount "${t}" is ${amounts[t]}`, () => assert.strictEqual(parseAmount(t), amounts[t])));
 test('no amount at all is 0', () => { assert.strictEqual(parseAmount(null), 0); assert.strictEqual(parseAmount(undefined), 0); });

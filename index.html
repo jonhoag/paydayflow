@@ -579,7 +579,7 @@
         </div>
         <div>
           <label for="inpMerchant" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Where / Description</label>
-          <input id="inpMerchant" type="text" enterkeyhint="done" placeholder="e.g. Waitrose, YouTube" data-enter="btnSubmitTx"
+          <input id="inpMerchant" type="text" autocapitalize="words" enterkeyhint="done" placeholder="e.g. Waitrose, YouTube" data-enter="btnSubmitTx"
                  class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="inpMerchantErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
@@ -723,7 +723,7 @@
         </div>
         <div>
           <label for="editTxDesc" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Where / Description</label>
-          <input id="editTxDesc" type="text" enterkeyhint="done" data-enter="btnSaveEditTx"
+          <input id="editTxDesc" type="text" autocapitalize="words" enterkeyhint="done" data-enter="btnSaveEditTx"
                  class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="editTxDescErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
@@ -773,7 +773,7 @@
         <div>
           <p id="lblIOweWho" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Who paid?</p>
           <div id="iOweWho" role="group" aria-labelledby="lblIOweWho" class="flex flex-wrap gap-1.5 text-xs font-semibold"></div>
-          <input id="iOweName" type="text" autocomplete="off" placeholder="Their name" aria-label="Their name"
+          <input id="iOweName" type="text" autocapitalize="words" autocomplete="off" placeholder="Their name" aria-label="Their name"
                  class="hidden mt-2 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="iOweNameErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
@@ -832,7 +832,7 @@
         </div>
         <div>
           <label for="inpBudName" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Name</label>
-          <input id="inpBudName" type="text" enterkeyhint="done" placeholder="e.g. Comedy, Petrol" data-enter="budSaveBtn"
+          <input id="inpBudName" type="text" autocapitalize="words" enterkeyhint="done" placeholder="e.g. Comedy, Petrol" data-enter="budSaveBtn"
                  class="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="inpBudNameErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
@@ -856,6 +856,11 @@
         <h3 id="nmTitle" class="text-sm font-bold text-slate-900 dark:text-white">Start new month</h3>
         <button data-action="closeNewMonthModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
+      <div id="nmWaiting" class="hidden rounded-xl px-3 py-2.5 text-xs bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center gap-3">
+        <span id="nmWaitingText" class="flex-1"></span>
+        <button id="nmSendBtn" data-action="sendWaitingBeforeNewMonth" class="h-9 px-3 rounded-lg font-bold whitespace-nowrap disabled:opacity-60" style="background:#F59E0B;color:#0B0F19">Send now</button>
+      </div>
+      <p id="nmMsg" class="hidden"></p>
 
       <div class="space-y-3 text-xs">
         <div>
@@ -916,6 +921,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=91fae22874"></script>
-  <script src="app.js?v=4403060683"></script>
+  <script src="app.js?v=56129d1d2b"></script>
 </body>
 </html>

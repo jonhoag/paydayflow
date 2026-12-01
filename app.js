@@ -833,10 +833,23 @@ let soArmed = null, soArmTimer = null, soBusy = false;
 function justSignedOut() {
   return ssGet(SIGNED_OUT_FLAG) === '1';
 }
-function setSoMessage(text) {
-  const el = document.getElementById('soMsg');
+// A red line in a sheet (`id`), hidden when there is nothing to say.
+function setSheetMessage(id, text) {
+  const el = document.getElementById(id);
   el.textContent = text || '';
   el.className = text ? 'text-xs rounded-xl px-3 py-2 bg-rose-500/10 text-rose-600 dark:text-rose-400' : 'hidden';
+}
+const setSoMessage = text => setSheetMessage('soMsg', text);
+// "Send now" for the spends waiting on this device (a tap, so ones set aside are tried again too). `say` shows what
+// is still left; `loseWords` ends the line about a spend the sheet didn't take.
+async function sendWaitingNow(btn, say, loseWords) {
+  if (navigator.onLine === false) { say('Still offline. Try again when you have signal.'); return; }
+  say('');
+  btn.textContent = 'Sending…';
+  retrySetAside();
+  try { await flushOutbox(); } finally { btn.textContent = 'Send now'; }
+  const left = loadOutbox();
+  if (left.length) say(left.some(x => x.setAside) ? "Your sheet didn't take one of them, so it is still here. " + loseWords : "Couldn't send them yet. Try again in a moment.");
 }
 function renderSignOutModal() {
   const waiting = loadOutbox().length;
@@ -877,21 +890,12 @@ function closeSignOutModal() {
   clearTimeout(soArmTimer);
 }
 async function sendWaitingBeforeSignOut() {
-  if (navigator.onLine === false) { setSoMessage('Still offline. Try again when you have signal.'); return; }
-  const btn = document.getElementById('soSendBtn');
+  if (soBusy) return;
   soBusy = true;
   soArmed = null;
-  setSoMessage('');
   renderSignOutModal();
-  btn.textContent = 'Sending…';
-  retrySetAside();   // a tap: spends set aside are tried too
-  try { await flushOutbox(); } finally {
-    soBusy = false;
-    btn.textContent = 'Send now';
-  }
+  try { await sendWaitingNow(document.getElementById('soSendBtn'), setSoMessage, 'Signing out would lose it.'); } finally { soBusy = false; }
   renderSignOutModal();
-  const left = loadOutbox();
-  if (left.length) setSoMessage(left.some(x => x.setAside) ? "Your sheet didn't take one of them, so it is still here. Signing out would lose it." : "Couldn't send them yet. Try again in a moment.");
 }
 // Every saved key of this app goes, except the preferences above and, for a plain sign-out, the fingerprint link.
 function clearThisDevice(forget) {
@@ -2892,13 +2896,14 @@ window.addEventListener('storage', e => {
     }
 
     // What was typed in an amount box, as a number: "12.50", "£1,234.50" and " 7 " work; 0 when empty; NaN for anything
-    // else ("12,50", "-4", "12.5e3"), so a typo is never saved as some other amount. (Spend / Refund says which way it
-    // goes. The boxes are text with a decimal keypad, so a mouse wheel can't change them by accident.)
+    // else ("12,50", "-4", "12.5e3"), so a typo is never saved as some other amount. Rounded to the penny, as the sheet
+    // keeps it: "0.004" is 0 (no amount), so it can't pass the checks and save as £0.00. (Spend / Refund says which way
+    // it goes. The boxes are text with a decimal keypad, so a mouse wheel can't change them by accident.)
     function parseAmount(raw) {
       let t = String(raw == null ? '' : raw).trim().replace(/^£\s*/, '');
       if (t === '') return 0;
       if (/^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(t)) t = t.replace(/,/g, '');   // thousands commas
-      return /^(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+      return /^(\d+\.?\d*|\.\d+)$/.test(t) ? +Number(t).toFixed(2) : NaN;
     }
     function amountIn(id) { return parseAmount(document.getElementById(id).value); }
     // An amount box that must hold a real amount: its value, or null after saying what is wrong (`needed`: 0 won't do).
@@ -3281,7 +3286,7 @@ window.addEventListener('storage', e => {
 
       container.innerHTML = customSplitEntries.map((entry, idx) => `
         <div class="flex items-center gap-2">
-          <input type="text" value="${esc(entry.person)}" placeholder="Name (e.g. Sam)" aria-label="Name" data-input="updatePersonRowName" data-idx="${idx}"
+          <input type="text" autocapitalize="words" value="${esc(entry.person)}" placeholder="Name (e.g. Sam)" aria-label="Name" data-input="updatePersonRowName" data-idx="${idx}"
                  class="split-name w-32 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-white capitalize" />
           <div class="relative flex-1">
             <span class="absolute left-2.5 top-1.5 text-slate-500 dark:text-slate-400 text-xs tabular-nums">£</span>
@@ -3419,7 +3424,7 @@ window.addEventListener('storage', e => {
     // What the card owes (0 if nothing, or if it is in credit): what "Whole" pays, and the most a payment may be.
     const cardOwes = card => Math.max(0, -balanceOf(card));
     // The amount the sheet would pay now, to the penny: the whole balance, or what is typed (NaN if not an amount).
-    const payAmountNow = () => payWhole ? cardOwes(payCard) : +amountIn('payAmount').toFixed(2);
+    const payAmountNow = () => payWhole ? cardOwes(payCard) : amountIn('payAmount');
     const payWaiting = card => loadOutbox().find(x => x.payload && x.payload.payFrom && x.payload.account === card);
 
     function openPayCard(card) {
@@ -3491,7 +3496,6 @@ window.addEventListener('storage', e => {
       if (!payWhole && checkedAmount('payAmount', true) === null) return;
       const amt = payAmountNow();   // to the penny, as the button shows it
       if (amt > owes) return showFieldError('payAmount', `That's more than ${accountCard(payCard).name} owes (${fmtGBP(owes)})`);
-      if (!payWhole && !(amt > 0)) return showFieldError('payAmount', 'Add the amount');   // less than a penny
       if (!(amt > 0)) return closePayModal();   // nothing owed any more (the figures changed while the sheet was open)
       const card = payCard, desc = accountCard(card).name + ' CC Payment', now = Date.now();
       addPendingTx(card, 99, desc, amt, false, now);   // made-up rows until the server says where each went
@@ -3786,25 +3790,12 @@ window.addEventListener('storage', e => {
 
     function openNewMonthModal() {
       ['nmPaycheck', 'nmSavings'].forEach(clearFieldError);
-      const s = sheetFigures(state, skippedBudgetRows);
       document.getElementById('nmName').value = getNextMonthName(activeMonth);
       document.getElementById('nmPaycheck').value = thisMonthAmount(/^paycheck$/i);
       document.getElementById('nmSavings').value = thisMonthAmount(/^\S+ to savings$/i);
       updateNewMonthName();
-      document.getElementById('roNCA').textContent = fmtGBP(s.nCA);
-      document.getElementById('roMarcus').textContent = fmtGBP(s.mSAV);
-      document.getElementById('roAmex').textContent = fmtGBP(s.amex);
-      document.getElementById('roBarclays').textContent = fmtGBP(s.barclays);
-
-      // What is still owed carries over to the new month
-      const pendingItems = (state.checking || []).filter(r => r.need);
-      const pendingSum = sumAmounts(pendingItems);
-      const settleEl = document.getElementById('roSettle');
-      if (settleEl) {
-        settleEl.textContent = pendingItems.length
-          ? `${pendingItems.length} item${pendingItems.length === 1 ? '' : 's'} (${fmtSigned(pendingSum)})`
-          : 'None';
-      }
+      setNmMessage('');
+      renderRollover();
 
       // Render interactive checklist of bills/events to pull into the new month (not ones still saving: their row
       // number is only a guess until the server answers)
@@ -3825,6 +3816,31 @@ window.addEventListener('storage', e => {
       document.getElementById('newMonthModal').classList.remove('hidden');
     }
 
+    // What the new month starts from (balances, what is still owed) and any spends still waiting to be sent, which
+    // those figures leave out. Drawn again once the waiting spends are sent.
+    function renderRollover() {
+      const waiting = loadOutbox().length;
+      document.getElementById('nmWaiting').classList.toggle('hidden', !waiting);
+      document.getElementById('nmWaitingText').textContent = waiting === 1
+        ? "1 spend saved offline hasn't been sent yet. The new month's balances won't include it."
+        : waiting + " spends saved offline haven't been sent yet. The new month's balances won't include them.";
+      const s = sheetFigures(state, skippedBudgetRows);
+      document.getElementById('roNCA').textContent = fmtGBP(s.nCA);
+      document.getElementById('roMarcus').textContent = fmtGBP(s.mSAV);
+      document.getElementById('roAmex').textContent = fmtGBP(s.amex);
+      document.getElementById('roBarclays').textContent = fmtGBP(s.barclays);
+
+      // What is still owed carries over to the new month
+      const pendingItems = (state.checking || []).filter(r => r.need);
+      const pendingSum = sumAmounts(pendingItems);
+      const settleEl = document.getElementById('roSettle');
+      if (settleEl) {
+        settleEl.textContent = pendingItems.length
+          ? `${pendingItems.length} item${pendingItems.length === 1 ? '' : 's'} (${fmtSigned(pendingSum)})`
+          : 'None';
+      }
+    }
+
     function updateRolloverCount() {
       const checked = document.querySelectorAll('.ro-bud-chk:checked').length;
       document.getElementById('roBudCount').textContent = checked;
@@ -3834,7 +3850,10 @@ window.addEventListener('storage', e => {
 
     // If a month with this name already exists, creating it again would replace it (the sheet keeps the old tab as a
     // hidden backup). Say so, and only go ahead on a second tap.
-    let nmReplaceArmed = false, nmArmTimer = null;
+    // Spends still waiting to be sent: the first tap only warns (the new month's balances would leave them out, and
+    // they would then go into this month); a second tap within a few seconds makes the month anyway.
+    let nmReplaceArmed = false, nmWaitArmed = false, nmArmTimer = null, nmBusy = false;
+    const setNmMessage = text => setSheetMessage('nmMsg', text);
     function updateNewMonthName() {
       const name = document.getElementById('nmName').value.trim();
       const exists = !!name && (state.availableMonths || []).includes(name);
@@ -3842,6 +3861,7 @@ window.addEventListener('storage', e => {
       warn.textContent = exists ? '"' + name + '" already exists. Creating it again replaces it with a fresh copy of this month (the sheet keeps the old one as a hidden backup tab).' : '';
       warn.classList.toggle('hidden', !exists);
       nmReplaceArmed = false;
+      nmWaitArmed = false;
       clearTimeout(nmArmTimer);
       setNewMonthButton(exists ? 'Replace month' : 'Create month', exists);
     }
@@ -3851,19 +3871,42 @@ window.addEventListener('storage', e => {
       btn.className = 'w-full py-2.5 rounded-xl font-bold text-sm transition ' + (danger ? 'bg-rose-500 hover:bg-rose-400 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950');
     }
 
-    function confirmStartNewMonth() {
+    function armNewMonth(label) {
+      setNewMonthButton(label, true);
+      clearTimeout(nmArmTimer);
+      nmArmTimer = setTimeout(updateNewMonthName, 5000);
+    }
+    async function sendWaitingBeforeNewMonth() {
+      if (nmBusy) return;
+      const btn = document.getElementById('nmSendBtn');
+      nmBusy = btn.disabled = true;
+      updateNewMonthName();   // a tap of "Create" armed before this doesn't count any more
+      try { await sendWaitingNow(btn, setNmMessage, 'Creating the month now would leave it out.'); } finally { nmBusy = btn.disabled = false; }
+      renderRollover();   // what was sent is now in the balances
+    }
+
+    async function confirmStartNewMonth() {
+      if (nmBusy) return;
       const newMonthName = document.getElementById('nmName').value.trim();
       const paycheck = checkedAmount('nmPaycheck'), savingsAmount = checkedAmount('nmSavings');
       if (paycheck === null || savingsAmount === null) return;
-      const keepBudgetRows = Array.from(document.querySelectorAll('.ro-bud-chk:checked')).map(el => Number(el.value));
       if (!newMonthName) return;
+      // A save still on its way may yet end up waiting to send: let it finish first.
+      if (apiInflight) {
+        nmBusy = true;
+        try { await apiQueue; await new Promise(r => setTimeout(r, 0)); } finally { nmBusy = false; }
+        if (document.getElementById('newMonthModal').classList.contains('hidden')) return;
+      }
+      renderRollover();
+      if (loadOutbox().length && !nmWaitArmed) {
+        nmWaitArmed = true;
+        return armNewMonth('Tap again to create anyway');
+      }
+      const keepBudgetRows = Array.from(document.querySelectorAll('.ro-bud-chk:checked')).map(el => Number(el.value));
       const replaceExisting = (state.availableMonths || []).includes(newMonthName);
       if (replaceExisting && !nmReplaceArmed) {
         nmReplaceArmed = true;
-        setNewMonthButton('Tap again to replace "' + newMonthName + '"', true);
-        clearTimeout(nmArmTimer);
-        nmArmTimer = setTimeout(updateNewMonthName, 5000);
-        return;
+        return armNewMonth('Tap again to replace "' + newMonthName + '"');
       }
 
       closeNewMonthModal();
@@ -4127,7 +4170,8 @@ window.addEventListener('storage', e => {
       closeNewMonthModal: () => closeNewMonthModal(),
       updateNewMonthName: () => updateNewMonthName(),
       updateRolloverCount: () => updateRolloverCount(),
-      confirmStartNewMonth: () => confirmStartNewMonth()
+      confirmStartNewMonth: () => confirmStartNewMonth(),
+      sendWaitingBeforeNewMonth: () => sendWaitingBeforeNewMonth()
     };
     // One listener per kind of event, on the page itself. It walks out from what was tapped, the way the browser
     // passes an event outwards: each control on the way that names an action for this event runs it (innermost

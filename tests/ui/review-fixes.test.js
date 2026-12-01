@@ -472,6 +472,45 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     assert.ok(c && c.replaceExisting === false && c.paycheck === 2600 && c.savingsAmount === 500, JSON.stringify(c));
   });
 
+  await step('new month: a spend still waiting to send warns; the first tap only arms; Send now sends it and the balances include it', async () => {
+    try {
+      await page.evaluate(() => {
+        const payload = { sheetName: activeMonth, account: 'amex', merchant: 'Waiting shop', grossAmount: 7.5, isRefund: false, splits: [], clientId: 'nmw1' };
+        localStorage.setItem('pf_outbox', JSON.stringify([{ id: 'nmw1', payload }]));
+        openNewMonthModal();
+      });
+      assert.ok(await visible(page, '#nmWaiting'), 'no warning');
+      assert.strictEqual(await page.textContent('#nmWaitingText'), "1 spend saved offline hasn't been sent yet. The new month's balances won't include it.");
+      const amexBefore = await page.textContent('#roAmex');
+      const before = (await calls(page, 'startNewMonth')).length;
+      await page.click('#nmCreateBtn');
+      await page.waitForFunction(() => /Tap again/.test(document.getElementById('nmCreateBtn').textContent), null, { timeout: 2000 }).catch(() => {});
+      assert.strictEqual((await page.textContent('#nmCreateBtn')).trim(), 'Tap again to create anyway');
+      assert.strictEqual((await calls(page, 'startNewMonth')).length, before, 'the first tap must not send');
+      await page.click('#nmSendBtn');
+      await page.waitForFunction(() => !JSON.parse(localStorage.getItem('pf_outbox') || '[]').length && apiInflight === 0);
+      assert.strictEqual((await calls(page, 'addTransactionBundle')).pop().merchant, 'Waiting shop');
+      assert.ok(!(await visible(page, '#nmWaiting')), 'the warning should go once sent');
+      assert.notStrictEqual(await page.textContent('#roAmex'), amexBefore, 'the balances should now include it');
+      assert.strictEqual((await page.textContent('#nmCreateBtn')).trim(), 'Create month', 'the armed tap should not carry over');
+    } finally { await page.evaluate(() => { localStorage.removeItem('pf_outbox'); closeNewMonthModal(); }); }
+  });
+
+  await step('new month: with a spend the sheet would not take, a second tap makes the month anyway', async () => {
+    try {
+      await page.evaluate(() => {
+        const payload = { sheetName: activeMonth, account: 'amex', merchant: 'Refused shop', grossAmount: 2, isRefund: false, splits: [], clientId: 'nmw2' };
+        localStorage.setItem('pf_outbox', JSON.stringify([{ id: 'nmw2', payload, setAside: 'refused' }]));
+        openNewMonthModal();
+      });
+      const before = (await calls(page, 'startNewMonth')).length;
+      await page.click('#nmCreateBtn');
+      assert.strictEqual((await calls(page, 'startNewMonth')).length, before, 'the first tap must not send');
+      const c = await sendsAndSettles(page, 'startNewMonth', () => page.click('#nmCreateBtn'));
+      assert.ok(c && c.replaceExisting === false, JSON.stringify(c));
+    } finally { await page.evaluate(() => { localStorage.removeItem('pf_outbox'); closeNewMonthModal(); }); }
+  });
+
   await step('new month: no reply, but the month was made: the page checks the sheet and opens it, never offering to make it again', async () => {
     await page.evaluate(() => {
       MOCK.badReplyNext = 1;   // the month is made, but its reply is lost
