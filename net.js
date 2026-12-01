@@ -249,7 +249,7 @@ const takeOut = (list, item) => () => { const at = list.indexOf(item); if (at >=
 // sent when the connection returns. Every spend carries a clientId, and the server ignores a repeat of one it
 // has already saved, so a retry after a lost reply can't add it twice. Only new spends are queued: edits and
 // deletes point at sheet rows, which could have moved by the time they were sent. ----
-let outboxFlushing = false;
+let outboxFlushing = null;   // the round of sending under way (a promise), if any
 function newClientId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
@@ -338,11 +338,16 @@ function sendNewSpend(payload, onSaved) {
     });
 }
 // Sends the waiting spends, oldest first. Ones set aside wait for a tap on sync (retrySetAside).
+// A round already under way is waited for rather than started again, so a tap of "Send now" knows how it went.
 async function flushOutbox() {
-  if (outboxFlushing || !loadOutbox().some(x => !x.setAside) || (!IS_GAS_ENV && navigator.onLine === false)) return;
+  if (outboxFlushing) return outboxFlushing;
+  if (!loadOutbox().some(x => !x.setAside) || (!IS_GAS_ENV && navigator.onLine === false)) return;
   // Signed out or locked: wait. Asking now would redraw the lock screen and overwrite what it says.
   if (!hasValidToken() || lockScreenShowing()) return;
-  outboxFlushing = true;
+  outboxFlushing = sendOutboxRound();
+  try { await outboxFlushing; } finally { outboxFlushing = null; }   // cleared here: a round may end before it is stored
+}
+async function sendOutboxRound() {
   let refresh = false;   // a spend was set aside, or saved without its figures: the screen is fetched afresh once, at the end
   try {
     const tried = new Set();   // each spend at most once a round, even if this phone's storage can't be written
@@ -370,7 +375,6 @@ async function flushOutbox() {
       }
     }
   } finally {
-    outboxFlushing = false;
     updateSyncUi();
   }
   if (refresh) refreshFromSheet(true);

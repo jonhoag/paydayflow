@@ -840,10 +840,16 @@ function setSheetMessage(id, text) {
   el.className = text ? 'text-xs rounded-xl px-3 py-2 bg-rose-500/10 text-rose-600 dark:text-rose-400' : 'hidden';
 }
 const setSoMessage = text => setSheetMessage('soMsg', text);
+// Once every request on its way has finished: a save that can't get through is kept to send later, and then counts
+// as waiting. (The pause after lets that save's own handling put it in the outbox first.)
+async function savesSettled() {
+  await apiQueue;
+  await new Promise(r => setTimeout(r, 0));
+}
 // "Send now" for the spends waiting on this device (a tap, so ones set aside are tried again too). `say` shows what
 // is still left; `loseWords` ends the line about a spend the sheet didn't take.
 async function sendWaitingNow(btn, say, loseWords) {
-  if (navigator.onLine === false) { say('Still offline. Try again when you have signal.'); return; }
+  if (!IS_GAS_ENV && navigator.onLine === false) { say('Still offline. Try again when you have signal.'); return; }
   say('');
   btn.textContent = 'Sending…';
   retrySetAside();
@@ -905,13 +911,10 @@ function clearThisDevice(forget) {
 // With spends still waiting to send, the first tap only warns; a second tap within a few seconds signs out anyway.
 async function signOut(forget) {
   if (soBusy) return;
-  // Let any save that is still on its way finish first: one that can't get through is kept to send later, and
-  // then counts as waiting below.
   if (apiInflight) {
     soBusy = true;
     renderSignOutModal();
-    await apiQueue;
-    await new Promise(r => setTimeout(r, 0));
+    await savesSettled();
     soBusy = false;
     renderSignOutModal();
   }
@@ -950,11 +953,10 @@ function finishSignOut(forget) {
 // cleared here and it says so.
 async function signOutEverywhere() {
   if (soBusy) return;
-  if (apiInflight) {   // a save still on its way may yet end up waiting to send
+  if (apiInflight) {
     soBusy = true;
     renderSignOutModal();
-    await apiQueue;
-    await new Promise(r => setTimeout(r, 0));
+    await savesSettled();
     soBusy = false;
     renderSignOutModal();
   }
@@ -2201,6 +2203,9 @@ window.addEventListener('storage', e => {
       note.classList.toggle('hidden', status !== 'failed');
       const spin = btn.querySelector('svg');
       if (spin) spin.classList.toggle('animate-spin', apiInflight > 0);
+      // Sheets that warn about spends waiting to send follow along, e.g. when they go in the background.
+      if (!document.getElementById('newMonthModal').classList.contains('hidden')) renderRollover();
+      if (!document.getElementById('signOutModal').classList.contains('hidden')) renderSignOutModal();
     }
     setInterval(updateSyncUi, 20000);
 
@@ -3188,7 +3193,7 @@ window.addEventListener('storage', e => {
       if (d.share === 'other') {
         const amt = checkedAmount('iOweAmt', true);
         if (amt === null) return;
-        d.amount = +amt.toFixed(2);
+        d.amount = amt;
       }
       iOwe = d;
       selectSplit('iowe');
@@ -3789,6 +3794,7 @@ window.addEventListener('storage', e => {
     }
 
     function openNewMonthModal() {
+      nmOpened++;
       ['nmPaycheck', 'nmSavings'].forEach(clearFieldError);
       document.getElementById('nmName').value = getNextMonthName(activeMonth);
       document.getElementById('nmPaycheck').value = thisMonthAmount(/^paycheck$/i);
@@ -3848,11 +3854,12 @@ window.addEventListener('storage', e => {
 
     function closeNewMonthModal() { document.getElementById('newMonthModal').classList.add('hidden'); }
 
-    // If a month with this name already exists, creating it again would replace it (the sheet keeps the old tab as a
-    // hidden backup). Say so, and only go ahead on a second tap.
-    // Spends still waiting to be sent: the first tap only warns (the new month's balances would leave them out, and
-    // they would then go into this month); a second tap within a few seconds makes the month anyway.
-    let nmReplaceArmed = false, nmWaitArmed = false, nmArmTimer = null, nmBusy = false;
+    // A second tap within a few seconds is needed when Create would replace a month that already exists (the sheet
+    // keeps the old tab as a hidden backup), or when spends are still waiting to be sent (the new month's balances
+    // would leave them out, and they would then go into this month). One tap again covers both: each says so above.
+    // nmBusy: waiting for a save still on its way, or sending the waiting spends; both buttons are off meanwhile.
+    // nmOpened counts openings, so a tap from before the sheet was closed and opened again does nothing.
+    let nmArmed = false, nmArmTimer = null, nmBusy = false, nmOpened = 0;
     const setNmMessage = text => setSheetMessage('nmMsg', text);
     function updateNewMonthName() {
       const name = document.getElementById('nmName').value.trim();
@@ -3860,54 +3867,51 @@ window.addEventListener('storage', e => {
       const warn = document.getElementById('nmExistsWarn');
       warn.textContent = exists ? '"' + name + '" already exists. Creating it again replaces it with a fresh copy of this month (the sheet keeps the old one as a hidden backup tab).' : '';
       warn.classList.toggle('hidden', !exists);
-      nmReplaceArmed = false;
-      nmWaitArmed = false;
+      nmArmed = false;
       clearTimeout(nmArmTimer);
       setNewMonthButton(exists ? 'Replace month' : 'Create month', exists);
     }
     function setNewMonthButton(label, danger) {
       const btn = document.getElementById('nmCreateBtn');
       btn.textContent = label;
-      btn.className = 'w-full py-2.5 rounded-xl font-bold text-sm transition ' + (danger ? 'bg-rose-500 hover:bg-rose-400 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950');
+      btn.className = 'w-full py-2.5 rounded-xl font-bold text-sm transition disabled:opacity-60 ' + (danger ? 'bg-rose-500 hover:bg-rose-400 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950');
+    }
+    function setNewMonthBusy(busy) {
+      nmBusy = busy;
+      ['nmCreateBtn', 'nmSendBtn'].forEach(id => { document.getElementById(id).disabled = busy; });
     }
 
-    function armNewMonth(label) {
-      setNewMonthButton(label, true);
-      clearTimeout(nmArmTimer);
-      nmArmTimer = setTimeout(updateNewMonthName, 5000);
-    }
     async function sendWaitingBeforeNewMonth() {
       if (nmBusy) return;
-      const btn = document.getElementById('nmSendBtn');
-      nmBusy = btn.disabled = true;
+      setNewMonthBusy(true);
       updateNewMonthName();   // a tap of "Create" armed before this doesn't count any more
-      try { await sendWaitingNow(btn, setNmMessage, 'Creating the month now would leave it out.'); } finally { nmBusy = btn.disabled = false; }
+      try { await sendWaitingNow(document.getElementById('nmSendBtn'), setNmMessage, 'Creating the month now would leave it out.'); } finally { setNewMonthBusy(false); }
       renderRollover();   // what was sent is now in the balances
     }
 
     async function confirmStartNewMonth() {
       if (nmBusy) return;
+      if (apiInflight) {
+        const opened = nmOpened;
+        setNewMonthBusy(true);
+        try { await savesSettled(); } finally { setNewMonthBusy(false); }
+        if (opened !== nmOpened || document.getElementById('newMonthModal').classList.contains('hidden')) return;
+      }
+      // Read only now: the boxes may have changed while waiting.
       const newMonthName = document.getElementById('nmName').value.trim();
       const paycheck = checkedAmount('nmPaycheck'), savingsAmount = checkedAmount('nmSavings');
       if (paycheck === null || savingsAmount === null) return;
       if (!newMonthName) return;
-      // A save still on its way may yet end up waiting to send: let it finish first.
-      if (apiInflight) {
-        nmBusy = true;
-        try { await apiQueue; await new Promise(r => setTimeout(r, 0)); } finally { nmBusy = false; }
-        if (document.getElementById('newMonthModal').classList.contains('hidden')) return;
-      }
       renderRollover();
-      if (loadOutbox().length && !nmWaitArmed) {
-        nmWaitArmed = true;
-        return armNewMonth('Tap again to create anyway');
+      const replaceExisting = (state.availableMonths || []).includes(newMonthName);
+      if ((replaceExisting || loadOutbox().length) && !nmArmed) {
+        nmArmed = true;
+        setNewMonthButton(replaceExisting ? 'Tap again to replace "' + newMonthName + '"' : 'Tap again to create anyway', true);
+        clearTimeout(nmArmTimer);
+        nmArmTimer = setTimeout(updateNewMonthName, 5000);
+        return;
       }
       const keepBudgetRows = Array.from(document.querySelectorAll('.ro-bud-chk:checked')).map(el => Number(el.value));
-      const replaceExisting = (state.availableMonths || []).includes(newMonthName);
-      if (replaceExisting && !nmReplaceArmed) {
-        nmReplaceArmed = true;
-        return armNewMonth('Tap again to replace "' + newMonthName + '"');
-      }
 
       closeNewMonthModal();
       const finished = activeMonth;

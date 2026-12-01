@@ -4,7 +4,7 @@
 //   node tests/ui/review-fixes.test.js   (or: node tests/run-all.js screens)
 const assert = require('assert');
 const { awayAndBack } = require('../lib/runner');
-const { uiSuite, appSource, phone, desk, calls, failSavedNoState, resetFailures, visible, owedCount, toastParts, sendsAndSettles, toastSays } = require('../lib/ui');
+const { uiSuite, appSource, phone, desk, calls, failSavedNoState, resetFailures, visible, owedCount, toastParts, sendsAndSettles, toastSays, settles } = require('../lib/ui');
 
 uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   let ctx, page;
@@ -484,12 +484,12 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       const amexBefore = await page.textContent('#roAmex');
       const before = (await calls(page, 'startNewMonth')).length;
       await page.click('#nmCreateBtn');
-      await page.waitForFunction(() => /Tap again/.test(document.getElementById('nmCreateBtn').textContent), null, { timeout: 2000 }).catch(() => {});
+      await settles(page, () => /Tap again/.test(document.getElementById('nmCreateBtn').textContent));   // after any request on its way
       assert.strictEqual((await page.textContent('#nmCreateBtn')).trim(), 'Tap again to create anyway');
       assert.strictEqual((await calls(page, 'startNewMonth')).length, before, 'the first tap must not send');
-      await page.click('#nmSendBtn');
-      await page.waitForFunction(() => !JSON.parse(localStorage.getItem('pf_outbox') || '[]').length && apiInflight === 0);
-      assert.strictEqual((await calls(page, 'addTransactionBundle')).pop().merchant, 'Waiting shop');
+      const sent = await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#nmSendBtn'));
+      assert.strictEqual(sent.merchant, 'Waiting shop');
+      assert.strictEqual(await page.evaluate(() => loadOutbox().length), 0);
       assert.ok(!(await visible(page, '#nmWaiting')), 'the warning should go once sent');
       assert.notStrictEqual(await page.textContent('#roAmex'), amexBefore, 'the balances should now include it');
       assert.strictEqual((await page.textContent('#nmCreateBtn')).trim(), 'Create month', 'the armed tap should not carry over');
@@ -509,6 +509,30 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       const c = await sendsAndSettles(page, 'startNewMonth', () => page.click('#nmCreateBtn'));
       assert.ok(c && c.replaceExisting === false, JSON.stringify(c));
     } finally { await page.evaluate(() => { localStorage.removeItem('pf_outbox'); closeNewMonthModal(); }); }
+  });
+
+  await step('new month: Create waits for a save still on its way (both buttons off); a tap from before the sheet was closed and opened again does nothing', async () => {
+    const spend = (id, merchant) => page.evaluate(([id, merchant]) => {
+      MOCK.nextLatencies = [1500];
+      sendNewSpend({ sheetName: activeMonth, account: 'amex', merchant, grossAmount: 3, isRefund: false, splits: [], clientId: id });
+    }, [id, merchant]);
+    const off = () => page.evaluate(() => ['nmCreateBtn', 'nmSendBtn'].map(id => document.getElementById(id).disabled));
+    try {
+      const before = (await calls(page, 'startNewMonth')).length;
+      await spend('nmslow1', 'Slow shop');
+      await page.evaluate(() => openNewMonthModal());
+      await page.click('#nmCreateBtn');
+      assert.deepStrictEqual(await off(), [true, true], 'both buttons should be off while the save is on its way');
+      await page.evaluate(() => { closeNewMonthModal(); openNewMonthModal(); });
+      await settles(page, () => apiInflight === 0 && !document.getElementById('nmCreateBtn').disabled, 5000);
+      assert.strictEqual((await calls(page, 'startNewMonth')).length, before, 'the tap from before must not make a month');
+      assert.deepStrictEqual(await off(), [false, false]);
+      await spend('nmslow2', 'Slow shop 2');
+      const c = await sendsAndSettles(page, 'startNewMonth', () => page.click('#nmCreateBtn'));
+      const order = await page.evaluate(() => MOCK.calls.map(c => c.action === 'startNewMonth' ? 'month' : c.payload && c.payload.merchant).filter(Boolean));
+      assert.ok(order.lastIndexOf('Slow shop 2') < order.lastIndexOf('month'), order.join(', '));
+      assert.ok(c && c.replaceExisting === false, JSON.stringify(c));
+    } finally { await page.evaluate(() => closeNewMonthModal()); }
   });
 
   await step('new month: no reply, but the month was made: the page checks the sheet and opens it, never offering to make it again', async () => {
