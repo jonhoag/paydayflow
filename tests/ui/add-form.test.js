@@ -144,6 +144,30 @@ uiSuite(async ({ watch, open, step }) => {
       assert.deepStrictEqual(await page.evaluate(() => buildSplitData().splits.map(s => s.person)), ['mary-jane']);
     } finally { await resetAddForm(); }
   });
+  await step('words boxes ask the phone keyboard for a capital at each word (names, shops, bills); search and amounts do not', async () => {
+    try {
+      await page.evaluate(() => { openAddModal(); selectSplit('custom'); });
+      const cap = await page.evaluate(() => ['#inpMerchant', '#editTxDesc', '#iOweName', '#inpBudName', '#dynamicSplitRows .split-name', '#txSearch', '#inpAmount', '#dynamicSplitRows .split-amt']
+        .map(sel => document.querySelector(sel).autocapitalize));
+      assert.deepStrictEqual(cap, ['words', 'words', 'words', 'words', 'words', '', '', '']);
+    } finally { await resetAddForm(); }
+  });
+  await step('an amount under a penny is no amount: Add refuses it rather than saving £0.00, and a share of it is dropped', async () => {
+    try {
+      const before = (await calls(page, 'addTransactionBundle')).length;
+      await page.evaluate(() => openAddModal());
+      await page.fill('#inpAmount', '0.004');
+      await page.fill('#inpMerchant', 'Penny shop');
+      await page.click('#btnSubmitTx');
+      assert.strictEqual((await addForm()).amtErr, 'Add the amount');
+      assert.strictEqual((await calls(page, 'addTransactionBundle')).length, before, 'nothing should be sent');
+      await page.fill('#inpAmount', '20');
+      await page.evaluate(() => selectSplit('custom'));
+      await page.fill('#dynamicSplitRows .split-name', 'Sam');
+      await page.fill('#dynamicSplitRows .split-amt', '0.001');
+      assert.deepStrictEqual(await page.evaluate(() => buildSplitData().splits), []);
+    } finally { await resetAddForm(); }
+  });
   await step('group split: Marcus is never given a share by itself; without "Include me" the shares add up exactly', async () => {
     try {
       const shares = () => page.$$eval('#dynamicSplitRows .split-amt', i => i.map(x => x.value));
