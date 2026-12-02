@@ -11,7 +11,7 @@ const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
 const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -29,7 +29,7 @@ vm.createContext(sandbox);
 // monthBefore reads the page's month list (state); handleSaveError shows a toast and refreshes: stand-ins that count.
 const stubs = { toasts: [], refreshes: 0, laterRefreshes: [] };
 sandbox.stubs = stubs;
-vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { stubs.laterRefreshes.push({ fn, ms }); } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
+vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; stubs.laterRefreshes.push(t); return t; } function clearTimeout(t) { if (t) t.cleared = true; } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
 vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
 const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError } = sandbox.api;
 
@@ -349,7 +349,7 @@ test('a save that failed on sign-in neither refreshes nor toasts (the lock scree
   handleSaveError('the spend', { code: 'ERROR' });
   assert.deepStrictEqual([stubs.toasts.length, stubs.refreshes], [1, 1]);
 });
-test('a save with no usable reply says it may still have saved, refreshes now and once more later; a refusal says it did not', () => {
+test('a save that may have been sent and got no usable reply says it may still have saved, refreshes now and once more later; a refusal says it did not', () => {
   stubs.toasts.length = 0; stubs.refreshes = 0; stubs.laterRefreshes.length = 0;
   handleSaveError('the bill', { network: true, timedOut: true, unsure: true });
   assert.deepStrictEqual(stubs.toasts, ['No reply from your sheet - the bill may still have saved. Showing the latest.']);
@@ -360,6 +360,25 @@ test('a save with no usable reply says it may still have saved, refreshes now an
   stubs.toasts.length = 0; stubs.laterRefreshes.length = 0;
   handleSaveError('the bill', { code: 'ERROR' });
   assert.deepStrictEqual([stubs.toasts, stubs.laterRefreshes.length], [["Couldn't save the bill - refreshing from your sheet."], 0]);
+});
+test('a plain failure to connect (nothing was sent) says it could not save, with no late read', () => {
+  stubs.toasts.length = 0; stubs.refreshes = 0; stubs.laterRefreshes.length = 0;
+  handleSaveError('the bill', { network: true, timedOut: false });
+  assert.deepStrictEqual([stubs.toasts, stubs.refreshes, stubs.laterRefreshes.length], [["Couldn't save the bill - refreshing from your sheet."], 1, 0]);
+});
+test('the late read is for the own month of the save, only if it is still on screen, and a newer failure replaces a waiting one', () => {
+  stubs.refreshes = 0; stubs.laterRefreshes.length = 0;
+  const lost = { network: true, timedOut: true };
+  handleSaveError('the bill', lost, 'M1');
+  handleSaveError('the bill', lost, 'M2');
+  assert.deepStrictEqual(stubs.laterRefreshes.map(t => t.cleared), [true, false], 'the first timer is replaced');
+  stubs.refreshes = 0;
+  stubs.laterRefreshes[1].fn();   // M2 is not on screen (M1 is)
+  assert.strictEqual(stubs.refreshes, 0, 'read a month that is not on screen');
+  handleSaveError('the bill', lost, 'M1');
+  stubs.refreshes = 0;
+  stubs.laterRefreshes[2].fn();
+  assert.strictEqual(stubs.refreshes, 1);
 });
 
 // ---- postResendingToServer: a read with no reply in time is sent once more (a stuck request at Google, 2026-11-20) ----
@@ -445,20 +464,24 @@ const body = { action: 'getCachedSheetState', payload: { sheetName: 'X' } };
   });
   await test('a save that opted in: no reply twice marks the error unsure; no reply then a reply passes the reply back', async () => {
     const r = readWith([noReplyInTime(), noReplyInTime()]);
-    await assert.rejects(r.run(body), e => e.timedOut === true && e.unsure === true);
-    const info = {};
+    await assert.rejects(r.run(body, { save: true }), e => e.timedOut === true && e.unsure === true);
+    const info = { save: true };
     const ok = readWith([noReplyInTime(), answered]);
     assert.strictEqual(await ok.run(body, info), reply);
     assert.strictEqual(info.resent, true, 'the second try is recorded');
   });
   await test('a save that opted in and was given up after the phone slept is unsure, and not sent again', async () => {
     const r = readWith([noReplyInTime(true), answered]);
-    await assert.rejects(r.run(body), e => e.afterSleep === true && e.unsure === true);
+    await assert.rejects(r.run(body, { save: true }), e => e.afterSleep === true && e.unsure === true);
     assert.strictEqual(r.tries.length, 1);
+  });
+  await test('a read is never marked unsure, however it fails (no reply twice, or after the phone slept)', async () => {
+    await assert.rejects(readWith([noReplyInTime(), noReplyInTime()]).run(body), e => e.timedOut === true && e.unsure === undefined);
+    await assert.rejects(readWith([noReplyInTime(true), answered]).run(body), e => e.afterSleep === true && e.unsure === undefined);
   });
   await test('a first try that fails quickly (no connection) is not unsure: nothing was sent', async () => {
     const r = readWith([{ result: Object.assign(new Error('Failed to fetch'), { network: true, timedOut: false }) }, answered]);
-    await assert.rejects(r.run(body), e => e.network === true && e.unsure !== true);
+    await assert.rejects(r.run(body, { save: true }), e => e.network === true && e.unsure !== true);
   });
   test('only the reads (SHEET_READS) and the saves that opt in (resendOnNoReply) go through postResendingToServer; other saves are sent once with the full wait', () => {
     assert.ok(/SHEET_READS\.includes\(action\) \|\| opts\.resendOnNoReply \? postResendingToServer\(/.test(app), 'apiCallNow picks by SHEET_READS or the opt-in');

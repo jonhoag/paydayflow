@@ -103,7 +103,7 @@ async function apiCallNow(action, payload = {}, opts = {}) {
 
   const auth = needGoogle ? { idToken: lsGet(TOKEN_STORAGE_KEY) } : getAuthFields();
   const body = { action, payload, ...auth };
-  const sent = {};   // sent.resent: the second try was made (see postResendingToServer)
+  const sent = opts.resendOnNoReply ? { save: true } : undefined;   // (a read has none) sent.resent: the second try was made (see postResendingToServer)
   const json = await (SHEET_READS.includes(action) || opts.resendOnNoReply ? postResendingToServer(body, sent) : postToServer(body));
 
   if (!json.ok) {
@@ -120,7 +120,7 @@ async function apiCallNow(action, payload = {}, opts = {}) {
     }
     apiErr.auth = !!json.authError;
     // A reply to the second try says nothing about the first, which may have run: unsure, whatever the reply was.
-    apiErr.unsure = !!sent.resent;
+    apiErr.unsure = !!(sent && sent.resent);
     throw apiErr;
   }
   return json.data;
@@ -196,43 +196,48 @@ async function postToServer(bodyObj, opts = {}) {
 // sign-in the read was sent with may have run out meanwhile. The second try gets what is left of REQUEST_TIMEOUT_MS
 // since the first was sent, so the two together never wait longer than one request used to (a first time limit
 // that ran out a little late leaves a little less).
-// A save that opts in (resendOnNoReply) is sent the same way. Its first try may have run all the same (Google held it),
-// so an error after a first try that got no reply (the second try's own failure, or the sleep) is marked `unsure`, and
-// `info.resent` says the second try was made, for a refusal that comes back in its reply.
+// A save that opts in (resendOnNoReply) is sent the same way, with `info` = { save: true }. Its first try may have run all
+// the same (Google held it), so an error after a first try that got no reply (the second try's own failure, or the
+// sleep) is marked `unsure`, and `info.resent` says the second try was made, for a refusal that comes back in its
+// reply. A read (no `info`) is never marked: asking again changes nothing.
 async function postResendingToServer(bodyObj, info = {}) {
+  const unsure = e => info.save ? Object.assign(e, { unsure: true }) : e;
   const sentAt = Date.now();
   try {
     return await postToServer(bodyObj, { timeoutMs: READ_FIRST_TRY_MS });
   } catch (err) {
     if (!err || !err.timedOut) throw err;
-    if (err.afterSleep) throw Object.assign(err, { unsure: true });
+    if (err.afterSleep) throw unsure(err);
     // (never more than the usual second wait, even if the phone's clock was put back meanwhile)
     const left = Math.min(REQUEST_TIMEOUT_MS - READ_FIRST_TRY_MS, REQUEST_TIMEOUT_MS - (Date.now() - sentAt));
-    if (left <= 0) throw Object.assign(err, { unsure: true });
+    if (left <= 0) throw unsure(err);
     info.resent = true;
     try {
       return await postToServer(bodyObj, { timeoutMs: left });
     } catch (second) {
-      throw Object.assign(second || new Error('No reply'), { unsure: true });
+      throw unsure(second || new Error('No reply'));
     }
   }
 }
 
 // ---- Saves shown before the sheet has them ----
-// A save failed: say so, then reload the real sheet state so the screen never silently disagrees with it.
-function handleSaveError(what, err) {
+// A save failed: say so, then reload the real sheet state so the screen never silently disagrees with it. `month` is the
+// month the save was for (the one on screen unless a save says otherwise).
+let lateReadTimer = null;   // the one read waiting to catch a held save landing; a newer failure replaces it
+function handleSaveError(what, err, month = activeMonth) {
   // Saved after all, only its new figures couldn't be read back: nothing to say (a "Deleted / Undo" toast stays
   // up), just fetch them.
   if (failureKind(err) === 'saved') return refreshFromSheet(true);
   // Signed out: the lock screen says so; a refresh or a toast here would replace its message.
   if (failureKind(err) === 'signin') return;
   console.error(what + ' error:', err);
-  // No usable reply: the change may still have saved, or Google may run the request a little later. Say so, show the
-  // sheet now, and once more after a while if this month is still on screen.
-  if (failureKind(err) === 'reach') {
-    const month = activeMonth;
+  // Something may have been sent and got no usable reply (the time ran out, an unreadable reply, a resent save): the
+  // change may still have saved, or Google may run the request a little later. Say so, show the sheet now, and once
+  // more after a while if that month is still on screen. A plain failure to connect sent nothing: said as a failure.
+  if (failureKind(err) === 'reach' && err && (err.unsure || err.timedOut || err.badReply)) {
     showToast('No reply from your sheet - ' + what + ' may still have saved. Showing the latest.');
-    setTimeout(() => { if (activeMonth === month) refreshFromSheet(); }, LATE_LANDING_MS);
+    clearTimeout(lateReadTimer);
+    lateReadTimer = setTimeout(() => { if (activeMonth === month) refreshFromSheet(); }, LATE_LANDING_MS);
     return refreshFromSheet();
   }
   // The server refuses an edit or delete when the row changed on another device since this screen loaded.
@@ -263,7 +268,7 @@ function mutate(what, change, send, onReply = applyServerState) {
       renderAll();
       savePhoneCache(month, state);
     }
-    handleSaveError(what, err);
+    handleSaveError(what, err, month);
     return saved;
   });
 }

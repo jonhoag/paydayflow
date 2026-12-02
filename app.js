@@ -2493,9 +2493,6 @@ window.addEventListener('storage', e => {
       const isRecurring = budFormIsRecurring;
       const paid = !!row && budFormPaid;
       const month = activeMonth;
-      // A new bill carries a clientId, so the server ignores a repeat of it, and is sent again once if the first try
-      // gets no reply (a held request can still land); an edit's own check (expect) already stops a repeat.
-      const clientId = row ? undefined : newClientId();
       closeBudgetForm();
       mutate('the bill', () => {
         if (!row) return takeOut(state.budgets, addBudgetOptimistic(name, signedAmt, isRecurring));
@@ -2504,17 +2501,16 @@ window.addEventListener('storage', e => {
         const undo = keepFields(existing, ['name', 'amount', 'originalBudget', 'isRecurring']);
         Object.assign(existing, { name, amount: paid ? 0 : signedAmt, originalBudget: signedAmt, isRecurring });
         return undo;
-      }, () => apiCall('saveBudgetItem', {
-        sheetName: month,
-        row: row || null,
-        name,
-        amount: signedAmt,
-        isRecurring,
-        expect,
-        paid,
-        clientId
-      }, { resendOnNoReply: !row }), applyStateIfViewing(month));
+      }, () => {
+        const bill = { sheetName: month, row: row || null, name, amount: signedAmt, isRecurring, expect, paid };
+        // An edit's own check (expect) already stops a repeat; a new bill needs saveNewBill.
+        return row ? apiCall('saveBudgetItem', bill) : saveNewBill(bill);
+      }, applyStateIfViewing(month));
     }
+
+    // A new bill carries a clientId, so the server ignores a repeat of it, and is sent again once if the first try gets
+    // no reply (a held request can still land): the two always go together.
+    const saveNewBill = bill => apiCall('saveBudgetItem', { ...bill, clientId: newClientId() }, { resendOnNoReply: true });
 
     // The saved (not still-saving) bill in a row, and only if it is still the one expected.
     function findBudget(row, expect) {
@@ -2541,7 +2537,7 @@ window.addEventListener('storage', e => {
       const amount = paid ? item.originalBudget : item.amount;
       return mutate('the restored bill', () => {
         if (month === activeMonth) return takeOut(state.budgets, addBudgetOptimistic(item.name, amount, item.isRecurring, paid));
-      }, () => apiCall('saveBudgetItem', { sheetName: month, row: null, name: item.name, amount, isRecurring: item.isRecurring, paid, clientId: newClientId() }, { resendOnNoReply: true }),
+      }, () => saveNewBill({ sheetName: month, row: null, name: item.name, amount, isRecurring: item.isRecurring, paid }),
       applyStateIfViewing(month));
     }
 

@@ -10,9 +10,11 @@ const { uiSuite, phone, calls, settles, toastSays, sheetReads, resetFailures } =
 
 uiSuite(async ({ open, step, errors }) => {
   const { ctx, page } = await open(phone);
-  // The waits, shortened (the page's own are 15 s, 45 s and 45 s): first try 300 ms, both tries 900 ms, late read 600 ms.
-  await page.evaluate(() => { READ_FIRST_TRY_MS = 300; REQUEST_TIMEOUT_MS = 900; LATE_LANDING_MS = 600; });
+  // The waits, shortened (the page's own are 15 s, 45 s and 45 s): first try 300 ms, both tries 900 ms, late read 1 s after.
+  await page.evaluate(() => { READ_FIRST_TRY_MS = 300; REQUEST_TIMEOUT_MS = 900; LATE_LANDING_MS = 1000; });
   const idle = () => settles(page, () => apiInflight === 0, 8000);
+  // Each step starts with no late read waiting from the one before.
+  const fresh = () => page.evaluate(() => { clearTimeout(lateReadTimer); lateReadTimer = null; closeToast(); });
   // The page logs a save that got no reply: that is what these tests do on purpose.
   const dropNoReplyErrors = from => { for (let i = errors.length - 1; i >= from; i--) if (/took too long/.test(errors[i])) errors.splice(i, 1); };
   const bills = name => page.evaluate(n => ({ screen: state.budgets.filter(b => b.name === n).length, mock: MOCK.db.budgets.filter(b => b.name === n).length }), name);
@@ -26,6 +28,7 @@ uiSuite(async ({ open, step, errors }) => {
   const billSends = name => calls(page, 'saveBudgetItem').then(l => l.filter(p => p.name === name));
 
   await step('a new bill whose first try gets no reply is sent again with the same clientId: one bill, on screen and in the sheet', async () => {
+    await fresh();
     const from = errors.length;
     await page.evaluate(() => { MOCK.nextLatencies = [5000]; });   // the first try did its work, but the reply never comes
     await addBill('Gym one');
@@ -39,6 +42,7 @@ uiSuite(async ({ open, step, errors }) => {
   });
 
   await step('a new bill held by Google (runs after the page gave up and the second try saved it) is still one bill', async () => {
+    await fresh();
     const from = errors.length;
     await page.evaluate(() => { MOCK.runLateNext = 1; MOCK.runLateMs = 1500; });
     await addBill('Gym two');
@@ -52,28 +56,31 @@ uiSuite(async ({ open, step, errors }) => {
   });
 
   await step('both tries get no reply: the pending bill goes, the toast says it may still have saved, and the sheet is read again later', async () => {
+    await fresh();
     const from = errors.length;
-    await page.evaluate(() => { MOCK.nextLatencies = [5000, 5000]; });
+    // Google holds both tries: neither has done its work when the page gives up, the first runs soon after.
+    await page.evaluate(() => { MOCK.runLateNext = 2; MOCK.runLateMs = 1400; });
     const reads = await sheetReads(page);
     await addBill('Gym three');
-    await toastSays(page, /No reply from your sheet - the bill may still have saved\. Showing the latest\./, 6000);
+    await toastSays(page, /No reply from your sheet - the bill may still have saved. Showing the latest./, 6000);
     assert.strictEqual((await billSends('Gym three')).length, 2, 'two tries');
-    // Read now (the sheet has it, as the first try did its work), and once more LATE_LANDING_MS later.
-    await idle();
-    await page.waitForFunction(([n]) => MOCK.calls.filter(c => c.action === 'getCachedSheetState').length >= n + 2, [reads], { timeout: 4000 })
-      .catch(() => { throw new Error('no second read after the wait: ' + reads); });
-    assert.ok((await sheetReads(page)) >= reads + 2);
-    await idle();
-    assert.deepStrictEqual(await bills('Gym three'), { screen: 1, mock: 1 }, 'the sheet has it, so the late read shows it');
+    assert.strictEqual(await page.evaluate(() => state.budgets.filter(b => b.pending).length), 0, 'the pending bill is still shown');
+    // The read straight away finds nothing (nothing has run yet); the late one finds the bill.
+    await page.waitForFunction(n => MOCK.calls.filter(c => c.action === 'getCachedSheetState' && c.end).length > n && apiInflight === 0, reads, { timeout: 4000 });
+    assert.deepStrictEqual(await bills('Gym three'), { screen: 0, mock: 0 }, 'after the first read');
+    await page.waitForFunction(n => MOCK.calls.filter(c => c.action === 'getCachedSheetState' && c.end).length > n + 1 && apiInflight === 0, reads, { timeout: 5000 });
+    assert.deepStrictEqual(await bills('Gym three'), { screen: 1, mock: 1 }, 'after the late read');
+    await settles(page, () => MOCK.calls.filter(c => c.late).every(c => c.lateRan), 4000);
+    assert.deepStrictEqual(await bills('Gym three'), { screen: 1, mock: 1 }, 'the second held try added another');
     dropNoReplyErrors(from);
   });
 
   await step('a second try that is turned down still says the bill may have saved (the first try may have run)', async () => {
+    await fresh();
     const from = errors.length;
-    await page.evaluate(() => { closeToast(); MOCK.nextLatencies = [5000]; });
+    // The first try is held (it neither runs nor takes the failure), so the second is the one turned down.
+    await page.evaluate(() => { MOCK.runLateNext = 1; MOCK.runLateMs = 5000; MOCK.failNext = 1; });
     await addBill('Gym four');
-    await settles(page, () => MOCK.calls.filter(c => c.action === 'saveBudgetItem' && c.payload.name === 'Gym four').length === 1, 3000);
-    await page.evaluate(() => { MOCK.failNext = 1; });   // the second try is turned down
     await toastSays(page, /No reply from your sheet - the bill may still have saved/, 6000);
     await idle();
     assert.ok(!/Couldn't save/.test(await page.textContent('#toast')));
@@ -82,7 +89,39 @@ uiSuite(async ({ open, step, errors }) => {
     for (let i = errors.length - 1; i >= from; i--) if (/Mock server failure/.test(errors[i])) errors.splice(i, 1);
   });
 
+  await step('a new bill with no connection at all (nothing was sent) says it could not save, and does no late read', async () => {
+    await fresh();
+    const from = errors.length;
+    await page.evaluate(() => { MOCK.dropNext = 1; });
+    await addBill('Gym five');
+    await toastSays(page, /^Couldn't save the bill - refreshing from your sheet./, 4000);
+    await idle();
+    const reads = await sheetReads(page);
+    assert.strictEqual(await page.evaluate(() => lateReadTimer), null, 'a late read is waiting');
+    await page.waitForTimeout(1400);   // kept on purpose (nothing must happen): longer than the late wait
+    assert.strictEqual(await sheetReads(page), reads, 'a late read happened');
+    await resetFailures(page);
+    for (let i = errors.length - 1; i >= from; i--) if (/Failed to fetch/.test(errors[i])) errors.splice(i, 1);
+  });
+
+  await step('the late read is for the month of the save: not done if you have gone to another month meanwhile', async () => {
+    await fresh();
+    const from = errors.length;
+    await page.evaluate(() => { MOCK.nextLatencies = [5000, 5000]; });
+    await addBill('Gym six');
+    await page.evaluate(m => switchMonth(m), await page.evaluate(() => MOCK.MONTH2));   // before the save has given up
+    await toastSays(page, /No reply from your sheet - the bill may still have saved/, 6000);
+    await idle();
+    const reads = await sheetReads(page);
+    await page.waitForTimeout(1400);   // kept on purpose (nothing must happen): longer than the late wait
+    assert.strictEqual(await sheetReads(page), reads, 'the month that is on screen was read for a save to another month');
+    await page.evaluate(m => switchMonth(m), await page.evaluate(() => MOCK.MONTH));
+    await idle();
+    dropNoReplyErrors(from);
+  });
+
   await step('an edit of an existing bill is not sent twice: its own check already stops a repeat', async () => {
+    await fresh();
     const from = errors.length;
     await page.evaluate(() => closeToast());   // the last step's message
     await page.evaluate(() => { MOCK.nextLatencies = [5000]; openBudgetFormForRow(4); document.getElementById('inpBudName').value = 'Mortgage renamed'; submitBudgetForm(); });
@@ -93,6 +132,7 @@ uiSuite(async ({ open, step, errors }) => {
   });
 
   await step('Undo of a deleted owed Nationwide row, offline: it shows ticked meanwhile, and is saved ticked once back online', async () => {
+    await fresh();
     await page.evaluate(() => { MOCK.db.checking.push({ row: 9, desc: 'kim Pizza', amount: -12, need: true }); forceSyncSheet(); });
     await idle();
     assert.ok(await page.evaluate(() => state.checking.some(r => r.desc === 'kim Pizza' && r.need)), 'no owed row to start from');
