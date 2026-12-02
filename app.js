@@ -968,7 +968,7 @@ async function sendSetAsideAgain(id) {
   nsSending.add(id);
   retrySetAside(id);
   renderNotSent();
-  try { await flushOutbox(); } finally { nsSending.delete(id); }
+  try { await flushOutbox(); } catch (e) { console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
   // Still here and not set aside again: this round didn't get it saved (no reply, busy, signed out, a round already
   // under way). A request that went out with no reply is the "may already be in your sheet" kind; otherwise it was
   // never sent, so it keeps the reason it had. Either way it is not left to wait unseen.
