@@ -1203,7 +1203,7 @@ window.addEventListener('storage', e => {
     // unpaid ones: same words, same amount) was counted there, so it isn't counted again, even once it is paid back
     // here. Anything else is left alone. A row with a save time is matched to its spend by that time instead (the spend
     // saved just above it, see SHARE_TS_BACK in Code.js) and counts only for a card spend, plus or minus; the words are
-    // used only for rows with no time.
+    // used for rows with no time or no spend in reach.
     function paybacksByShop(st, cardShops, prev) {
       const out = Object.create(null);
       const checking = st && st.checking || [];
@@ -1217,7 +1217,7 @@ window.addEventListener('storage', e => {
       // A timed row (see parentSpendOf) belongs to the spend saved just above it: the one with the largest time in reach,
       // since its sibling shares are stamped below that spend too.
       const spends = ['amex', 'barclays', 'checking'].flatMap(a => (st && st[a] || []).filter(x => !x.pending && x.clientTs).map(x => ({ ...x, acct: a })));
-      const parentOf = r => spends.filter(s => s.clientTs > r.clientTs && s.clientTs - r.clientTs <= 2 + SHARE_ROWS_MAX && !(s.acct === 'checking' && s.row === r.row))
+      const parentOf = r => spends.filter(s => s.clientTs > r.clientTs && s.clientTs - r.clientTs <= 2 + SHARE_ROWS_MAX)
         .reduce((best, s) => (!best || s.clientTs > best.clientTs ? s : best), null);
       checking.forEach(r => {
         const amt = Number(r.amount || 0);
@@ -1227,16 +1227,17 @@ window.addEventListener('storage', e => {
           const ck = key + '|' + amt.toFixed(2);
           if (carried[ck]) { carried[ck]--; return; }   // owed or paid back since: counted last month either way
         }
-        if (r.clientTs) {
-          // Timed: its parent decides, whatever the words say. Only a card spend's shares count (either sign: a share of
-          // a refund passed on is minus), and a row with no parent is a spend of its own.
-          const parent = parentOf(r);
-          if (parent && parent.acct !== 'checking') {
+        const parent = r.clientTs ? parentOf(r) : null;
+        if (parent) {
+          // A found parent decides, whatever the words say. Only a card spend's shares count (either sign: a share of
+          // a refund passed on is minus).
+          if (parent.acct !== 'checking') {
             const pk = spendKey(parent.desc);
             out[pk] = (out[pk] || 0) + amt;
           }
           return;
         }
+        // No time, or no spend in reach (older rows, times trimmed): the words, as before.
         if (!(amt > 0)) return;
         const shop = shops.find(sh => key.endsWith(' ' + sh));
         if (shop) out[shop] = (out[shop] || 0) + amt;   // only card shops are ever read back

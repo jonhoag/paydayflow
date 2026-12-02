@@ -238,5 +238,9 @@ test('rows with no time still go by their words, including the negative ones bei
   const st = { amex: [{ desc: 'Bistro', amount: -40 }], checking: [{ desc: 'kim Bistro', amount: 15 }, { desc: 'lee Bistro', amount: -9 }] };
   assert.deepStrictEqual([summariseSpend(st, {}).share, summariseSpend(st, {}).paidBack], [25, 15]);
 });
+test('a timed share with no spend in reach still counts by its words', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -40, clientTs: 5000 }], checking: [{ desc: 'kim Bistro', amount: 15, clientTs: 100 }, { desc: 'lee Bistro', amount: -9, clientTs: 200 }] };
+  assert.deepStrictEqual([summariseSpend(st, {}).share, summariseSpend(st, {}).paidBack], [25, 15]);
+});
 
 finish();
