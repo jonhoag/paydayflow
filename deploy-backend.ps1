@@ -48,8 +48,9 @@ function Get-Fingerprints([string]$dir) {
   foreach ($f in $pushedFiles) { $out[$f] = Get-Fingerprint (Join-Path $dir $f) }
   return $out
 }
-function Save-Record($fingerprints, [string]$note) {
+function Save-Record($fingerprints, [string]$note, [string]$commit = '') {
   $record = [ordered]@{ recordedAt = (Get-Date).ToString('s'); note = $note; files = $fingerprints }
+  if ($commit) { $record['commit'] = $commit }   # the website commit the inlined page came from
   [IO.File]::WriteAllText($recordFile, ($record | ConvertTo-Json), $utf8NoBom)
 }
 
@@ -123,6 +124,8 @@ if (($testSettings -contains $true) -and ($testSettings -contains $false)) {
   throw 'For a rehearsal pass -ScriptId, -DeploymentId (the test copy''s) and -PrivateManifest together; for live pass none of them. Nothing was pushed.'
 }
 $isLive = -not $ScriptId
+$commit = if ($isLive) { (git -C $root rev-parse HEAD) } else { '' }
+if ($isLive -and -not $StageOnly -and -not $commit) { throw 'Could not read the current Git commit. Nothing was pushed.' }
 
 # Fail early if the pre-built stylesheet doesn't match the classes in index.html and app.js.
 $ErrorActionPreference = 'Continue'   # native tools write notices to stderr; judge them by exit code instead
@@ -160,6 +163,14 @@ try {
   # The same goes for the scripts (guard.js, net.js, app.js): each one the page asks for goes back inside it, in its place.
   $scriptRe = '<script src="([\w-]+\.js)\?v=[0-9a-f]+"></script>'
   if ([regex]::Matches($html, $scriptRe).Count -eq 0) { throw 'index.html asks for no script files to inline. Nothing was pushed.' }
+  # A live deploy puts these files inside the backend, so they must be committed: what goes live is then what the PR
+  # (and its reviews) holds, and the record below can name the commit.
+  if ($isLive -and -not $StageOnly) {
+    $inlined = @('index.html', 'tailwind.css') + @([regex]::Matches($html, $scriptRe) | ForEach-Object { $_.Groups[1].Value })
+    $dirty = @(git -C $root status --porcelain -- $inlined)
+    if ($LASTEXITCODE -ne 0) { throw 'Could not ask Git which files are uncommitted. Nothing was pushed.' }
+    if ($dirty.Count) { throw ('These files go inside the Apps Script page but are not committed: ' + (($dirty | ForEach-Object { $_.Substring(3) }) -join ', ') + '. Commit them first. Nothing was pushed.') }
+  }
   $html = [regex]::Replace($html, $scriptRe, {
     param($m)
     $code = [IO.File]::ReadAllText((Join-Path $root $m.Groups[1].Value))
@@ -197,7 +208,7 @@ try {
     # The live script now holds this code (time triggers such as the weekly backup already run it), so record it
     # straight away: a failed redeploy below must not make the next deploy think live was changed elsewhere.
     if ($isLive) {
-      Save-Record (Get-Fingerprints $stage) $Description
+      Save-Record (Get-Fingerprints $stage) $Description $commit
       Save-BackendHistory $Description
     }
     clasp deploy --deploymentId $DeploymentId --description $Description
