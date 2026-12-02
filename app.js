@@ -1177,9 +1177,11 @@ window.addEventListener('storage', e => {
       });
       SPEND_EXTRA = out;
     }
-    // The sheet's own rows that aren't spends: a card payment ("Payment", "Amex payment", "Barclays CC Payment"), the
-    // balance and the start. Other words that include "payment" ("Holiday payment") are spends.
-    const SPEND_SKIP = /^(?:(?:amex|barclays|barclaycard|virgin|nationwide|marcus)(?: cc)? |cc )?payment$|^balance$|^start$/;
+    // The sheet's own rows that aren't spends: a card payment, the balance and the start. The sheet's real payment rows
+    // are "Payment", "Amex payment", "Amex CC Payment" and "Barclays CC Payment" (the one the page writes, see
+    // submitPayCard); the other card names and "card payment" / "credit card payment" are ones typed by hand. Any other
+    // words that include "payment" are spends ("Holiday payment", "LS payment").
+    const SPEND_SKIP = /^(?:(?:amex|barclays|barclaycard|virgin|nationwide|marcus|card|credit card)(?: cc)? |cc )?payment$|^balance$|^start$/;
     function spendKey(desc) { return String(desc || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 60); }
     function guessCategory(key) {
       for (const [cat, re] of SPEND_RULES) if (re.test(key) || (SPEND_EXTRA[cat] && SPEND_EXTRA[cat].test(key))) return cat;
@@ -2212,7 +2214,7 @@ window.addEventListener('storage', e => {
       const spin = btn.querySelector('svg');
       if (spin) spin.classList.toggle('animate-spin', apiInflight > 0);
       // Sheets that warn about spends waiting to send follow along, e.g. when they go in the background.
-      if (!document.getElementById('newMonthModal').classList.contains('hidden')) renderRollover();
+      if (!document.getElementById('newMonthModal').classList.contains('hidden')) { renderRollover(); renderRolloverChecklist(rolloverTicks()); }
       if (!document.getElementById('signOutModal').classList.contains('hidden')) renderSignOutModal();
     }
     setInterval(updateSyncUi, 20000);
@@ -2422,8 +2424,15 @@ window.addEventListener('storage', e => {
     // The bill form is the sheet #budgetModal: "Add bill" or "Edit <name>" with Delete. The cursor goes to Amount when
     // it is empty (Add, or Restore of a paid bill whose amount wasn't remembered), like Add spend. A paid bill
     // (isPaidBill) is opened with `restoreAmount`, the amount it would go back to, which the form shows.
+    // Before any form that saves to the sheet: with no month known yet (the first open on a new device, before the first
+    // read) a save would have no sheet to go to.
+    function needMonth() {
+      if (activeMonth) return true;
+      showToast('Still loading your sheet. Try again in a moment.', { kind: 'info' });
+      return false;
+    }
     function openBudgetForm(row = '', name = '', amount = '', isRecurring = false, restoreAmount = 0) {
-      if (!activeMonth) return showToast('Still loading your sheet. Try again in a moment.', { kind: 'info' });   // no month yet: a bill would have no sheet to go to
+      if (!needMonth()) return;
       ['inpBudAmt', 'inpBudName'].forEach(clearFieldError);   // filled in code below, which clears no old message by itself
       budFormExpect = row ? { name, amount: Number(amount) } : null;
       budFormPaid = !!row && Number(restoreAmount) !== 0;
@@ -2653,12 +2662,13 @@ window.addEventListener('storage', e => {
     }
     const amtTone = n => n < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400';
 
-    // Money you passed on and has been ticked off (an "I owe" paid, or a friend's share of money in): a minus row that starts
-    // with a friend's name. "Savings" is left out, as the month's own savings row is a minus row too.
-    const isPassedOn = r => SETTLED_PREFIX.test(r.desc.trim()) && !/^savings\b/i.test(r.desc.trim());
+    // A minus row listed under Paid back: your passing on a friend's (or savings') share of money in, which has been ticked
+    // off. Any other minus row (a spend like "Jo Malone", the month's own savings row) is not one.
+    const isPassedOn = (r, spends) => SETTLED_PREFIX.test(r.desc.trim()) && isShareOfRefund(spends, r);
     function renderSplits() {
+      const spends = ['amex', 'barclays', 'checking'].flatMap(acct => (state[acct] || []).filter(r => !r.pending));
       const reimb = state.checking.filter(r =>
-        (r.need || r.amount > 0 || (r.amount < 0 && isPassedOn(r))) && !['start', 'paycheck'].includes(r.desc.toLowerCase())
+        (r.need || r.amount > 0 || (r.amount < 0 && isPassedOn(r, spends))) && !['start', 'paycheck'].includes(r.desc.toLowerCase())
       );
       const pending = reimb.filter(r => r.need);
       const settled = reimb.filter(r => !r.need && (r.amount > 0 || SETTLED_PREFIX.test(r.desc.trim())));
@@ -2988,7 +2998,7 @@ window.addEventListener('storage', e => {
 
     // ================= ADD TRANSACTION & DYNAMIC GROUP SPLIT =================
     function openAddModal() {
-      if (!activeMonth) return showToast('Still loading your sheet. Try again in a moment.', { kind: 'info' });   // no month yet: a spend would have no sheet to go to
+      if (!needMonth()) return;
       placeWho('add');
       setTxDirection('spend');
       const lastAcct = lsGet(LAST_ACCT_KEY);
@@ -3018,7 +3028,7 @@ window.addEventListener('storage', e => {
     function selectAcct(a) {
       formAcct = a;
       markChoice('acct_', ACCTS, a, CARD_ON, CARD_OFF);
-      if (a === 'marcus' && formSplit === 'marcus') selectSplit('100_me');
+      dropMarcusSplitOnMarcus();
     }
 
     // ---- Who's paying: one row in the Add (or Edit) sheet; a tap opens the list of choices ----
@@ -3086,10 +3096,11 @@ window.addEventListener('storage', e => {
       const [main, sub, more] = words[kind] || words['100_me'];
       return { main, sub, more };
     }
-    // The choices the list offers in the open sheet.
     // The account the open sheet puts the spend on. "From Marcus" isn't offered on Marcus's own account: it would take
     // the money from Marcus twice.
     const splitAcct = () => whoSheet === 'edit' ? editTxNewAcct : formAcct;
+    function dropMarcusSplitOnMarcus() { if (splitAcct() === 'marcus' && formSplit === 'marcus') selectSplit('100_me'); }
+    // The choices the list offers in the open sheet.
     function whoChoices(isRefund) {
       return ['100_me'].concat(QUICK_SPLIT ? ['half', 'all'] : [], ['custom'], splitAcct() === 'marcus' ? [] : ['marcus'],
         !isRefund && whoSheet === 'add' ? ['iowe'] : []);
@@ -3442,8 +3453,7 @@ window.addEventListener('storage', e => {
     // ================= PAY OFF A CARD =================
     // A tap on the Amex or Barclays tile: money in on the card and the same amount out of the account it was paid from,
     // sent through sendNewSpend as a card payment (addCardPayment, with payFrom), so it is queued offline and never saved
-    // twice like a spend. Both rows are named "<Card> CC Payment": the word "payment" keeps them out of Spending
-    // (SPEND_SKIP). Once saved they are two ordinary rows, edited or deleted one at a time. PAY_FROM is the one list of
+    // twice like a spend. Both rows are named "<Card> CC Payment", which SPEND_SKIP keeps out of Spending. Once saved they are two ordinary rows, edited or deleted one at a time. PAY_FROM is the one list of
     // cards that can be paid off and where from; the first account in each is the usual one, picked when the sheet opens.
     const PAY_FROM = { barclays: ['checking', 'marcus'], amex: ['barclays', 'checking'] };
     let payCard = null, payFrom = null, payWhole = true;   // payCard: the card whose sheet is open (null when closed)
@@ -3589,6 +3599,17 @@ window.addEventListener('storage', e => {
     // 'half', 'all', 'marcus' or 'custom' with its entries: { person, amount }, Marcus as 'marcus'), and locked when one
     // has been paid back (or was never put in Owed), which an edit must not change.
     const SHARE_ROWS_MAX = 12;   // as many person shares as the server writes for one spend
+    // The spend a timed row was saved with: one stamped just above it (see SHARE_TS_BACK), whatever either says now.
+    function parentSpendOf(spends, r) {
+      return r.clientTs ? spends.find(s => s.clientTs > r.clientTs && s.clientTs - r.clientTs <= 2 + SHARE_ROWS_MAX) : null;
+    }
+    // A share of money in that was passed on: "<friend or savings> <words>" in minus, beside a spend with those words in
+    // plus (or whose own spend, by its time, is money in).
+    function isShareOfRefund(spends, r) {
+      const parent = parentSpendOf(spends, r), m = /^(\S+) (.+)$/.exec(String(r.desc).trim());
+      if (parent) return Number(parent.amount) > 0;
+      return !!m && spends.some(x => String(x.desc).trim().toLowerCase() === m[2].toLowerCase() && Number(x.amount) > 0);
+    }
     function sharesOf(st, item) {
       const desc = String(item.desc || '').trim(), low = desc.toLowerCase(), amount = Number(item.amount);
       if (!desc || !amount || item.acct === 'marcus' || SPEND_SKIP.test(low)) return null;
@@ -3596,8 +3617,7 @@ window.addEventListener('storage', e => {
       const same = (a, b) => String(a).trim().toLowerCase() === b;
       const words = r => { const m = /^(\S+) (.+)$/.exec(String(r.desc).trim()); return m ? [m[1].toLowerCase(), m[2].toLowerCase()] : [null, null]; };
       const spends = ['amex', 'barclays', 'checking'].flatMap(rows);
-      // The spend a timed row was saved with: one stamped just above it (see SHARE_TS_BACK), whatever either says now.
-      const parentOf = r => r.clientTs ? spends.find(s => s.clientTs > r.clientTs && s.clientTs - r.clientTs <= 2 + SHARE_ROWS_MAX) : null;
+      const parentOf = r => parentSpendOf(spends, r);
       // A Nationwide row that is itself someone's share (stamped beside its spend, or "kim Tesco" signed against a
       // "Tesco"), or is still owed: nothing to split.
       if (item.acct === 'checking' && (item.need || SETTLED_PREFIX.test(desc) || parentOf(item)
@@ -3621,8 +3641,9 @@ window.addEventListener('storage', e => {
       const byWords = [...marcus, ...savings, ...people].some(r => !r.clientTs);
       // A timed share with these words whose spend isn't stamped just above it: whose it is can't be told. (On money in a
       // minus row like that is an "I owe", saved on its own, so not a share at all.)
-      // (A timed row still owed with no spend beside it is one Start New Month carried over, not a stray share.)
-      const stray = sign > 0 && timed.some(r => !parentOf(r) && !r.need);
+      // A spend with a time of its own never owns a timed row stamped for another (a row Start New Month carried over, say),
+      // so only a spend typed in the sheet, with no time, can't tell.
+      const stray = sign > 0 && !T && timed.some(r => !parentOf(r));
       // Another spend with the same words (a Marcus share has them too, so not in Marcus), or the same share twice.
       const twin = spends.some(r => same(r.desc, low));
       const twice = marcus.length > 1 || savings.length > 1 || new Set(people.map(r => words(r)[0])).size < people.length;
@@ -3675,7 +3696,7 @@ window.addEventListener('storage', e => {
     function selectEditTxAcct(a) {
       editTxNewAcct = a;
       markChoice('etx_', ACCTS, a, CARD_ON, CARD_OFF);
-      if (whoSheet === 'edit' && a === 'marcus' && formSplit === 'marcus') selectSplit('100_me');
+      if (whoSheet === 'edit') dropMarcusSplitOnMarcus();
     }
 
     // Shows a new entry straight away (marked pending until the server confirms it and gives it a real row); the
@@ -3835,15 +3856,22 @@ window.addEventListener('storage', e => {
     // The interactive checklist of bills/events to pull into the new month (not ones still saving: their row number is
     // only a guess until the server answers). `ticks` (row -> ticked) keeps the choices already made when it is drawn
     // again; a bill it doesn't know is ticked as usual (recurring ones).
+    // What is ticked now, by row and name, so a tick can't move to another bill if the rows shift.
+    const rolloverTicks = () => new Map(Array.from(document.querySelectorAll('.ro-bud-chk'), el => [el.value + '|' + el.dataset.name, el.checked]));
     function renderRolloverChecklist(ticks) {
       const listEl = document.getElementById('roBudgetChecklist');
-      listEl.innerHTML = state.budgets.filter(b => !b.pending).map(b => {
-        const on = ticks && ticks.has(b.row) ? ticks.get(b.row) : b.isRecurring;
+      const bills = state.budgets.filter(b => !b.pending);
+      // Drawn again only when the bills changed (a bill finishing its save while the sheet is open), so a tap isn't lost.
+      const sig = JSON.stringify(bills.map(b => [b.row, b.name, b.isRecurring, b.originalBudget, b.amount]));
+      if (ticks && listEl.dataset.sig === sig) return;
+      listEl.dataset.sig = sig;
+      listEl.innerHTML = bills.map(b => {
+        const on = ticks && ticks.has(b.row + '|' + b.name) ? ticks.get(b.row + '|' + b.name) : b.isRecurring;
         const resetAmt = b.originalBudget !== 0 ? b.originalBudget : b.amount;
         return `
           <label class="py-2.5 flex items-center justify-between gap-2 cursor-pointer">
             <div class="flex items-center gap-2.5 min-w-0">
-              <input type="checkbox" class="ro-bud-chk w-5 h-5 rounded text-emerald-500" value="${b.row}" ${on ? 'checked' : ''} data-change="updateRolloverCount" />
+              <input type="checkbox" class="ro-bud-chk w-5 h-5 rounded text-emerald-500" value="${b.row}" data-name="${esc(b.name)}" ${on ? 'checked' : ''} data-change="updateRolloverCount" />
               <span class="truncate text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">${icon(b.isRecurring ? 'repeat' : 'sparkle', 'w-3.5 h-3.5 ' + (b.isRecurring ? 'text-indigo-400' : 'text-amber-400'))} ${esc(b.name)}</span>
             </div>
             <span class="tabular-nums text-xs text-slate-500 shrink-0">${fmtGBP(resetAmt)}</span>
@@ -3927,8 +3955,6 @@ window.addEventListener('storage', e => {
         setNewMonthBusy(true);
         try { await savesSettled(); } finally { setNewMonthBusy(false); }
         if (opened !== nmOpened || document.getElementById('newMonthModal').classList.contains('hidden')) return;
-        // A bill that was still saving when the sheet opened is in the list now: draw it again, keeping the ticks.
-        renderRolloverChecklist(new Map(Array.from(document.querySelectorAll('.ro-bud-chk'), el => [Number(el.value), el.checked])));
       }
       // Read only now: the boxes may have changed while waiting.
       const newMonthName = document.getElementById('nmName').value.trim();

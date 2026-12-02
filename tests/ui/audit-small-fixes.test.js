@@ -37,41 +37,103 @@ uiSuite(async ({ open, step }) => {
     await page.evaluate(() => closeAddModal());
   });
 
-  await step('Start New Month: a bill still saving when the sheet opened is carried, and the ticks the user changed are kept (X5)', async () => {
-    await page.evaluate(() => {
+  // A new bill whose save the test holds back (MOCK.holdNext), then the New Month sheet opened over it.
+  const holdBill = async name => {
+    await page.evaluate(n => {
+      MOCK.holdNext = 1;
       openBudgetForm();
-      document.getElementById('inpBudName').value = 'Gym';
+      document.getElementById('inpBudName').value = n;
       document.getElementById('inpBudAmt').value = '12';
       setBudFormType(true);
-      MOCK.latency = 2500;   // the bill's save is slow; everything after it is quick
       submitBudgetForm();
-      MOCK.latency = 50;
       openNewMonthModal();
-      document.getElementById('nmName').value = 'Brand New Payday 2031';
+      document.getElementById('nmName').value = 'Brand New Payday 20' + (31 + Math.floor(Math.random() * 60));
       updateNewMonthName();
+    }, name);
+    await page.waitForFunction(() => typeof MOCK.releaseHeld === 'function' && apiInflight > 0);
+    return page.evaluate(() => { const c = document.querySelector('.ro-bud-chk'); c.checked = false; return Number(c.value); });
+  };
+  const rowsOf = () => page.evaluate(() => state.budgets.filter(b => !b.pending).map(b => b.row));
+
+  await step('Start New Month: a bill still saving when Create is tapped is carried, and a tick the user changed stays (X5)', async () => {
+    const first = await holdBill('Gym');
+    const old = await rowsOf();
+    const sent = await sendsAndSettles(page, 'startNewMonth', async () => {
+      await page.evaluate(() => { confirmStartNewMonth(); });
+      await page.waitForFunction(() => nmBusy === true);   // waiting for the bill's save
+      await page.evaluate(() => MOCK.releaseHeld());
     });
-    const first = await page.evaluate(() => { const c = document.querySelector('.ro-bud-chk'); c.checked = false; return Number(c.value); });
-    assert.ok(await page.evaluate(() => apiInflight > 0), 'the bill was not still saving');
-    const old = await page.evaluate(() => state.budgets.filter(b => !b.pending).map(b => b.row));
-    const sent = await sendsAndSettles(page, 'startNewMonth', () => page.evaluate(() => { confirmStartNewMonth(); }));
     assert.ok(sent.keepBudgetRows.some(r => !old.includes(r)), 'the new bill was left out: ' + JSON.stringify(sent.keepBudgetRows));
     assert.ok(!sent.keepBudgetRows.includes(first), 'a bill the user unticked was ticked again');
   });
 
-  await step('Owed > Paid back lists a paid-back minus row ("kim Tesco -£10") with Undo, but not the month\'s savings row (F1)', async () => {
+  await step('Start New Month: a bill that finishes saving while the sheet is open appears ticked, and is carried (X5)', async () => {
+    const first = await holdBill('Gym 2');
+    const old = await rowsOf();
+    await page.evaluate(() => MOCK.releaseHeld());
+    await page.waitForFunction(() => [...document.querySelectorAll('.ro-bud-chk')].some(e => e.dataset.name === 'Gym 2' && e.checked));
+    assert.strictEqual(await page.evaluate(f => [...document.querySelectorAll('.ro-bud-chk')].find(e => Number(e.value) === f).checked, first), false, 'the unticked bill was ticked again by the redraw');
+    const sent = await sendsAndSettles(page, 'startNewMonth', () => page.evaluate(() => { confirmStartNewMonth(); }));
+    assert.ok(sent.keepBudgetRows.some(r => !old.includes(r)), 'the new bill was left out: ' + JSON.stringify(sent.keepBudgetRows));
+    assert.ok(!sent.keepBudgetRows.includes(first));
+  });
+
+  await step('Start New Month: a tick stays with its bill (row and name): a different bill now on that row is not carried as unticked (X5)', async () => {
+    const r = await page.evaluate(() => {
+      openNewMonthModal();
+      const boxes = () => [...document.querySelectorAll('.ro-bud-chk')];
+      const first = boxes()[0];
+      const row = Number(first.value), name = first.dataset.name;
+      first.checked = false;
+      // The bill that was on this row is gone and another one now holds the row (rows shift up after a delete).
+      const b = state.budgets.find(x => x.row === row);
+      b.name = 'Someone Else'; b.isRecurring = true;
+      renderRolloverChecklist(rolloverTicks());
+      const now = boxes().find(e => Number(e.value) === row);
+      const out = { name: now.dataset.name, checked: now.checked, was: name };
+      closeNewMonthModal();
+      return out;
+    });
+    assert.strictEqual(r.name, 'Someone Else');
+    assert.strictEqual(r.checked, true, 'the tick of ' + r.was + ' moved to the bill now on its row');
+  });
+
+  await step('?go=add waits for the first month: Add stays shut and the shortcut is kept; the first read opens it (X6)', async () => {
+    const r = await page.evaluate(() => {
+      const month = activeMonth;
+      activeMonth = '';
+      launchGo = 'add';
+      applyLaunchShortcut();
+      const shut = document.getElementById('addModal').classList.contains('hidden'), kept = launchGo;
+      activeMonth = month;
+      applyServerState({ ...state, activeMonth: month });
+      return [shut, kept, document.getElementById('addModal').classList.contains('hidden'), launchGo];
+    });
+    assert.deepStrictEqual(r, [true, 'add', false, '']);
+    await page.evaluate(() => closeAddModal());
+  });
+
+  await step('Owed > Paid back lists a refund share passed on (kim, savings) but not "jo Malone" or the own savings rows (F1)', async () => {
     const out = await page.evaluate(() => {
       showAll.settled = true;
+      state.amex.push({ row: 80, acct: 'amex', desc: 'Tesco', amount: 20, need: false, clientTs: 0 });
       state.checking.push({ row: 91, acct: 'checking', desc: 'kim Tesco', amount: -10, need: false, clientTs: 0 },
-        { row: 92, acct: 'checking', desc: 'Savings', amount: -500, need: false, clientTs: 0 });
+        { row: 92, acct: 'checking', desc: 'savings Tesco', amount: -10, need: false, clientTs: 0 },
+        { row: 93, acct: 'checking', desc: 'jo Malone', amount: -30, need: false, clientTs: 0 },
+        { row: 94, acct: 'checking', desc: 'Savings', amount: -500, need: false, clientTs: 0 });
       renderSplits();
       const html = document.getElementById('panel_settled').innerHTML;
       showAll.settled = false;
-      return { kim: /data-row="91"/.test(html), savings: /data-row="92"/.test(html), text: document.getElementById('panel_settled').textContent };
+      return [91, 92, 93, 94].map(n => html.includes('data-row="' + n + '"'));
     });
-    assert.ok(out.kim, 'the paid-back row is missing: ' + out.text);
-    assert.ok(!out.savings, 'the savings row was listed');
+    assert.deepStrictEqual(out, [true, true, false, false]);
     await page.evaluate(() => { forceSyncSheet(); });
     await page.waitForFunction(() => apiInflight === 0);
+  });
+
+  await step('every card payment row the page writes is skipped as a non-spend, however it is spaced (SPEND_SKIP)', async () => {
+    const r = await page.evaluate(() => Object.keys(PAY_FROM).map(c => SPEND_SKIP.test(spendKey('  ' + accountCard(c).name + '  CC Payment '))));
+    assert.deepStrictEqual(r, [true, true]);
   });
 
   await step('From Marcus is not offered when the account is Marcus, and is let go when the account changes to Marcus (F4)', async () => {

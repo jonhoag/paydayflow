@@ -115,6 +115,7 @@
   const MOCK = window.MOCK = {
     latency: Number(q.get('latency') || 300),
     nextLatencies: [],    // consumed one per request before falling back to `latency`
+    holdNext: 0,          // the next this many requests do their work, then wait for MOCK.releaseHeld() before replying
     failNext: 0,          // number of upcoming write calls that should fail
     devicePending: false, // the fingerprint device waits for approval in the email: sign-in refused, the list says so
     failWith: 'Mock server failure',   // what the server says when it fails one of them (or { code, error })
@@ -380,8 +381,9 @@
         reply.data.summary = Object.fromEntries(Object.entries(reply.data.summary).map(([k, v]) => [k, +(v + MOCK.summaryOff).toFixed(2)]));
       }
     }
-    // ...but the reply reaches the browser only after its latency.
-    await sleep(wait);
+    // ...but the reply reaches the browser only after its latency (or, for a held request, when the test lets it go).
+    if (MOCK.holdNext > 0) { MOCK.holdNext--; await new Promise(resolve => { MOCK.releaseHeld = resolve; }); }
+    else await sleep(wait);
     call.end = Date.now();
     if (MOCK.badReplyNext > 0) {   // the work was done, but the reply that comes back can't be read
       MOCK.badReplyNext--;
