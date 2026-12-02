@@ -93,7 +93,7 @@ uiSuite(async ({ open, step, PORT, dropExpectedSyncErrors, errors }) => {
     assert.strictEqual(await page.evaluate(() => window.savedCount), 0, 'kept and sent later: not run (as before)');
   });
 
-  await step('a new spend goes before an older one still waiting, so one that keeps failing cannot hold it up', async () => {
+  await step('a new spend is sent before an older one still waiting (so an older one that keeps failing cannot hold it up)', async () => {
     const order = await page.evaluate(async ([old, now]) => {
       localStorage.setItem('pf_outbox', JSON.stringify([{ id: 'of7', payload: { ...old, sheetName: activeMonth } }]));
       const n = MOCK.calls.length;

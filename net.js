@@ -328,13 +328,15 @@ function keptToast(err) {
     : "Couldn't save it just now - kept on this device, it will send again shortly.", { kind: 'info' });
 }
 // A spend's first try from this page didn't save it: it stays in the outbox, sent again later (see OUTBOX_MAX_TRIES).
-// `err` is what stopped it (null: it was never tried); `quiet`: Jon has already been told this round.
+// `err` is what stopped it (null: it was never tried); `quiet`: Jon has already been told this round. Returns
+// whether he has been told now (or already was).
 function firstTryFailed(id, err, quiet) {
-  if (!freshSends.delete(id)) return;
+  if (!freshSends.delete(id)) return !!quiet;
   updateSyncUi();
   // Another tab (they share the outbox) may have sent it meanwhile: then it is saved, not waiting.
-  if (!loadOutbox().some(x => x.id === id)) return refreshFromSheet();
+  if (!loadOutbox().some(x => x.id === id)) { refreshFromSheet(); return !!quiet; }
   if (!quiet) keptToast(err);
+  return true;
 }
 // `onSaved` runs once the sheet's figures after this save are on screen (not when it is queued or set aside).
 // The spend is kept on this device before it is sent, so closing the app, Android stopping it or a Reload while it
@@ -371,7 +373,7 @@ async function sendFresh(id) {
 function sendNow(payload, onSaved) {
   apiCall(spendAction(payload), payload)
     .then(s => {
-      applyStateIfViewing(payload.sheetName)(s);
+      try { applyStateIfViewing(payload.sheetName)(s); } catch (e) { console.error('showing a save:', e); }
       if (onSaved) try { onSaved(); } catch (e) { console.error('after the save:', e); }
     })
     .catch(err => failureKind(err) === 'saved' ? refreshFromSheet(true) : handleSaveError('the spend', err));
@@ -416,8 +418,7 @@ async function sendOutboxRound() {
         const tries = (item.tries || 0) + (fresh ? 0 : 1);   // a new spend's first try isn't one of the retries
         if (kind === 'reach' || kind === 'signin' || (kind === 'busy' && tries < OUTBOX_MAX_TRIES)) {
           if (kind === 'busy' && !fresh) updateOutboxItem(item.id, { tries });
-          firstTryFailed(item.id, err);
-          stopped = { err, told: !!fresh };
+          stopped = { err, told: firstTryFailed(item.id, err) };
           break;   // try again later
         }
         freshSends.delete(item.id);
@@ -432,7 +433,7 @@ async function sendOutboxRound() {
       if (fresh && fresh.onSaved) try { fresh.onSaved(); } catch (e) { console.error('after the save:', e); }
     }
     // New spends from this page this round never got to: they wait in the outbox like the rest (one toast says so).
-    if (stopped) [...freshSends].forEach(([id, f]) => { if (!f.tried) { firstTryFailed(id, stopped.err, stopped.told); stopped.told = true; } });
+    if (stopped) [...freshSends].forEach(([id, f]) => { if (!f.tried) stopped.told = firstTryFailed(id, stopped.err, stopped.told); });
   } finally {
     updateSyncUi();
   }
