@@ -75,7 +75,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       return { unlabelled, dialogs, pressed, sameSheets, current: [...document.querySelectorAll('nav [data-nav]')].map(b => b.getAttribute('aria-current')),
         toast: [info, failure] };
     });
-    assert.deepStrictEqual(r, { unlabelled: [], dialogs: Array(9).fill('ok'), pressed: ['false', 'true', 'false', 'false'],
+    assert.deepStrictEqual(r, { unlabelled: [], dialogs: Array(10).fill('ok'), pressed: ['false', 'true', 'false', 'false'],
       sameSheets: true, current: ['page', null, null, null], toast: ['status/polite', 'alert/assertive'] });
     await page.click('nav button[data-nav="pending"]');
     assert.deepStrictEqual(await page.$$eval('nav [data-nav]', bs => bs.map(b => b.getAttribute('aria-current'))), [null, null, 'page', null]);

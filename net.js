@@ -317,6 +317,7 @@ function updateOutboxItem(id, change) {
 // A spend set aside (`setAside`: why) stays on this device until a tap on sync sends it again, or you remove it.
 const OUTBOX_MAX_TRIES = 5;
 const RESEND_WITHIN_MS = 5 * 3600 * 1000;
+const REACH_ASIDE = 'it may already be in your sheet. Check, then tap ↻ to send it anyway.';   // the words kept with a spend set aside for want of a reply (the Not sent sheet matches on them)
 const plainError = err => String((err && err.message) || 'unknown error').replace(/^[A-Z_]+: /, '');
 function setSpendAside(item, why) {
   updateOutboxItem(item.id, { setAside: why, tries: undefined });
@@ -324,8 +325,13 @@ function setSpendAside(item, why) {
   const what = String(p.merchant || 'a spend') + (p.grossAmount ? ' ' + fmtGBP(p.grossAmount) : '');
   showToast("Couldn't send " + what + ': ' + why, {
     actionLabel: 'Remove', actionIcon: 'trash', duration: 9000,
-    onAction: () => { updateOutboxItem(item.id, null); forceSyncSheet(); }
+    onAction: () => removeSetAside(item.id)
   });
+}
+// Takes a spend set aside off this device (Remove, on the toast or in the Not sent sheet).
+function removeSetAside(id) {
+  updateOutboxItem(id, null);
+  forceSyncSheet();
 }
 // The sheet fetched afresh for the screen only: it sends nothing, so it can't set off another round of sending.
 // `again`: if the sheet can't be read just now either, try once more a little later. After a save whose figures
@@ -341,9 +347,10 @@ function refreshFromSheet(again) {
 }
 // A tap on sync (or Send now when signing out): spends set aside go back in the queue, counted afresh. Offline,
 // nothing could be sent, so they stay as they are.
-function retrySetAside() {
+// `id`: only that one (Send again in the Not sent sheet); without it, all of them.
+function retrySetAside(id) {
   if (!IS_GAS_ENV && navigator.onLine === false) return;
-  saveOutbox(loadOutbox().map(x => x.setAside ? { ...x, setAside: undefined, tries: undefined, sentAt: undefined } : x));
+  saveOutbox(loadOutbox().map(x => x.setAside && (!id || x.id === id) ? { ...x, setAside: undefined, tries: undefined, sentAt: undefined } : x));
 }
 // A card payment (it carries payFrom) and an "I owe" (iOwe: someone else paid, you owe them your share) have their own
 // actions, so a backend from before them refuses them instead of saving them as an ordinary spend; everything else
@@ -434,7 +441,7 @@ async function sendOutboxRound() {
       const fresh = freshSends.get(item.id);
       if (fresh) fresh.tried = true;
       if (item.sentAt && Date.now() - item.sentAt > RESEND_WITHIN_MS) {
-        setSpendAside(item, 'it may already be in your sheet. Check, then tap ↻ to send it anyway.');
+        setSpendAside(item, REACH_ASIDE);
         refresh = true;
         continue;
       }

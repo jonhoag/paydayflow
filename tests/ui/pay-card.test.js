@@ -126,7 +126,7 @@ uiSuite(async ({ open, step }) => {
       assert.deepStrictEqual(await rows(), before, 'the sheet changed');
       assert.ok(/Couldn't send Barclays CC Payment/.test(await page.textContent('#toast')));
       await page.click('#payTileBarclays');   // set aside: not offered again, and the message says what to do
-      assert.ok(!(await sheet()).open && /set aside: tap ↻ to send it again, or Remove it/.test(await page.textContent('#toast')));
+      assert.ok(!(await sheet()).open && /set aside: send it again or remove it from Not sent/.test(await page.textContent('#toast')));
     } finally {
       await page.evaluate(() => { MOCK.failWith = 'Mock server failure'; MOCK.failNext = 0; saveOutbox([]); forceSyncSheet(); });
     }

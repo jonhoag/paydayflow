@@ -494,10 +494,10 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       const o = await outbox();
       assert.ok(o.length === 1 && /^Lock timeout/.test(o[0].setAside), JSON.stringify(o));
       const v = await syncShown();
-      assert.deepStrictEqual([v.caption, v.label], ["A spend couldn't be sent. Tap ↻ to try again.", "A spend saved on this device couldn't be sent. Tap to try again"]);
+      assert.deepStrictEqual([v.caption, v.label], ["1 spend not sent. Tap to review.", "A spend saved on this device couldn't be sent. Tap to try again"]);
       await page.evaluate(() => flushOutbox());   // the timer leaves a set-aside spend alone
       assert.strictEqual(await sentCount('Very busy shop'), max + 1);
-      await page.click('#syncStatus');
+      await page.click('#syncBtn');
       await syncSettled('synced');
       assert.strictEqual((await outbox()).length, 0);
       assert.strictEqual(await rowsNamed('Very busy shop'), 1);
@@ -528,7 +528,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       await syncSettled('failed');
       assert.deepStrictEqual(await toastParts(page), ["Couldn't send Refused shop £1.00: Invalid amount.", 'Remove']);
       assert.strictEqual((await outbox())[0].setAside, 'Invalid amount.');
-      assert.strictEqual((await syncShown()).caption, "A spend couldn't be sent. Tap ↻ to try again.");
+      assert.strictEqual((await syncShown()).caption, "1 spend not sent. Tap to review.");
       await page.click('#syncBtn');   // a tap tries it again: still turned down, still kept
       await page.waitForFunction(() => MOCK.failNext === 0 && apiInflight === 0);
       await syncSettled('failed');
