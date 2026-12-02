@@ -328,6 +328,9 @@ test('an ordinary spend that starts with a name ("jo Malone -30"), and the month
 test('a share is found by its time too: stamped just under a money-in spend', () => {
   const spends = refundMonth([['amex', 9, 'Renamed', 20, 5000], ['checking', 14, 'kim Whatever', -10, 4997]]);
   assert.strictEqual(isShareOfRefund(spends, spends.find(r => r.row === 14)), true);
+  // as the Owed list passes it: the row as the sheet gave it, with no account on it
+  const { acct, ...asListed } = spends.find(r => r.row === 14);
+  assert.strictEqual(isShareOfRefund(spends, asListed), true);
 });
 
 // ---- SPEND_SKIP through spendKey: odd spacing and capitals ----

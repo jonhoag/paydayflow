@@ -3641,7 +3641,7 @@ window.addEventListener('storage', e => {
     // A share of money in that was passed on: "<friend or savings> <words>" in minus, beside a spend with those words in
     // plus (or whose own spend, by its time, is money in).
     function isShareOfRefund(spends, r, marcus) {
-      const parent = parentSpendOf(spends.concat(marcus || []), r), m = /^(\S+) (.+)$/.exec(String(r.desc).trim());
+      const parent = parentSpendOf(spends.concat(marcus || []), r.acct ? r : { ...r, acct: 'checking' }), m = /^(\S+) (.+)$/.exec(String(r.desc).trim());
       if (parent) return Number(parent.amount) > 0;
       return !!m && spends.some(x => String(x.desc).trim().toLowerCase() === m[2].toLowerCase() && Number(x.amount) > 0);
     }
