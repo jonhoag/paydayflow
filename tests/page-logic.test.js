@@ -325,10 +325,10 @@ test('a share is found by its time too: stamped just under a money-in spend', ()
 });
 
 // ---- SPEND_SKIP through spendKey: odd spacing and capitals ----
-test('"  Amex   CC Payment " and "Credit Card Payment" are skipped; "LS payment" is a spend', () => {
+test('"  Amex   CC Payment " and "Credit Card Payment" are skipped; "Gym payment" is a spend', () => {
   assert.ok(SPEND_SKIP.test(spendKey('  Amex   CC Payment ')));
   assert.ok(SPEND_SKIP.test(spendKey('Card payment')) && SPEND_SKIP.test(spendKey('Credit card payment')));
-  assert.ok(!SPEND_SKIP.test(spendKey('LS payment')));
+  assert.ok(!SPEND_SKIP.test(spendKey('Gym payment')));
 });
 
 // ---- net.js: a failed Year read (F10), and a sign-in failure on a save (F5) ----

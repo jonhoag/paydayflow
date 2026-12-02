@@ -1180,7 +1180,7 @@ window.addEventListener('storage', e => {
     // The sheet's own rows that aren't spends: a card payment, the balance and the start. The sheet's real payment rows
     // are "Payment", "Amex payment", "Amex CC Payment" and "Barclays CC Payment" (the one the page writes, see
     // submitPayCard); the other card names and "card payment" / "credit card payment" are ones typed by hand. Any other
-    // words that include "payment" are spends ("Holiday payment", "LS payment").
+    // words that include "payment" are spends ("Holiday payment", "Parking payment").
     const SPEND_SKIP = /^(?:(?:amex|barclays|barclaycard|virgin|nationwide|marcus|card|credit card)(?: cc)? |cc )?payment$|^balance$|^start$/;
     function spendKey(desc) { return String(desc || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 60); }
     function guessCategory(key) {
