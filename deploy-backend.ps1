@@ -124,8 +124,7 @@ if (($testSettings -contains $true) -and ($testSettings -contains $false)) {
   throw 'For a rehearsal pass -ScriptId, -DeploymentId (the test copy''s) and -PrivateManifest together; for live pass none of them. Nothing was pushed.'
 }
 $isLive = -not $ScriptId
-$commit = if ($isLive) { (git -C $root rev-parse HEAD) } else { '' }
-if ($isLive -and -not $StageOnly -and -not $commit) { throw 'Could not read the current Git commit. Nothing was pushed.' }
+$commit = ''   # the website commit the inlined page comes from (a live deploy only; read below)
 
 # Fail early if the pre-built stylesheet doesn't match the classes in index.html and app.js.
 $ErrorActionPreference = 'Continue'   # native tools write notices to stderr; judge them by exit code instead
@@ -167,8 +166,14 @@ try {
   # (and its reviews) holds, and the record below can name the commit.
   if ($isLive -and -not $StageOnly) {
     $inlined = @('index.html', 'tailwind.css') + @([regex]::Matches($html, $scriptRe) | ForEach-Object { $_.Groups[1].Value })
-    $dirty = @(git -C $root status --porcelain -- $inlined)
-    if ($LASTEXITCODE -ne 0) { throw 'Could not ask Git which files are uncommitted. Nothing was pushed.' }
+    $ErrorActionPreference = 'Continue'   # git may write notices to stderr; judge it by exit code instead
+    $commit = git -C $root rev-parse --verify HEAD
+    $commitOk = ($LASTEXITCODE -eq 0) -and [bool]$commit
+    $dirty = @(git -C $root status --porcelain --untracked-files=normal '--' $inlined)
+    $statusOk = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = 'Stop'
+    if (-not $commitOk) { throw 'Could not read the current Git commit. Nothing was pushed.' }
+    if (-not $statusOk) { throw 'Could not ask Git which files are uncommitted. Nothing was pushed.' }
     if ($dirty.Count) { throw ('These files go inside the Apps Script page but are not committed: ' + (($dirty | ForEach-Object { $_.Substring(3) }) -join ', ') + '. Commit them first. Nothing was pushed.') }
   }
   $html = [regex]::Replace($html, $scriptRe, {
