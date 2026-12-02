@@ -11,15 +11,15 @@ const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
 const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
 // One part of the page's scripts by its name, as written there: a function (from "function name(" to the closing
-// brace at the same indent) or a const on one line. There must be exactly one, so the test can't pick up the wrong one.
+// brace at the same indent) or a const (or let) on one line. There must be exactly one, so the test can't pick up the wrong one.
 function appPart(name) {
   const found = [...app.matchAll(new RegExp('^( *)(?:async )?function ' + name + '\\(.*\\n[\\s\\S]*?^\\1\\}$', 'gm')),
-    ...app.matchAll(new RegExp('^ *const ' + name + ' = .*;(?: *//.*)?$', 'gm'))];
+    ...app.matchAll(new RegExp('^ *(?:const|let) ' + name + ' = .*;(?: *//.*)?$', 'gm'))];
   if (found.length !== 1) throw new Error('found ' + name + ' ' + found.length + ' times in net.js + app.js (expected once)');
   return found[0][0];
 }
@@ -27,10 +27,10 @@ const sandbox = {};
 vm.createContext(sandbox);
 // sharesOf reads the names the backend sent (applyConfig): here, the test page's.
 // monthBefore reads the page's month list (state); handleSaveError shows a toast and refreshes: stand-ins that count.
-const stubs = { toasts: [], refreshes: 0 };
+const stubs = { toasts: [], refreshes: 0, laterRefreshes: [] };
 sandbox.stubs = stubs;
-vm.runInContext("let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
-vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ' };', sandbox);
+vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { stubs.laterRefreshes.push({ fn, ms }); } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
+vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
 const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
@@ -98,7 +98,13 @@ const kinds = [
   ['busy words with no code', new Error('Lock timeout: another process was holding the lock for too long.'), 'refused'],
   ['saved words with another code', coded('ERROR', 'SAVED_NO_STATE: saved, but the figures could not be read just now.'), 'refused'],
   ['a browser error with a number for its code', Object.assign(new Error('x'), { code: 18 }), 'refused'],
-  ['a sign-in problem that is also a connection error', { needsSignIn: true, network: true }, 'signin']
+  ['a sign-in problem that is also a connection error', { needsSignIn: true, network: true }, 'signin'],
+  // A resent save whose first try got no reply (batch 4b): the first may have saved it, whatever the second reply said.
+  ['a resent save that was turned down', Object.assign(coded('ERROR', 'Invalid amount.'), { unsure: true }), 'reach'],
+  ['a resent save the sheet was busy for', Object.assign(coded('BUSY', 'Another save is under way.'), { unsure: true }), 'reach'],
+  ['a resent save with no reply', { network: true, timedOut: true, unsure: true }, 'reach'],
+  ['a resent save, then saved without its figures', Object.assign(coded('SAVED_NO_STATE', 'Saved.'), { unsure: true }), 'saved'],
+  ['a resent save that ended in a sign-in problem', { auth: true, unsure: true }, 'signin']
 ];
 kinds.forEach(([what, err, kind]) => test(`${what} is '${kind}'`, () => assert.strictEqual(failureKind(err), kind)));
 
@@ -343,8 +349,20 @@ test('a save that failed on sign-in neither refreshes nor toasts (the lock scree
   handleSaveError('the spend', { code: 'ERROR' });
   assert.deepStrictEqual([stubs.toasts.length, stubs.refreshes], [1, 1]);
 });
+test('a save with no usable reply says it may still have saved, refreshes now and once more later; a refusal says it did not', () => {
+  stubs.toasts.length = 0; stubs.refreshes = 0; stubs.laterRefreshes.length = 0;
+  handleSaveError('the bill', { network: true, timedOut: true, unsure: true });
+  assert.deepStrictEqual(stubs.toasts, ['No reply from your sheet - the bill may still have saved. Showing the latest.']);
+  assert.strictEqual(stubs.refreshes, 1);
+  assert.deepStrictEqual(stubs.laterRefreshes.map(x => x.ms), [sandbox.api.LATE_LANDING_MS]);
+  stubs.laterRefreshes[0].fn();
+  assert.strictEqual(stubs.refreshes, 2, 'the later refresh');
+  stubs.toasts.length = 0; stubs.laterRefreshes.length = 0;
+  handleSaveError('the bill', { code: 'ERROR' });
+  assert.deepStrictEqual([stubs.toasts, stubs.laterRefreshes.length], [["Couldn't save the bill - refreshing from your sheet."], 0]);
+});
 
-// ---- postReadToServer: a read with no reply in time is sent once more (a stuck request at Google, 2026-11-20) ----
+// ---- postResendingToServer: a read with no reply in time is sent once more (a stuck request at Google, 2026-11-20) ----
 // Runs the real function against a stand-in postToServer that plays back the given outcomes in turn, on a pretend
 // clock: a try that got no reply in time uses up its whole time limit, plus `lateMs` if its limit ran out late (a
 // negative lateMs: the phone's clock was put back meanwhile).
@@ -358,7 +376,7 @@ function readWith(outcomes) {
   const clock = fakeClock();
   const box = { tries, outcomes: outcomes.slice(), Date: clock.Date, advance: clock.advance };
   vm.createContext(box);
-  vm.runInContext(['REQUEST_TIMEOUT_MS', 'READ_FIRST_TRY_MS', 'postReadToServer'].map(appPart).join('\n') + `
+  vm.runInContext(['REQUEST_TIMEOUT_MS', 'READ_FIRST_TRY_MS', 'postResendingToServer'].map(appPart).join('\n') + `
     async function postToServer(body, opts) {
       tries.push({ body, timeoutMs: opts && opts.timeoutMs });
       const { result, lateMs } = outcomes.shift();
@@ -368,7 +386,7 @@ function readWith(outcomes) {
       }
       return result;
     }
-    this.run = body => postReadToServer(body);
+    this.run = (body, info) => postResendingToServer(body, info);
     this.limits = { first: READ_FIRST_TRY_MS, all: REQUEST_TIMEOUT_MS };`, box);
   return { run: box.run, tries, limits: box.limits };
 }
@@ -425,9 +443,26 @@ const body = { action: 'getCachedSheetState', payload: { sheetName: 'X' } };
     assert.strictEqual(await r.run(body), refused);
     assert.strictEqual(r.tries.length, 1);
   });
-  test('only the reads (SHEET_READS) go through postReadToServer; saves are sent once with the full wait', () => {
-    assert.ok(/SHEET_READS\.includes\(action\) \? postReadToServer\(/.test(app), 'apiCallNow picks by SHEET_READS');
-    assert.strictEqual(app.split('postReadToServer(').length - 1, 2, 'defined once and called once');
+  await test('a save that opted in: no reply twice marks the error unsure; no reply then a reply passes the reply back', async () => {
+    const r = readWith([noReplyInTime(), noReplyInTime()]);
+    await assert.rejects(r.run(body), e => e.timedOut === true && e.unsure === true);
+    const info = {};
+    const ok = readWith([noReplyInTime(), answered]);
+    assert.strictEqual(await ok.run(body, info), reply);
+    assert.strictEqual(info.resent, true, 'the second try is recorded');
+  });
+  await test('a save that opted in and was given up after the phone slept is unsure, and not sent again', async () => {
+    const r = readWith([noReplyInTime(true), answered]);
+    await assert.rejects(r.run(body), e => e.afterSleep === true && e.unsure === true);
+    assert.strictEqual(r.tries.length, 1);
+  });
+  await test('a first try that fails quickly (no connection) is not unsure: nothing was sent', async () => {
+    const r = readWith([{ result: Object.assign(new Error('Failed to fetch'), { network: true, timedOut: false }) }, answered]);
+    await assert.rejects(r.run(body), e => e.network === true && e.unsure !== true);
+  });
+  test('only the reads (SHEET_READS) and the saves that opt in (resendOnNoReply) go through postResendingToServer; other saves are sent once with the full wait', () => {
+    assert.ok(/SHEET_READS\.includes\(action\) \|\| opts\.resendOnNoReply \? postResendingToServer\(/.test(app), 'apiCallNow picks by SHEET_READS or the opt-in');
+    assert.strictEqual(app.split('postResendingToServer(').length - 1, 2, 'defined once and called once');
   });
 
   // ---- postToServer + dropOverdueRequests: when a given-up request counts as "after the phone slept" ----
