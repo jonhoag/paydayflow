@@ -32,7 +32,7 @@ let apiQueue = Promise.resolve();
 let apiInflight = 0, lastSyncAt = null, lastSyncFailed = null;
 // The reads: a failed one shows as 'reach' in the sync status, and a slow one is sent again (postReadToServer).
 // So only actions that change nothing on the server belong here.
-const SHEET_READS = ['getCachedSheetState', 'getCategoryChoices'];
+const SHEET_READS = ['getCachedSheetState', 'getCategoryChoices', 'getYearSummaries'];
 // What a failed request means: 'signin' (the lock screen deals with it), 'reach' (no usable reply), 'busy' (the
 // sheet was busy with another save, so the server did nothing), 'saved' (the change is in the sheet, but its new
 // figures couldn't be read back: fetch them afresh) or 'refused' (turned down, or failed part way).
@@ -202,6 +202,8 @@ function handleSaveError(what, err) {
   // Saved after all, only its new figures couldn't be read back: nothing to say (a "Deleted / Undo" toast stays
   // up), just fetch them.
   if (failureKind(err) === 'saved') return refreshFromSheet(true);
+  // Signed out: the lock screen says so; a refresh or a toast here would replace its message.
+  if (failureKind(err) === 'signin') return;
   console.error(what + ' error:', err);
   // The server refuses an edit or delete when the row changed on another device since this screen loaded.
   const stale = !!err && err.code === 'STALE';

@@ -10,8 +10,8 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SPEND_SKIP', 'SHARE_ROWS_MAX'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -26,8 +26,12 @@ function appPart(name) {
 const sandbox = {};
 vm.createContext(sandbox);
 // sharesOf reads the names the backend sent (applyConfig): here, the test page's.
+// monthBefore reads the page's month list (state); handleSaveError shows a toast and refreshes: stand-ins that count.
+const stubs = { toasts: [], refreshes: 0 };
+sandbox.stubs = stubs;
+vm.runInContext("let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
 vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ' };', sandbox);
-const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf } = sandbox.api;
+const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
@@ -243,9 +247,11 @@ test('a share whose time was dropped (pruned) is found by its words beside the t
   const r = sharesOf(shareMonth([pizza, ['checking', 14, 'kim Pizza night', 10, 4997, true], ['checking', 16, 'lee Pizza night', 10, 0, true]]), itemOf(pizza));
   same(r.entries, [{ person: 'kim', amount: 10 }, { person: 'lee', amount: 10 }]);
 });
-test('a timed share with no spend stamped just above it (its spend moved before this change): can\'t tell, never Just me', () => {
+test('a timed share with no spend stamped just above it: not a spend with its own time\'s (it may be carried over); beside one with no time, can\'t tell', () => {
   const st = shareMonth([['barclays', 4, 'Pizza night', -36, 9000], ['checking', 14, 'kim Pizza night', 18, 4997, false]]);
-  assert.strictEqual(kindOf(st, ['barclays', 4, 'Pizza night', -36, 9000]), 'unknown');
+  assert.strictEqual(kindOf(st, ['barclays', 4, 'Pizza night', -36, 9000]), '100_me');
+  const untimed = shareMonth([['barclays', 4, 'Pizza night', -36, 0], ['checking', 14, 'kim Pizza night', 18, 4997, false]]);
+  assert.strictEqual(kindOf(untimed, ['barclays', 4, 'Pizza night', -36, 0]), 'unknown');
 });
 test('money in beside an "I owe" with its words (saved on its own, no spend above it): not a share of it', () => {
   const st = shareMonth([['amex', 9, 'Dinner', 40], ['checking', 20, 'kim Dinner', -20, 6000, true]]);
@@ -268,6 +274,74 @@ test('a card payment, and a share for a name not in the list ("dave Pizza night"
   assert.strictEqual(sharesOf(st, itemOf(['checking', 30, 'dave Pizza night', 10])), null);
   assert.strictEqual(sharesOf(st, itemOf(['amex', 11, 'Amex CC Payment', 100, 8000])), null);
   assert.strictEqual(sharesOf(st, itemOf(['checking', 31, 'Amex CC Payment', -100, 7999])), null);
+});
+
+// ---- monthBefore (X1): a dated month with nothing older has no month before it, whatever the tab order ----
+test('the sheets tabs can be out of order (Dec, Nov, Sep, Oct): September has nothing before it, not October', () => {
+  sandbox.setMonths(['December Payday 2026', 'November Payday 2026', 'September Payday 2026', 'October Payday 2026']);
+  assert.strictEqual(monthBefore('September Payday 2026'), null);
+  assert.strictEqual(monthBefore('October Payday 2026'), 'September Payday 2026');
+  assert.strictEqual(monthBefore('December Payday 2026'), 'November Payday 2026');
+});
+test('a name with no date still goes by the tab order', () => {
+  sandbox.setMonths(['Sheet2', 'Old sheet']);
+  assert.strictEqual(monthBefore('Sheet2'), 'Old sheet');
+});
+
+// ---- SPEND_SKIP (X4): the sheet's card payment rows are skipped, a spend that says "payment" is not ----
+['Payment', 'Amex payment', 'Barclays CC Payment', 'Amex CC Payment', 'cc payment', 'balance', 'start'].forEach(w =>
+  test(`"${w}" is not a spend`, () => assert.ok(SPEND_SKIP.test(w.toLowerCase()))));
+['holiday payment', 'parking payment', 'payment plan', 'tesco'].forEach(w =>
+  test(`"${w}" is a spend`, () => assert.ok(!SPEND_SKIP.test(w))));
+
+// ---- sharesOf (X2): a row Start New Month carried over is not a stray share ----
+test('a carried-over owed row ("kim Tesco", timed, no spend beside it) does not lock a new "Tesco" spend', () => {
+  const st = shareMonth([['checking', 14, 'kim Tesco', 18, 900, true], ['amex', 10, 'Tesco', -20, 2000]]);
+  assert.strictEqual(kindOf(st, ['amex', 10, 'Tesco', -20, 2000]), '100_me');
+});
+test('the same row once paid back still does not lock a spend with a time of its own', () => {
+  const st = shareMonth([['checking', 14, 'kim Tesco', 18, 900, false], ['amex', 10, 'Tesco', -20, 2000]]);
+  assert.strictEqual(kindOf(st, ['amex', 10, 'Tesco', -20, 2000]), '100_me');
+});
+test('a spend typed in the sheet (no time) beside a timed orphan share is still "unknown"', () => {
+  const st = shareMonth([['checking', 14, 'kim Tesco', 18, 900, true], ['amex', 10, 'Tesco', -20, 0]]);
+  assert.strictEqual(kindOf(st, ['amex', 10, 'Tesco', -20, 0]), 'unknown');
+});
+
+// ---- isShareOfRefund: which minus rows are a refund's share passed on (Owed > Paid back) ----
+const refundMonth = rows => shareMonth(rows).checking.concat(shareMonth(rows).amex).map(r => ({ ...r }));
+test('"kim Tesco -10" beside a "Tesco +20" refund is a share of it; "savings Tesco -10" too', () => {
+  const spends = refundMonth([['amex', 9, 'Tesco', 20], ['checking', 14, 'kim Tesco', -10], ['checking', 15, 'savings Tesco', -10]]);
+  assert.strictEqual(isShareOfRefund(spends, spends.find(r => r.row === 14)), true);
+  assert.strictEqual(isShareOfRefund(spends, spends.find(r => r.row === 15)), true);
+});
+test('an ordinary spend that starts with a name ("jo Malone -30"), and the months own savings rows, are not', () => {
+  const spends = refundMonth([['amex', 9, 'Tesco', 20], ['checking', 14, 'jo Malone', -30], ['checking', 15, 'Savings', -500], ['checking', 16, 'jon to savings', -500]]);
+  [14, 15, 16].forEach(n => assert.strictEqual(isShareOfRefund(spends, spends.find(r => r.row === n)), false, 'row ' + n));
+});
+test('a share is found by its time too: stamped just under a money-in spend', () => {
+  const spends = refundMonth([['amex', 9, 'Renamed', 20, 5000], ['checking', 14, 'kim Whatever', -10, 4997]]);
+  assert.strictEqual(isShareOfRefund(spends, spends.find(r => r.row === 14)), true);
+});
+
+// ---- SPEND_SKIP through spendKey: odd spacing and capitals ----
+test('"  Amex   CC Payment " and "Credit Card Payment" are skipped; "Gym payment" is a spend', () => {
+  assert.ok(SPEND_SKIP.test(spendKey('  Amex   CC Payment ')));
+  assert.ok(SPEND_SKIP.test(spendKey('Card payment')) && SPEND_SKIP.test(spendKey('Credit card payment')));
+  assert.ok(!SPEND_SKIP.test(spendKey('Gym payment')));
+});
+
+// ---- net.js: a failed Year read (F10), and a sign-in failure on a save (F5) ----
+test('a failed getYearSummaries is a read: "reach", never "refused" (turned down the last change)', () => {
+  assert.strictEqual(syncFailure('getYearSummaries', { code: 'ERROR' }), 'reach');
+  assert.strictEqual(syncFailure('addSpend', { code: 'ERROR' }), 'refused');
+});
+test('a save that failed on sign-in neither refreshes nor toasts (the lock screen has its message)', () => {
+  stubs.toasts.length = 0; stubs.refreshes = 0;
+  handleSaveError('the spend', { needsSignIn: true });
+  assert.deepStrictEqual([stubs.toasts.length, stubs.refreshes], [0, 0]);
+  handleSaveError('the spend', { code: 'ERROR' });
+  assert.deepStrictEqual([stubs.toasts.length, stubs.refreshes], [1, 1]);
 });
 
 // ---- postReadToServer: a read with no reply in time is sent once more (a stuck request at Google, 2026-11-20) ----
