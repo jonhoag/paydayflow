@@ -907,43 +907,51 @@ async function sendWaitingBeforeSignOut() {
 }
 // ---- Not sent: the spends set aside, one card each, with Send again and Remove (two taps). It redraws whenever the sync
 // status does (a send finishing, another tab changing the outbox). ----
+// (Remove's tap-again is armed like Start new month's, nmArmed: first tap arms for a few seconds, the second acts.)
 let nsArmed = null, nsArmTimer = 0;
-const nsSending = new Map();   // id -> the words it was set aside with: while it is being sent again it stays in the list
+const nsSending = new Set();   // ids being sent again: they stay in the list meanwhile
 const notSentItems = () => waitingSpends().filter(x => x.setAside || nsSending.has(x.id));
+const notSentShowing = () => !document.getElementById('notSentModal').classList.contains('hidden');
 // The words kept with the spend, as a line of its own (REACH_ASIDE is worded for the toast).
-function notSentReason(why) {
-  if (why === REACH_ASIDE) return 'No reply - may already be in your sheet';
-  const w = String(why || '').replace(/\.$/, '');
-  return w.charAt(0).toUpperCase() + w.slice(1);
+function notSentReason(x) {
+  if (nsSending.has(x.id)) return 'Trying again';
+  if (isNoReply(x)) return 'No reply - may already be in your sheet';
+  return capFirst(String(x.setAside || '').replace(/\.$/, ''));
 }
 function notSentCard(x) {
   const p = x.payload, gross = Number(p.grossAmount || 0), sending = nsSending.has(x.id), armed = nsArmed === x.id;
   const btn = 'flex-1 min-w-0 h-11 rounded-xl text-sm font-bold whitespace-nowrap disabled:opacity-60';
   return '<div class="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3">'
-    + '<div class="flex items-center justify-between gap-3"><span class="font-semibold text-sm text-slate-900 dark:text-white truncate">' + esc(p.merchant || 'A spend') + '</span>'
+    + '<div class="flex items-center justify-between gap-3"><span class="font-semibold text-sm text-slate-900 dark:text-white truncate">' + esc(capFirst(spendName(p))) + '</span>'
     + '<span class="tabular-nums font-semibold text-sm whitespace-nowrap ' + moneyTone(p.isRefund ? gross : -gross) + '">' + fmtSigned(p.isRefund ? gross : -gross) + '</span></div>'
-    + '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(accountCard(p.account).name + ' · ' + notSentReason(x.setAside || nsSending.get(x.id))) + '</p>'
+    + '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(accountCard(p.account).name + ' · ' + notSentReason(x)) + '</p>'
     + '<div class="flex gap-2 mt-3">'
     + '<button data-action="nsSend" data-id="' + esc(x.id) + '" class="' + btn + ' bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"' + (sending ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send again') + '</button>'
     + '<button data-action="nsRemove" data-id="' + esc(x.id) + '" class="' + btn + (armed ? ' bg-rose-600 text-white' : ' bg-rose-500/10 text-rose-700 dark:text-rose-400') + '"' + (sending ? ' disabled' : '') + '>' + (armed ? 'Tap again' : 'Remove') + '</button>'
     + '</div></div>';
 }
 function renderNotSent() {
-  if (document.getElementById('notSentModal').classList.contains('hidden')) return;
+  if (!notSentShowing()) return;
   const list = notSentItems();
   if (!list.length) { closeNotSentModal(); return; }
   const box = document.getElementById('nsList'), html = list.map(notSentCard).join('');
   if (box.innerHTML === html) return;   // nothing changed: left alone
   const on = document.activeElement, had = box.contains(on) ? [on.dataset.action, on.dataset.id] : null;
   box.innerHTML = html;
-  const again = had && [...box.querySelectorAll('button')].find(b => b.dataset.action === had[0] && b.dataset.id === had[1]);   // the button that had focus keeps it (the keyboard can tap it twice)
-  if (again && !again.disabled) again.focus();
+  // The button that had focus keeps it (the keyboard can tap it twice). If it is gone or disabled, the next button
+  // that works takes it, or Close, so focus never falls out of the sheet.
+  if (!had) return;
+  const buttons = [...box.querySelectorAll('button')], same = buttons.find(b => b.dataset.action === had[0] && b.dataset.id === had[1]);
+  const next = same && !same.disabled ? same : buttons.find(b => !b.disabled) || document.querySelector('#notSentModal [aria-label="Close"]');
+  next.focus();
 }
 function disarmNotSent() { nsArmed = null; clearTimeout(nsArmTimer); }
 function openNotSentModal() {
   if (!notSentItems().length) return;
   disarmNotSent();
   setSheetMessage('nsMsg', '');
+  if (asideToastClose) asideToastClose();   // the sheet says it now
+  asideToastClose = null;
   document.getElementById('notSentModal').classList.remove('hidden');
   renderNotSent();
 }
@@ -952,14 +960,24 @@ function closeNotSentModal() {
   disarmNotSent();
 }
 async function sendSetAsideAgain(id) {
-  if (nsSending.has(id)) return;
+  const before = loadOutbox().find(x => x.id === id);
+  if (nsSending.has(id) || !before || !before.setAside) return;
   disarmNotSent();
   setSheetMessage('nsMsg', '');
   if (!IS_GAS_ENV && navigator.onLine === false) { setSheetMessage('nsMsg', 'Still offline. Try again when you have signal.'); renderNotSent(); return; }
-  nsSending.set(id, (loadOutbox().find(x => x.id === id) || {}).setAside);
+  nsSending.add(id);
   retrySetAside(id);
   renderNotSent();
   try { await flushOutbox(); } finally { nsSending.delete(id); }
+  // Still here and not set aside again: this round didn't get it saved (no reply, busy, signed out, a round already
+  // under way). A request that went out with no reply is the "may already be in your sheet" kind; otherwise it was
+  // never sent, so it keeps the reason it had. Either way it is not left to wait unseen.
+  const now = loadOutbox().find(x => x.id === id);
+  if (now && !now.setAside) {
+    if (now.sentAt) updateOutboxItem(id, { setAside: REACH_ASIDE, asideKind: 'noReply', tries: undefined });
+    else updateOutboxItem(id, { setAside: before.setAside, asideKind: before.asideKind, tries: undefined });
+    setSheetMessage('nsMsg', "Couldn't send it just now - it's still here.");
+  }
   updateSyncUi();   // redraws the sheet: the spend is gone if it was saved, or back with its new reason
 }
 // The first tap arms Remove for 4 s (red, "Tap again"); the second removes it from this device.
@@ -975,7 +993,7 @@ function removeFromNotSent(id) {
   removeSetAside(id);
   updateSyncUi();
 }
-window.addEventListener('storage', e => { if (e.key === OUTBOX_KEY) updateSyncUi(); });   // another tab changed what waits
+window.addEventListener('online', () => setSheetMessage('nsMsg', ''));
 // Every saved key of this app goes, except the preferences above and, for a plain sign-out, the fingerprint link.
 function clearThisDevice(forget) {
   const keep = SIGN_OUT_KEEP.concat(forget ? [] : [PASSKEY_ID_KEY]);
@@ -1060,6 +1078,7 @@ async function signOutEverywhere() {
 // Signed out in another tab: this one locks too, the same way, so it can't go on showing the figures or save them
 // again.
 window.addEventListener('storage', e => {
+  if (e.key === OUTBOX_KEY) updateSyncUi();   // another tab changed what waits to send (redraws Not sent)
   if (e.key !== SIGNED_OUT_NOTICE || !e.newValue || IS_GAS_ENV) return;
   ssSet(SIGNED_OUT_FLAG, '1');
   location.reload();
@@ -2291,7 +2310,7 @@ window.addEventListener('storage', e => {
     const SYNC_FAILED = {
       reach: { text: "Couldn't reach your sheet. Tap ↻ to try again.", label: "Couldn't reach your sheet. Tap to try again" },
       refused: { text: 'Your sheet turned down the last change.', label: 'Your sheet turned down the last change. Tap to sync' },
-      setAside: { label: "A spend saved on this device couldn't be sent. Tap to try again" }
+      setAside: { label: "A spend saved on this device couldn't be sent. Tap to sync" }
     };
     // The sync button shows the status by its colour (green synced, amber syncing or something waiting to send, grey
     // offline, red failed). Its tooltip and screen-reader label say it in words, including when it last synced.
@@ -2316,10 +2335,12 @@ window.addEventListener('storage', e => {
       btn.dataset.sync = status;
       btn.title = label;
       btn.setAttribute('aria-label', label);
-      document.getElementById('syncText').textContent = status !== 'failed' ? '' : failed === 'setAside'
-        ? (setAside === 1 ? '1 spend' : setAside + ' spends') + ' not sent. Tap to review.' : SYNC_FAILED[failed].text;
-      note.dataset.opens = failed === 'setAside' ? 'notSent' : '';   // the caption for spends set aside opens Not sent; the others sync
-      note.classList.toggle('hidden', status !== 'failed');
+      // Spends set aside always show their own caption (whatever else the sync status is), and it opens Not sent; the
+      // other red captions sync.
+      document.getElementById('syncText').textContent = setAside ? (setAside === 1 ? '1 spend' : setAside + ' spends') + ' not sent. Tap to review.'
+        : status === 'failed' ? SYNC_FAILED[failed].text : '';
+      note.dataset.opens = setAside ? 'notSent' : '';
+      note.classList.toggle('hidden', !setAside && status !== 'failed');
       const spin = btn.querySelector('svg');
       if (spin) spin.classList.toggle('animate-spin', apiInflight > 0);
       // Sheets that warn about spends waiting to send follow along, e.g. when they go in the background.
@@ -4237,7 +4258,7 @@ window.addEventListener('storage', e => {
       // lock screen, header, menu, sidebar
       unlockWithPasskey: () => unlockWithPasskey(false),
       cycleTheme: () => cycleTheme(),
-      syncNow: () => { retrySetAside(); forceSyncSheet(); },
+      syncNow: () => forceSyncSheet(),   // spends set aside are not sent by this: only Send again (Not sent) or Send now (Sign out)
       syncNote: el => el.dataset.opens === 'notSent' ? openNotSentModal() : ACTIONS.syncNow(),
       closeNotSentModal: () => closeNotSentModal(),
       nsSend: el => sendSetAsideAgain(el.dataset.id),

@@ -12,7 +12,7 @@ const REFUSED = 'Your sheet turned down this payment.';
 // Puts the given spends in the outbox as "set aside" and redraws (sheetName is the month on screen).
 const seed = (page, list) => page.evaluate(l => { saveOutbox(l.map(x => ({ ...x, payload: { ...x.payload, sheetName: activeMonth } }))); updateSyncUi(); }, list);
 const two = () => [item('ns1', 'Corner Cafe', 8.4, 'REACH'), item('ns2', 'Test Garage', 120, REFUSED, { isRefund: true })];
-const seedTwo = page => page.evaluate(l => { saveOutbox(l.map(x => ({ ...x, setAside: x.setAside === 'REACH' ? REACH_ASIDE : x.setAside, payload: { ...x.payload, sheetName: activeMonth } }))); updateSyncUi(); }, two());
+const seedTwo = page => page.evaluate(l => { saveOutbox(l.map(x => ({ ...x, setAside: x.setAside === 'REACH' ? REACH_ASIDE : x.setAside, asideKind: x.setAside === 'REACH' ? 'noReply' : undefined, payload: { ...x.payload, sheetName: activeMonth } }))); updateSyncUi(); }, two());
 const outboxIds = page => page.evaluate(() => loadOutbox().map(x => x.id));
 const modalOpen = page => page.evaluate(() => !document.getElementById('notSentModal').classList.contains('hidden'));
 const captionOf = page => page.evaluate(() => { const n = document.getElementById('syncStatus'); return n.classList.contains('hidden') ? null : n.textContent.trim(); });
@@ -30,7 +30,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.strictEqual(await captionOf(page), '1 spend not sent. Tap to review.');
     await seedTwo(page);
     assert.strictEqual(await captionOf(page), '2 spends not sent. Tap to review.');
-    assert.strictEqual(await page.evaluate(() => document.getElementById('syncBtn').getAttribute('aria-label')), "A spend saved on this device couldn't be sent. Tap to try again");
+    assert.strictEqual(await page.evaluate(() => document.getElementById('syncBtn').getAttribute('aria-label')), "A spend saved on this device couldn't be sent. Tap to sync");
   });
 
   await step('tapping the caption opens the Not sent sheet with one card per spend: shop, amount, account and why', async () => {
@@ -43,22 +43,19 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.ok((await page.textContent('#notSentModal')).includes('These are saved on this device only.'));
   });
 
-  await step('the sync button still sends everything set aside again (the caption no longer does)', async () => {
-    const from = errors.length;
-    const before = (await calls(page, 'addTransactionBundle')).length;
+  await step('the sync button and the caption no longer send spends set aside: only Send again does', async () => {
     await page.click('#notSentModal [aria-label="Close"]');
     assert.ok(!(await modalOpen(page)));
-    await page.evaluate(() => { MOCK.failWith = 'Mock server failure'; MOCK.failNext = 2; });
+    await page.evaluate(() => { MOCK.calls.length = 0; });
     await page.click('#syncBtn');
-    await settles(page, () => MOCK.failNext === 0 && apiInflight === 0, 8000);
-    assert.strictEqual((await calls(page, 'addTransactionBundle')).length - before, 2, 'both spends are sent again');
-    assert.deepStrictEqual(await outboxIds(page), ['ns1', 'ns2']);   // both turned down again: still set aside
+    await settles(page, () => apiInflight === 0, 8000);
+    assert.strictEqual((await calls(page, 'addTransactionBundle')).length, 0, 'the sync button sent them');
+    assert.deepStrictEqual(await page.evaluate(() => loadOutbox().map(x => [x.id, !!x.setAside])), [['ns1', true], ['ns2', true]]);
     assert.strictEqual(await captionOf(page), '2 spends not sent. Tap to review.');
-    dropExpectedSyncErrors(from);
   });
 
   await step('Send again sends just that spend, with its own clientId, and it leaves the list once saved', async () => {
-    await page.evaluate(() => { MOCK.failNext = 0; MOCK.calls.length = 0; });
+    await page.evaluate(() => { MOCK.calls.length = 0; });
     await page.click('#syncStatus');
     await page.click('#nsList > div:nth-child(1) [data-action="nsSend"]');
     await settles(page, () => !loadOutbox().some(x => x.id === 'ns1') && apiInflight === 0, 8000);
@@ -134,7 +131,100 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.strictEqual(await page.evaluate(() => document.body.dataset.view), 'home');
   });
 
-  await step('a card payment set aside points to Not sent, and that is where it can be sent again or removed', async () => {
+  await step('Send again that gets no reply puts the spend back in the list as "may already be in your sheet", and says so', async () => {
+    const from = errors.length;
+    await seed(page, [item('ns4', 'Plain Shop', 3.2, REFUSED)]);
+    await page.click('#syncStatus');
+    await page.evaluate(() => { closeToast(); MOCK.dropNext = 1; });
+    await page.click('#nsList [data-action="nsSend"]');
+    await settles(page, () => /No reply/.test(document.querySelector('#nsList p').textContent) && apiInflight === 0, 8000);
+    const o = await page.evaluate(() => loadOutbox().map(x => [x.id, x.setAside === REACH_ASIDE, x.asideKind]));
+    assert.deepStrictEqual(o, [['ns4', true, 'noReply']]);
+    assert.strictEqual(await page.textContent('#nsMsg'), "Couldn't send it just now - it's still here.");
+    assert.ok(await page.evaluate(() => document.getElementById('toast').classList.contains('hidden')), 'a toast showed over the sheet');
+    assert.ok(!(await page.evaluate(() => REACH_ASIDE.includes('↻'))), 'the words still point at ↻');
+    dropExpectedSyncErrors(from);
+  });
+
+  await step('Send again that was not sent at all (sheet busy) keeps the reason it had', async () => {
+    const from = errors.length;
+    await page.evaluate(() => { saveOutbox([{ ...loadOutbox()[0], setAside: 'Your sheet turned down this payment.', asideKind: undefined }]); updateSyncUi(); MOCK.failWith = { code: 'BUSY', error: 'Lock timeout: busy.' }; MOCK.failNext = 1; });
+    await page.click('#nsList [data-action="nsSend"]');
+    await settles(page, () => MOCK.failNext === 0 && apiInflight === 0 && /still here/.test(document.getElementById('nsMsg').textContent), 8000);
+    assert.deepStrictEqual(await page.evaluate(() => loadOutbox().map(x => [x.setAside, x.asideKind])), [['Your sheet turned down this payment.', undefined]]);
+    assert.strictEqual((await cards(page))[0].line, 'Amex · Your sheet turned down this payment');
+    await page.evaluate(() => { MOCK.failWith = 'Mock server failure'; });
+    dropExpectedSyncErrors(from);
+  });
+
+  await step('spends stored with the old no-reply words are still shown as no reply', async () => {
+    await page.evaluate(() => { saveOutbox([{ ...loadOutbox()[0], setAside: OLD_REACH_ASIDE, asideKind: undefined }]); updateSyncUi(); });
+    assert.strictEqual((await cards(page))[0].line, 'Amex · No reply - may already be in your sheet');
+    await page.evaluate(() => { saveOutbox([]); updateSyncUi(); });
+    assert.ok(!(await modalOpen(page)));
+  });
+
+  await step('opening the sheet puts away the set-aside toast; a spend set aside while it is open shows no toast; Remove does nothing while it is being sent', async () => {
+    const from = errors.length;
+    const raw = (id, name) => ({ id, payload: { sheetName: '', account: 'amex', merchant: name, grossAmount: 2, isRefund: false, splits: [], marcusShare: 0, markNeed: false, clientId: id } });
+    await page.evaluate(x => { x.payload.sheetName = activeMonth; saveOutbox([{ ...x, setAside: 'Test words.' }]); setSpendAside(loadOutbox()[0], 'Test words.'); updateSyncUi(); }, raw('ns5', 'Toast Shop'));
+    assert.ok(!(await page.evaluate(() => document.getElementById('toast').classList.contains('hidden'))), 'no toast to start with');
+    await page.click('#syncStatus');
+    assert.ok(await page.evaluate(() => document.getElementById('toast').classList.contains('hidden')), 'the toast stayed up: ' + await page.textContent('#toast'));
+    // being sent (slow reply): the buttons are off and Remove does nothing
+    await page.evaluate(() => { MOCK.nextLatencies = [2500]; });
+    await page.click('#nsList [data-action="nsSend"]');
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('#nsList button')].every(b => b.disabled)));
+    await page.evaluate(() => removeSetAside('ns5'));
+    assert.deepStrictEqual(await outboxIds(page), ['ns5'], 'Remove took it while it was being sent');
+    await settles(page, () => loadOutbox().length === 0 && apiInflight === 0, 8000);
+    // not set aside any more (just waiting): Remove does nothing
+    await page.evaluate(x => { x.payload.sheetName = activeMonth; saveOutbox([x]); removeSetAside('ns6'); }, raw('ns6', 'Waiting Shop'));
+    assert.deepStrictEqual(await outboxIds(page), ['ns6']);
+    await page.evaluate(() => { saveOutbox([]); updateSyncUi(); });
+    // while the sheet is open, a spend that gets set aside shows no toast
+    await page.evaluate(x => { x.payload.sheetName = activeMonth; saveOutbox([{ ...x, setAside: 'Old words.' }]); updateSyncUi(); openNotSentModal(); MOCK.failWith = 'Invalid amount.'; MOCK.failNext = 1; }, raw('ns7', 'Open Shop'));
+    await page.click('#nsList [data-action="nsSend"]');
+    await settles(page, () => MOCK.failNext === 0 && apiInflight === 0 && /Invalid amount/.test(document.querySelector('#nsList p').textContent), 8000);
+    assert.ok(await page.evaluate(() => document.getElementById('toast').classList.contains('hidden')), 'a toast showed over the open sheet');
+    await page.evaluate(() => { MOCK.failWith = 'Mock server failure'; saveOutbox([]); updateSyncUi(); });
+    dropExpectedSyncErrors(from);
+  });
+
+  await step("focus stays in the sheet when a card's buttons go or are disabled; the keyboard can Send again", async () => {
+    await seedTwo(page);
+    await page.click('#syncStatus');
+    await page.focus('#nsList > div:nth-child(1) [data-action="nsSend"]');
+    await page.evaluate(() => { MOCK.calls.length = 0; MOCK.nextLatencies = [1500]; });
+    await page.keyboard.press('Enter');
+    assert.ok(await page.evaluate(() => !!document.activeElement.closest('#nsList') && !document.activeElement.disabled), 'focus left the list');
+    await settles(page, () => !loadOutbox().some(x => x.id === 'ns1') && apiInflight === 0, 8000);
+    assert.deepStrictEqual((await calls(page, 'addTransactionBundle')).map(p => p.clientId), ['ns1']);
+    // the last card sending: no button works, so focus goes to Close
+    await page.focus('#nsList [data-action="nsSend"]');
+    await page.evaluate(() => { MOCK.nextLatencies = [1500]; });
+    await page.keyboard.press('Enter');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Close');
+    await settles(page, () => loadOutbox().length === 0 && apiInflight === 0, 8000);
+  });
+
+  await step('offline: the caption still says how many are not sent and opens the sheet; the sheet message clears when back online', async () => {
+    await seedTwo(page);
+    await ctx.setOffline(true);
+    try {
+      await page.waitForFunction(() => navigator.onLine === false);
+      await page.evaluate(() => updateSyncUi());
+      assert.strictEqual(await captionOf(page), '2 spends not sent. Tap to review.');
+      await page.click('#syncStatus');
+      assert.ok(await modalOpen(page));
+      await page.click('#nsList [data-action="nsSend"]');
+      assert.ok(/Still offline/.test(await page.textContent('#nsMsg')));
+    } finally { await ctx.setOffline(false); }
+    await page.waitForFunction(() => document.getElementById('nsMsg').classList.contains('hidden'), null, { timeout: 5000 });
+    await page.evaluate(() => { saveOutbox([]); updateSyncUi(); });
+  });
+
+  await step('a card payment set aside points to Not sent, and there it can be removed (the pay tile is offered again) or sent again', async () => {
     await page.evaluate(() => saveOutbox([{ id: 'ns3', setAside: 'Unknown action: addCardPayment', payload: { sheetName: activeMonth, account: 'barclays', payFrom: 'checking', merchant: 'Barclays CC Payment', grossAmount: 7, isRefund: true, splits: [], marcusShare: 0, markNeed: false, clientId: 'ns3' } }]));
     await page.evaluate(() => updateSyncUi());
     await page.click('#payTileBarclays');
@@ -142,7 +232,20 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => closeToast());
     await page.click('#syncStatus');
     assert.deepStrictEqual((await cards(page)).map(c => [c.shop, c.line]), [['Barclays CC Payment', 'Barclays · Unknown action: addCardPayment']]);
-    await page.click('#notSentModal [aria-label="Close"]');
+    await page.click('#nsList [data-action="nsRemove"]');
+    await page.click('#nsList [data-action="nsRemove"]');
+    await settles(page, () => loadOutbox().length === 0, 5000);
+    assert.ok(!(await modalOpen(page)));
+    await page.click('#payTileBarclays');
+    assert.ok(await page.evaluate(() => !document.getElementById('payModal').classList.contains('hidden')), 'the pay tile did not open the payment sheet again');
+    await page.evaluate(() => closePayModal());
+    // and it can be sent again from the sheet (the backend now knows the action)
+    await page.evaluate(() => { MOCK.calls.length = 0; saveOutbox([{ id: 'ns3', setAside: 'Unknown action: addCardPayment', payload: { sheetName: activeMonth, account: 'barclays', payFrom: 'checking', merchant: 'Barclays CC Payment', grossAmount: 7, isRefund: true, splits: [], marcusShare: 0, markNeed: false, clientId: 'ns3' } }]); updateSyncUi(); });
+    await page.click('#syncStatus');
+    await page.click('#nsList [data-action="nsSend"]');
+    await settles(page, () => loadOutbox().length === 0 && apiInflight === 0, 8000);
+    assert.deepStrictEqual((await calls(page, 'addCardPayment')).map(p => p.clientId), ['ns3']);
+    assert.ok(!(await modalOpen(page)));
     await page.evaluate(() => { saveOutbox([]); updateSyncUi(); });
   });
 
