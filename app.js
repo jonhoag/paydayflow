@@ -1194,13 +1194,16 @@ window.addEventListener('storage', e => {
       const own = overrides && overrides[key];
       return own && SPEND_CATEGORIES.indexOf(own) !== -1 ? own : guessCategory(key);
     }
+    const SHARE_ROWS_MAX = 12;   // as many person shares as the server writes for one spend
     // Money paid back for a card spend, by the spend's shop: a Nationwide row with money in whose words end with that
     // shop's name ("kim waitrose" or "kim / lee waitrose" for "Waitrose"; "insurer dental care" for "Dental care";
     // "savings ..." when your savings paid a share), still owed or already paid. Nationwide's own spends compete too, so
     // "kim brighton taxi" belongs to a Nationwide "Brighton taxi", not to a card "Taxi"; the longest matching name wins
     // (only card shops are looked up afterwards). An owed row carried over from `prev` (last month, as Start New Month copies
     // unpaid ones: same words, same amount) was counted there, so it isn't counted again, even once it is paid back
-    // here. Anything else is left alone.
+    // here. Anything else is left alone. A row with a save time is matched to its spend by that time instead (the spend
+    // saved just above it, see SHARE_TS_BACK in Code.js) and counts only for a card spend, plus or minus; the words are
+    // used only for rows with no time.
     function paybacksByShop(st, cardShops, prev) {
       const out = Object.create(null);
       const checking = st && st.checking || [];
@@ -1211,12 +1214,30 @@ window.addEventListener('storage', e => {
         const k = spendKey(r.desc) + '|' + Number(r.amount || 0).toFixed(2);
         carried[k] = (carried[k] || 0) + 1;
       });
+      // A timed row (see parentSpendOf) belongs to the spend saved just above it: the one with the largest time in reach,
+      // since its sibling shares are stamped below that spend too.
+      const spends = ['amex', 'barclays', 'checking'].flatMap(a => (st && st[a] || []).filter(x => !x.pending && x.clientTs).map(x => ({ ...x, acct: a })));
+      const parentOf = r => spends.filter(s => s.clientTs > r.clientTs && s.clientTs - r.clientTs <= 2 + SHARE_ROWS_MAX && !(s.acct === 'checking' && s.row === r.row))
+        .reduce((best, s) => (!best || s.clientTs > best.clientTs ? s : best), null);
       checking.forEach(r => {
         const amt = Number(r.amount || 0);
-        if (!(amt > 0)) return;
+        if (!amt) return;
         const key = spendKey(r.desc);
-        const ck = key + '|' + amt.toFixed(2);
-        if (carried[ck]) { carried[ck]--; return; }   // owed or paid back since: counted last month either way
+        if (amt > 0) {
+          const ck = key + '|' + amt.toFixed(2);
+          if (carried[ck]) { carried[ck]--; return; }   // owed or paid back since: counted last month either way
+        }
+        if (r.clientTs) {
+          // Timed: its parent decides, whatever the words say. Only a card spend's shares count (either sign: a share of
+          // a refund passed on is minus), and a row with no parent is a spend of its own.
+          const parent = parentOf(r);
+          if (parent && parent.acct !== 'checking') {
+            const pk = spendKey(parent.desc);
+            out[pk] = (out[pk] || 0) + amt;
+          }
+          return;
+        }
+        if (!(amt > 0)) return;
         const shop = shops.find(sh => key.endsWith(' ' + sh));
         if (shop) out[shop] = (out[shop] || 0) + amt;   // only card shops are ever read back
       });
@@ -3603,7 +3624,6 @@ window.addEventListener('storage', e => {
     // else { olds, kind, entries, locked }: the share rows (with what each held), the choice they make ('100_me',
     // 'half', 'all', 'marcus' or 'custom' with its entries: { person, amount }, Marcus as 'marcus'), and locked when one
     // has been paid back (or was never put in Owed), which an edit must not change.
-    const SHARE_ROWS_MAX = 12;   // as many person shares as the server writes for one spend
     // The spend a timed row was saved with: one stamped just above it (see SHARE_TS_BACK), whatever either says now.
     function parentSpendOf(spends, r) {
       return r.clientTs ? spends.find(s => s.clientTs > r.clientTs && s.clientTs - r.clientTs <= 2 + SHARE_ROWS_MAX) : null;
