@@ -59,7 +59,8 @@ uiSuite(async ({ open, step, errors }) => {
     await fresh();
     const from = errors.length;
     // Google holds both tries: neither has done its work when the page gives up, the first runs soon after.
-    await page.evaluate(() => { MOCK.runLateNext = 2; MOCK.runLateMs = 1400; });
+    // (late read 2 s after giving up, so well after both held runs, at about 1.4 s and 1.7 s)
+    await page.evaluate(() => { MOCK.runLateNext = 2; MOCK.runLateMs = 1400; LATE_LANDING_MS = 2000; });
     const reads = await sheetReads(page);
     await addBill('Gym three');
     await toastSays(page, /No reply from your sheet - the bill may still have saved. Showing the latest./, 6000);
@@ -68,8 +69,9 @@ uiSuite(async ({ open, step, errors }) => {
     // The read straight away finds nothing (nothing has run yet); the late one finds the bill.
     await page.waitForFunction(n => MOCK.calls.filter(c => c.action === 'getCachedSheetState' && c.end).length > n && apiInflight === 0, reads, { timeout: 4000 });
     assert.deepStrictEqual(await bills('Gym three'), { screen: 0, mock: 0 }, 'after the first read');
-    await page.waitForFunction(n => MOCK.calls.filter(c => c.action === 'getCachedSheetState' && c.end).length > n + 1 && apiInflight === 0, reads, { timeout: 5000 });
+    await page.waitForFunction(n => MOCK.calls.filter(c => c.action === 'getCachedSheetState' && c.end).length > n + 1 && apiInflight === 0, reads, { timeout: 8000 });
     assert.deepStrictEqual(await bills('Gym three'), { screen: 1, mock: 1 }, 'after the late read');
+    await page.evaluate(() => { LATE_LANDING_MS = 1000; });
     await settles(page, () => MOCK.calls.filter(c => c.late).every(c => c.lateRan), 4000);
     assert.deepStrictEqual(await bills('Gym three'), { screen: 1, mock: 1 }, 'the second held try added another');
     dropNoReplyErrors(from);
@@ -79,11 +81,14 @@ uiSuite(async ({ open, step, errors }) => {
     await fresh();
     const from = errors.length;
     // The first try is held (it neither runs nor takes the failure), so the second is the one turned down.
-    await page.evaluate(() => { MOCK.runLateNext = 1; MOCK.runLateMs = 5000; MOCK.failNext = 1; });
+    await page.evaluate(() => { MOCK.runLateNext = 1; MOCK.runLateMs = 1200; MOCK.failNext = 1; });
     await addBill('Gym four');
     await toastSays(page, /No reply from your sheet - the bill may still have saved/, 6000);
     await idle();
     assert.ok(!/Couldn't save/.test(await page.textContent('#toast')));
+    await settles(page, () => MOCK.calls.filter(c => c.late).every(c => c.lateRan), 4000);   // the held first try has run: nothing is left to land in a later step
+    await fresh();
+    await idle();
     await resetFailures(page);
     dropNoReplyErrors(from);
     for (let i = errors.length - 1; i >= from; i--) if (/Mock server failure/.test(errors[i])) errors.splice(i, 1);
