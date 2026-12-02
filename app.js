@@ -844,6 +844,8 @@ const setSoMessage = text => setSheetMessage('soMsg', text);
 // as waiting. (The pause after lets that save's own handling put it in the outbox first.)
 async function savesSettled() {
   await apiQueue;
+  // New spends are sent by the outbox's round (sendOutboxRound), which may still have some to send after this request.
+  while (outboxFlushing) { await outboxFlushing.catch(() => {}); await apiQueue; }
   await new Promise(r => setTimeout(r, 0));
 }
 // "Send now" for the spends waiting on this device (a tap, so ones set aside are tried again too). `say` shows what

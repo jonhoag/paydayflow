@@ -17,10 +17,12 @@ uiSuite(async ({ open, step, PORT, dropExpectedSyncErrors, errors }) => {
       MOCK.nextLatencies = [8000];   // the next request (the read) takes 8 s to come back
       forceSyncSheet();
       sendNewSpend({ ...p, sheetName: activeMonth });
-      return { stored: JSON.parse(localStorage.getItem('pf_outbox') || '[]').map(x => x.id), waiting: waitingSpends().length,
+      const stored = JSON.parse(localStorage.getItem('pf_outbox') || '[]');
+      return { stored: stored.map(x => x.id), stamped: stored.some(x => x.sentAt), waiting: waitingSpends().length,
         sent: MOCK.calls.filter(c => c.action === 'addTransactionBundle').length };
     }, spend('of1'));
-    assert.deepStrictEqual(s, { stored: ['of1'], waiting: 0, sent: 0 }, JSON.stringify(s));
+    // Not stamped as sent while it only waits its turn (a page that goes away now never sent it).
+    assert.deepStrictEqual(s, { stored: ['of1'], stamped: false, waiting: 0, sent: 0 }, JSON.stringify(s));
   });
 
   await step('the app opened again before it was sent: the spend is sent once, and leaves the outbox', async () => {
@@ -63,14 +65,55 @@ uiSuite(async ({ open, step, PORT, dropExpectedSyncErrors, errors }) => {
       localStorage.setItem('pf_outbox', JSON.stringify([{ id: 'of4', payload: { ...p, sheetName: activeMonth } }]));
       MOCK.nextLatencies = [1500];
       const round = flushOutbox();
-      // Until the request is on its way (its reply takes 1.5 s).
-      await new Promise(r => { const t = setInterval(() => { if (MOCK.calls.some(c => c.payload && c.payload.clientId === 'of4')) { clearInterval(t); r(); } }, 10); });
+      // Until the request is on its way (its reply takes 1.5 s), for at most 5 s.
+      await new Promise((r, no) => { const since = Date.now(), t = setInterval(() => {
+        if (MOCK.calls.some(c => c.payload && c.payload.clientId === 'of4')) { clearInterval(t); r(); } else if (Date.now() - since > 5000) { clearInterval(t); no(new Error('never sent')); }
+      }, 10); });
       const item = JSON.parse(localStorage.getItem('pf_outbox') || '[]').find(x => x.id === 'of4');
       await round;
       return !!(item && item.sentAt);
     }, spend('of4'));
     assert.strictEqual(stamped, true);
     await settles(page, () => apiInflight === 0 && JSON.parse(localStorage.getItem('pf_outbox') || '[]').length === 0, 5000);
+  });
+
+  await step("a new spend's follow-up (onSaved) runs once when it is saved, and not when it only waits", async () => {
+    const from = errors.length;
+    await page.evaluate(p => { window.savedCount = 0; sendNewSpend({ ...p, sheetName: activeMonth }, () => { window.savedCount++; }); }, spend('of5'));
+    await settles(page, () => apiInflight === 0 && !JSON.parse(localStorage.getItem('pf_outbox') || '[]').length, 5000);
+    assert.strictEqual(await page.evaluate(() => window.savedCount), 1, 'saved: run once');
+    await page.evaluate(b => { MOCK.failWith = b; MOCK.failNext = 1; }, BUSY);
+    await page.evaluate(p => { window.savedCount = 0; sendNewSpend({ ...p, sheetName: activeMonth }, () => { window.savedCount++; }); }, spend('of6'));
+    await toastSays(page, /kept on this device/);
+    await settles(page, () => apiInflight === 0);
+    await resetFailures(page);
+    dropExpectedSyncErrors(from);
+    await page.evaluate(() => flushOutbox());
+    await settles(page, () => apiInflight === 0 && !JSON.parse(localStorage.getItem('pf_outbox') || '[]').length, 5000);
+    assert.strictEqual(await page.evaluate(() => window.savedCount), 0, 'kept and sent later: not run (as before)');
+  });
+
+  await step('a new spend goes before an older one still waiting, so one that keeps failing cannot hold it up', async () => {
+    const order = await page.evaluate(async ([old, now]) => {
+      localStorage.setItem('pf_outbox', JSON.stringify([{ id: 'of7', payload: { ...old, sheetName: activeMonth } }]));
+      const n = MOCK.calls.length;
+      sendNewSpend({ ...now, sheetName: activeMonth });
+      await savesSettled();
+      return MOCK.calls.slice(n).filter(c => c.action === 'addTransactionBundle').map(c => c.payload.clientId);
+    }, [spend('of7'), spend('of8')]);
+    assert.deepStrictEqual(order, ['of8', 'of7']);
+  });
+
+  await step('waiting for saves (Sign out, Start new month) also waits for a new spend still queued behind a round', async () => {
+    const left = await page.evaluate(async ([old, now]) => {
+      localStorage.setItem('pf_outbox', JSON.stringify([{ id: 'of9', payload: { ...old, sheetName: activeMonth } }]));
+      MOCK.nextLatencies = [1500];
+      flushOutbox();   // a round is sending the older one
+      sendNewSpend({ ...now, sheetName: activeMonth });   // the round will get to this one after it
+      await savesSettled();
+      return JSON.parse(localStorage.getItem('pf_outbox') || '[]').map(x => x.id);
+    }, [spend('of9'), spend('of10')]);
+    assert.deepStrictEqual(left, []);
   });
 
   await ctx.close();
