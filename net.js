@@ -48,8 +48,9 @@ function syncFailure(action, err) {
   if (kind === 'signin') return null;
   return (kind === 'reach' || kind === 'saved' || SHEET_READS.includes(action)) ? 'reach' : 'refused';
 }
+// `opts.onStart` runs when the request leaves the queue (requests go one at a time), just before it is sent.
 function apiCall(action, payload = {}, opts = {}) {
-  const run = () => apiCallNow(action, payload, opts);
+  const run = () => { if (opts.onStart) opts.onStart(); return apiCallNow(action, payload, opts); };
   apiInflight++;
   updateSyncUi();
   const p = apiQueue.then(run, run);
@@ -314,30 +315,68 @@ function retrySetAside() {
 // actions, so a backend from before them refuses them instead of saving them as an ordinary spend; everything else
 // about sending, queueing and resending is the same as for a spend.
 const spendAction = payload => payload.iOwe ? 'addIOwe' : payload.payFrom ? 'addCardPayment' : 'addTransactionBundle';
+// Spends this page has just asked to send (sendNewSpend), until their first try is over: id -> { onSaved, tried }.
+// They are in the outbox already, so a page that goes away before the reply leaves them to be sent at the next
+// open; but to Jon they are being sent, not waiting, so the sync status, Sign out and Start New Month count only
+// the others (waitingSpends). A card payment's "one at a time" check (payWaiting) counts them too.
+const freshSends = new Map();
+const waitingSpends = () => loadOutbox().filter(x => !freshSends.has(x.id));
+// The words when a spend couldn't be sent just now and is kept on this device to send later.
+function keptToast(err) {
+  const offline = (err && err.network) || (!IS_GAS_ENV && navigator.onLine === false);
+  showToast(offline ? "No connection - saved on this device, it will send when you're back online."
+    : "Couldn't save it just now - kept on this device, it will send again shortly.", { kind: 'info' });
+}
+// A spend's first try from this page didn't save it: it stays in the outbox, sent again later (see OUTBOX_MAX_TRIES).
+// `err` is what stopped it (null: it was never tried); `quiet`: Jon has already been told this round. Returns
+// whether he has been told now (or already was).
+function firstTryFailed(id, err, quiet) {
+  if (!freshSends.delete(id)) return !!quiet;
+  updateSyncUi();
+  // Another tab (they share the outbox) may have sent it meanwhile: then it is saved, not waiting.
+  if (!loadOutbox().some(x => x.id === id)) { refreshFromSheet(); return !!quiet; }
+  if (!quiet) keptToast(err);
+  return true;
+}
 // `onSaved` runs once the sheet's figures after this save are on screen (not when it is queued or set aside).
+// The spend is kept on this device before it is sent, so closing the app, Android stopping it or a Reload while it
+// waits its turn behind a slow read can't lose it: the next open sends it, and the server ignores a repeat of a
+// spend it already saved (clientId). It is sent by the same round as the waiting ones (sendOutboxRound), which owns
+// every rule about trying again. (Two tabs could both send one; the server's clientId check, made under its lock,
+// keeps that to one save.)
 function sendNewSpend(payload, onSaved) {
   if (!IS_GAS_ENV && navigator.onLine === false) {
     if (!queueSpend(payload)) return showToast("You're offline and this device couldn't keep that spend, so it isn't saved.");
     showToast("You're offline - saved on this device, it will send when you're back online.", { kind: 'info' });
     return;
   }
+  const id = payload.clientId;
+  freshSends.set(id, { onSaved, tried: false });
+  if (!queueSpend(payload)) { freshSends.delete(id); return sendNow(payload, onSaved); }   // this device can't keep it
+  // Signed out: the lock screen asks, and signing in sends what is waiting.
+  if (!hasValidToken() && !lockScreenShowing()) showLockScreen('Session expired. Please tap below to unlock.');
+  sendFresh(id);
+}
+// A round under way picks a new spend up if it is still looking; if it wasn't tried (the round had finished
+// looking, or stopped, or there is no sign-in), one more round is asked for, and if that can't try it either, it
+// waits in the outbox like any other.
+async function sendFresh(id) {
+  const untried = () => { const f = freshSends.get(id); return !!f && !f.tried; };
+  try {
+    if (outboxFlushing) await outboxFlushing;
+    if (untried()) await flushOutbox();
+  } catch (e) { console.error('sending a new spend:', e); }
+  if (untried()) firstTryFailed(id, null);
+}
+// Last resort, when this device's storage can't be written: sent once, straight away. If that fails it can't be
+// kept, so the sheet is shown afresh and the screen doesn't pretend it was saved.
+function sendNow(payload, onSaved) {
   apiCall(spendAction(payload), payload)
     .then(s => {
-      applyStateIfViewing(payload.sheetName)(s);
-      // Saved: a slip in the follow-up must not be taken for a failed save (the spend would be queued again).
+      try { applyStateIfViewing(payload.sheetName)(s); } catch (e) { console.error('showing a save:', e); }
       if (onSaved) try { onSaved(); } catch (e) { console.error('after the save:', e); }
     })
-    .catch(err => {
-      const kind = failureKind(err);
-      if (kind === 'saved') return refreshFromSheet(true);
-      // Kept on this device either way (the Apps Script copy of the page too), so a spend is never just lost (see
-      // OUTBOX_MAX_TRIES for what happens next). Only if this device can't store anything is it gone, and then
-      // the sheet is shown afresh so the screen doesn't pretend it was saved.
-      if (!queueSpend(payload, kind === 'reach' ? { sentAt: Date.now() } : {})) return handleSaveError('the spend', err);
-      if (kind === 'refused') { setSpendAside({ id: payload.clientId, payload }, plainError(err)); refreshFromSheet(); }
-      else showToast(err && err.network ? "No connection - saved on this device, it will send when you're back online."
-        : "Couldn't save it just now - kept on this device, it will send again shortly.", { kind: 'info' });
-    });
+    .catch(err => failureKind(err) === 'saved' ? refreshFromSheet(true) : handleSaveError('the spend', err));
 }
 // Sends the waiting spends, oldest first. Ones set aside wait for a tap on sync (retrySetAside).
 // A round already under way is waited for rather than started again, so a tap of "Send now" knows how it went.
@@ -353,29 +392,48 @@ async function sendOutboxRound() {
   let refresh = false;   // a spend was set aside, or saved without its figures: the screen is fetched afresh once, at the end
   try {
     const tried = new Set();   // each spend at most once a round, even if this phone's storage can't be written
-    let item;
-    while ((item = loadOutbox().find(x => !x.setAside && !tried.has(x.id)))) {
+    // This page's new spends go first, so a waiting one that keeps failing can't hold them up; then oldest first.
+    const next = () => { const list = loadOutbox().filter(x => !x.setAside && !tried.has(x.id)); return list.find(x => freshSends.has(x.id)) || list[0]; };
+    let item, stopped = null;   // stopped: what ended the round early, if something did
+    while ((item = next())) {
       tried.add(item.id);
+      const fresh = freshSends.get(item.id);
+      if (fresh) fresh.tried = true;
       if (item.sentAt && Date.now() - item.sentAt > RESEND_WITHIN_MS) {
         setSpendAside(item, 'it may already be in your sheet. Check, then tap ↻ to send it anyway.');
         refresh = true;
         continue;
       }
+      // Stamped as it is sent (if it has no time yet; not while it waits its turn), so if this page goes away before
+      // the reply, the next open knows it may already be in the sheet. Taken off again when the reply shows nothing
+      // was done.
+      const stamped = !item.sentAt;
+      let s;
       try {
-        const s = await apiCall(spendAction(item.payload), item.payload);
-        updateOutboxItem(item.id, null);
-        applyStateIfViewing(item.payload.sheetName)(s);
+        s = await apiCall(spendAction(item.payload), item.payload, stamped ? { onStart: () => updateOutboxItem(item.id, { sentAt: Date.now() }) } : {});
       } catch (err) {
         const kind = failureKind(err);
-        if (kind === 'saved') { updateOutboxItem(item.id, null); refresh = true; continue; }
-        if (kind === 'reach' && !item.sentAt) updateOutboxItem(item.id, { sentAt: Date.now() });
-        if (kind === 'reach' || kind === 'signin') break;   // try again later
-        const tries = (item.tries || 0) + 1;
-        if (kind === 'busy' && tries < OUTBOX_MAX_TRIES) { updateOutboxItem(item.id, { tries }); break; }
+        if (kind === 'saved') { updateOutboxItem(item.id, null); freshSends.delete(item.id); refresh = true; continue; }
+        if ((kind === 'busy' || kind === 'signin') && stamped) updateOutboxItem(item.id, { sentAt: undefined });   // nothing was done
+        const tries = (item.tries || 0) + (fresh ? 0 : 1);   // a new spend's first try isn't one of the retries
+        if (kind === 'reach' || kind === 'signin' || (kind === 'busy' && tries < OUTBOX_MAX_TRIES)) {
+          if (kind === 'busy' && !fresh) updateOutboxItem(item.id, { tries });
+          stopped = { err, told: firstTryFailed(item.id, err) };
+          break;   // try again later
+        }
+        freshSends.delete(item.id);
         setSpendAside(item, plainError(err));
         refresh = true;
+        continue;
       }
+      updateOutboxItem(item.id, null);
+      freshSends.delete(item.id);
+      // Saved. Drawing it, or what follows, must not be taken for a failed save (it would be set aside or sent again).
+      try { applyStateIfViewing(item.payload.sheetName)(s); } catch (e) { console.error('showing a save:', e); }
+      if (fresh && fresh.onSaved) try { fresh.onSaved(); } catch (e) { console.error('after the save:', e); }
     }
+    // New spends from this page this round never got to: they wait in the outbox like the rest (one toast says so).
+    if (stopped) [...freshSends].forEach(([id, f]) => { if (!f.tried) stopped.told = firstTryFailed(id, stopped.err, stopped.told); });
   } finally {
     updateSyncUi();
   }

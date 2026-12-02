@@ -844,6 +844,8 @@ const setSoMessage = text => setSheetMessage('soMsg', text);
 // as waiting. (The pause after lets that save's own handling put it in the outbox first.)
 async function savesSettled() {
   await apiQueue;
+  // New spends are sent by the outbox's round (sendOutboxRound), which may still have some to send after this request.
+  while (outboxFlushing) { await outboxFlushing.catch(() => {}); await apiQueue; }
   await new Promise(r => setTimeout(r, 0));
 }
 // "Send now" for the spends waiting on this device (a tap, so ones set aside are tried again too). `say` shows what
@@ -854,11 +856,11 @@ async function sendWaitingNow(btn, say, loseWords) {
   btn.textContent = 'Sending…';
   retrySetAside();
   try { await flushOutbox(); } finally { btn.textContent = 'Send now'; }
-  const left = loadOutbox();
+  const left = waitingSpends();
   if (left.length) say(left.some(x => x.setAside) ? "Your sheet didn't take one of them, so it is still here. " + loseWords : "Couldn't send them yet. Try again in a moment.");
 }
 function renderSignOutModal() {
-  const waiting = loadOutbox().length;
+  const waiting = waitingSpends().length;
   document.getElementById('soWaiting').classList.toggle('hidden', !waiting);
   document.getElementById('soWaitingText').textContent = waiting === 1
     ? "1 spend saved offline hasn't been sent yet. Signing out would lose it."
@@ -918,7 +920,7 @@ async function signOut(forget) {
     soBusy = false;
     renderSignOutModal();
   }
-  if (loadOutbox().length && armSignOut(forget ? 'forget' : 'keep')) return;
+  if (waitingSpends().length && armSignOut(forget ? 'forget' : 'keep')) return;
   clearTimeout(soArmTimer);
   soArmed = null;
   const cid = lsGet(PASSKEY_ID_KEY);
@@ -960,7 +962,7 @@ async function signOutEverywhere() {
     soBusy = false;
     renderSignOutModal();
   }
-  if (loadOutbox().length) {
+  if (waitingSpends().length) {
     soArmed = null;
     renderSignOutModal();
     setSoMessage('Send the spends waiting on this device first (Send now, above), then sign out everywhere.');
@@ -2192,7 +2194,7 @@ window.addEventListener('storage', e => {
     function updateSyncUi() {
       const btn = document.getElementById('syncBtn'), note = document.getElementById('syncStatus');
       if (!btn || !note) return;
-      const list = loadOutbox(), setAside = list.filter(x => x.setAside).length, waiting = list.length - setAside;
+      const list = waitingSpends(), setAside = list.filter(x => x.setAside).length, waiting = list.length - setAside;
       const offline = !IS_GAS_ENV && navigator.onLine === false;
       const failed = setAside && !offline ? 'setAside' : lastSyncFailed;
       let status, label;
@@ -3463,6 +3465,8 @@ window.addEventListener('storage', e => {
     const cardOwes = card => Math.max(0, -balanceOf(card));
     // The amount the sheet would pay now, to the penny: the whole balance, or what is typed (NaN if not an amount).
     const payAmountNow = () => payWhole ? cardOwes(payCard) : amountIn('payAmount');
+    // Any payment for that card in this device's queue, the one being sent right now included (a read that lands
+    // meanwhile redraws the card as unpaid until its reply).
     const payWaiting = card => loadOutbox().find(x => x.payload && x.payload.payFrom && x.payload.account === card);
 
     function openPayCard(card) {
@@ -3884,7 +3888,7 @@ window.addEventListener('storage', e => {
     // What the new month starts from (balances, what is still owed) and any spends still waiting to be sent, which
     // those figures leave out. Drawn again once the waiting spends are sent.
     function renderRollover() {
-      const waiting = loadOutbox().length;
+      const waiting = waitingSpends().length;
       document.getElementById('nmWaiting').classList.toggle('hidden', !waiting);
       document.getElementById('nmWaitingText').textContent = waiting === 1
         ? "1 spend saved offline hasn't been sent yet. The new month's balances won't include it."
@@ -3963,7 +3967,7 @@ window.addEventListener('storage', e => {
       if (!newMonthName) return;
       renderRollover();
       const replaceExisting = (state.availableMonths || []).includes(newMonthName);
-      if ((replaceExisting || loadOutbox().length) && !nmArmed) {
+      if ((replaceExisting || waitingSpends().length) && !nmArmed) {
         nmArmed = true;
         setNewMonthButton(replaceExisting ? 'Tap again to replace "' + newMonthName + '"' : 'Tap again to create anyway', true);
         clearTimeout(nmArmTimer);
