@@ -2492,6 +2492,7 @@ window.addEventListener('storage', e => {
       if (row && !expect) return;
       const isRecurring = budFormIsRecurring;
       const paid = !!row && budFormPaid;
+      const month = activeMonth;
       closeBudgetForm();
       mutate('the bill', () => {
         if (!row) return takeOut(state.budgets, addBudgetOptimistic(name, signedAmt, isRecurring));
@@ -2500,16 +2501,16 @@ window.addEventListener('storage', e => {
         const undo = keepFields(existing, ['name', 'amount', 'originalBudget', 'isRecurring']);
         Object.assign(existing, { name, amount: paid ? 0 : signedAmt, originalBudget: signedAmt, isRecurring });
         return undo;
-      }, () => apiCall('saveBudgetItem', {
-        sheetName: activeMonth,
-        row: row || null,
-        name,
-        amount: signedAmt,
-        isRecurring,
-        expect,
-        paid
-      }));
+      }, () => {
+        const bill = { sheetName: month, row: row || null, name, amount: signedAmt, isRecurring, expect, paid };
+        // An edit's own check (expect) already stops a repeat; a new bill needs saveNewBill.
+        return row ? apiCall('saveBudgetItem', bill) : saveNewBill(bill);
+      }, applyStateIfViewing(month));
     }
+
+    // A new bill carries a clientId, so the server ignores a repeat of it, and is sent again once if the first try gets
+    // no reply (a held request can still land): the two always go together.
+    const saveNewBill = bill => apiCall('saveBudgetItem', { ...bill, clientId: newClientId() }, { resendOnNoReply: true });
 
     // The saved (not still-saving) bill in a row, and only if it is still the one expected.
     function findBudget(row, expect) {
@@ -2536,7 +2537,7 @@ window.addEventListener('storage', e => {
       const amount = paid ? item.originalBudget : item.amount;
       return mutate('the restored bill', () => {
         if (month === activeMonth) return takeOut(state.budgets, addBudgetOptimistic(item.name, amount, item.isRecurring, paid));
-      }, () => apiCall('saveBudgetItem', { sheetName: month, row: null, name: item.name, amount, isRecurring: item.isRecurring, paid }),
+      }, () => saveNewBill({ sheetName: month, row: null, name: item.name, amount, isRecurring: item.isRecurring, paid }),
       applyStateIfViewing(month));
     }
 
@@ -3803,23 +3804,19 @@ window.addEventListener('storage', e => {
 
     // Undo of a delete that went through (offerUndo waits for it): the entry is re-added as a new spend (with a clientId and the outbox, so a failed re-add is kept on this device,
     // never lost or sent twice). It lands in the first empty row of its account, so it may sit in a different
-    // position than before. If you've since left that month, only the sheet is updated.
+    // position than before. A Nationwide row that was owed comes back owed in the same write (need), so it can't
+    // come back unticked if the re-add is queued or you've left the month. If you've since left that month, only
+    // the sheet is updated.
     function undoDeleteTx(item, month) {
-      const same = x => x.desc === item.desc && x.amount === item.amount && !x.pending;
-      // Rows already holding an identical entry, so the "owed" flag goes back on the re-added one, not a twin.
-      const before = new Set(state.checking.filter(same).map(x => x.row));
+      const need = item.acct === 'checking' && !!item.need;   // only Nationwide has the owed tick
       if (month === activeMonth) {
-        addPendingTx(item.acct, 99, item.desc, item.amount, false, Date.now());
+        addPendingTx(item.acct, 99, item.desc, item.amount, need, Date.now());
         savePhoneCache(activeMonth, state);
         renderAll();
       }
       sendNewSpend({
         sheetName: month, merchant: item.desc, grossAmount: Math.abs(item.amount), isRefund: item.amount > 0,
-        account: item.acct, splits: [], marcusShare: 0, markNeed: false, clientId: newClientId()
-      }, () => {
-        if (!item.need || month !== activeMonth) return;
-        const back = state.checking.find(x => same(x) && !x.need && !before.has(x.row));
-        if (back) toggleSplitNeed(back.row, true);
+        account: item.acct, splits: [], marcusShare: 0, markNeed: false, need, clientId: newClientId()
       });
     }
 

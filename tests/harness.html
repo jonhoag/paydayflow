@@ -115,6 +115,8 @@
   const MOCK = window.MOCK = {
     latency: Number(q.get('latency') || 300),
     nextLatencies: [],    // consumed one per request before falling back to `latency`
+    runLateNext: 0,       // the next this many requests are held, then do their work after runLateMs (the page has given up by then)
+    runLateMs: 1500,
     holdNext: 0,          // the next this many requests do their work, then wait for MOCK.releaseHeld() before replying
     failNext: 0,          // number of upcoming write calls that should fail
     devicePending: false, // the fingerprint device waits for approval in the email: sign-in refused, the list says so
@@ -138,16 +140,19 @@
   };
 
   const seenClientIds = new Set();
+  // Like the server: true for a repeat of something already saved (same clientId); otherwise remembers the id.
+  const repeatOfSaved = p => { if (!p.clientId) return false; if (seenClientIds.has(p.clientId)) return true; seenClientIds.add(p.clientId); return false; };
   // A new spend (or card payment) saved as the server saves it.
   function saveSpend(p, d, n) {
+    // `need` (Undo of a deleted owed row) ticks the spend's own row, on Nationwide only, never on a card payment.
+    if (p.need === true && (p.account !== 'checking' || p.payFrom)) throw new Error('Only a Nationwide spend can be marked as owed.');
     // Like the server, a repeat of a spend already saved (same clientId) is ignored.
-    if (p.clientId && seenClientIds.has(p.clientId)) return snapshot(d, n);
-    if (p.clientId) seenClientIds.add(p.clientId);
+    if (repeatOfSaved(p)) return snapshot(d, n);
     // Like the server: the spend on its card (and a payment's other half out of payFrom); a savings share as a Marcus
     // row and a "savings" Nationwide row; each person's share as "<person> <shop>" (owed to you on a spend, by you on a refund).
     const now = Date.now(), sign = p.isRefund ? -1 : 1;
     const add = (...a) => pushRow(d, ...a);
-    add(p.account, p.merchant, -sign * money(p.grossAmount), false, now);
+    add(p.account, p.merchant, -sign * money(p.grossAmount), p.need === true, now);
     if (p.payFrom) add(p.payFrom, p.merchant, -money(p.grossAmount), false, now - 1);
     shareRows(p.merchant, sign, p).forEach(s => add(s.acct, s.desc, s.amount, s.need, now - s.back));
     return snapshot(d, n);
@@ -184,8 +189,7 @@
     addIOwe: (p, d, n) => {
       const person = String(p.person || '').trim().toLowerCase();
       if (!/^\S+$/.test(person) || person === 'savings' || person === 'marcus' || !(money(p.grossAmount) > 0)) throw new Error('An I owe needs a person and your share.');
-      if (p.clientId && seenClientIds.has(p.clientId)) return snapshot(d, n);
-      if (p.clientId) seenClientIds.add(p.clientId);
+      if (repeatOfSaved(p)) return snapshot(d, n);
       pushRow(d, 'checking', person + ' ' + p.merchant, -money(p.grossAmount), true, Date.now());   // its own time: never another spend's share
       return snapshot(d, n);
     },
@@ -258,7 +262,11 @@
     updateBudgetRow: (p, d, n) => { const it = d.budgets.find(b => b.row === Number(p.row)); checkExpect(it, p, 'name'); if (it) it.amount = Number(p.newAmount); return snapshot(d, n); },
     saveBudgetItem: (p, d, n) => {
       if (p.row) { const it = d.budgets.find(b => b.row === Number(p.row)); checkExpect(it, p, 'name'); if (it) Object.assign(it, { name: p.name, amount: p.paid === true ? 0 : p.amount, originalBudget: p.amount, isRecurring: !!p.isRecurring }); }
-      else d.budgets.push({ row: nextRow(d.budgets), name: p.name, amount: p.paid === true ? 0 : p.amount, originalBudget: p.amount, isRecurring: !!p.isRecurring });
+      else {
+        // Like the server: a repeat of a new bill already saved (same clientId) is ignored.
+        if (repeatOfSaved(p)) return snapshot(d, n);
+        d.budgets.push({ row: nextRow(d.budgets), name: p.name, amount: p.paid === true ? 0 : p.amount, originalBudget: p.amount, isRecurring: !!p.isRecurring });
+      }
       return snapshot(d, n);
     },
     deleteBudgetItem: (p, d, n) => { const i = d.budgets.findIndex(b => b.row === Number(p.row)); checkExpect(d.budgets[i], p, 'name'); if (i > -1) d.budgets.splice(i, 1); return snapshot(d, n); },
@@ -362,25 +370,37 @@
       throw new TypeError('Failed to fetch');
     }
 
-    // The server does its work as soon as the request arrives...
-    let reply;
-    if (MOCK.authError) {
-      reply = Object.assign(refusal(MOCK.authError), { authError: true });
-    } else if (isWrite && MOCK.failNext > 0) {
-      MOCK.failNext--;
-      reply = refusal(MOCK.failWith);
-    } else if (!handlers[body.action]) {
-      reply = refusal('Unknown action ' + body.action);
-    } else {
-      const p = body.payload || {};
-      const name = dbs[p.sheetName || p.sourceSheetName] ? (p.sheetName || p.sourceSheetName) : MONTH;
-      try { reply = { ok: true, data: handlers[body.action](p, dbs[name], name) }; }
-      catch (e) { reply = refusal(e); }
-      if (isWrite && reply.ok && MOCK.failAfterWriteNext > 0) { MOCK.failAfterWriteNext--; reply = refusal(MOCK.failWith); }
-      if (reply.ok && MOCK.summaryOff && reply.data && reply.data.summary) {
-        reply.data.summary = Object.fromEntries(Object.entries(reply.data.summary).map(([k, v]) => [k, +(v + MOCK.summaryOff).toFixed(2)]));
+    // The server does its work as soon as the request arrives (or, for MOCK.runLateNext, only after MOCK.runLateMs: Google
+    // held it, and it runs after the page has given up on it)...
+    const work = () => {
+      let reply;
+      if (MOCK.authError) {
+        reply = Object.assign(refusal(MOCK.authError), { authError: true });
+      } else if (isWrite && MOCK.failNext > 0) {
+        MOCK.failNext--;
+        reply = refusal(MOCK.failWith);
+      } else if (!handlers[body.action]) {
+        reply = refusal('Unknown action ' + body.action);
+      } else {
+        const p = body.payload || {};
+        const name = dbs[p.sheetName || p.sourceSheetName] ? (p.sheetName || p.sourceSheetName) : MONTH;
+        try { reply = { ok: true, data: handlers[body.action](p, dbs[name], name) }; }
+        catch (e) { reply = refusal(e); }
+        if (isWrite && reply.ok && MOCK.failAfterWriteNext > 0) { MOCK.failAfterWriteNext--; reply = refusal(MOCK.failWith); }
+        if (reply.ok && MOCK.summaryOff && reply.data && reply.data.summary) {
+          reply.data.summary = Object.fromEntries(Object.entries(reply.data.summary).map(([k, v]) => [k, +(v + MOCK.summaryOff).toFixed(2)]));
+        }
       }
+      return reply;
+    };
+    if (MOCK.runLateNext > 0) {
+      MOCK.runLateNext--;
+      call.late = true;
+      setTimeout(() => { work(); call.lateRan = Date.now(); }, MOCK.runLateMs);
+      await sleep(600000);   // the page never gets a reply: it gives up and stops waiting
+      throw new TypeError('Failed to fetch');   // (and if it never does, like a dead connection)
     }
+    const reply = work();
     // ...but the reply reaches the browser only after its latency (or, for a held request, when the test lets it go).
     if (MOCK.holdNext > 0) { MOCK.holdNext--; await new Promise(resolve => { MOCK.releaseHeld = resolve; }); }
     else await sleep(wait);
