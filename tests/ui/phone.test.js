@@ -359,6 +359,8 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     return { sync: b.dataset.sync, label: b.getAttribute('aria-label'), sameTitle: b.title === b.getAttribute('aria-label'),
       colour: getComputedStyle(b).color, caption: n.classList.contains('hidden') ? null : n.textContent.trim() };
   });
+  // A spend set aside is sent again from the Not sent sheet (the sync button no longer does it): open it from the red line and tap Send again.
+  const sendAside = async () => { await page.click('#syncStatus'); await page.click('#nsList [data-action="nsSend"]'); };
   const syncSettled = sync => page.waitForFunction(v => apiInflight === 0 && document.getElementById('syncBtn').dataset.sync === v, sync, { timeout: 8000 });
   await step('sync status: green when synced, with when in its label; no words on the page', async () => {
     await syncSettled('synced');
@@ -476,7 +478,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       await syncSettled('failed');
       o = await outbox();
       assert.ok(o.length === 1 && /^Lock timeout/.test(o[0].setAside), 'ERROR should be set aside at once: ' + JSON.stringify(o));
-      await page.click('#syncBtn');
+      await sendAside();
       await syncSettled('synced');
       assert.deepStrictEqual(await outbox(), []);
       assert.strictEqual(await rowsNamed('Uncoded busy shop'), 1);
@@ -494,10 +496,10 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       const o = await outbox();
       assert.ok(o.length === 1 && /^Lock timeout/.test(o[0].setAside), JSON.stringify(o));
       const v = await syncShown();
-      assert.deepStrictEqual([v.caption, v.label], ["A spend couldn't be sent. Tap ↻ to try again.", "A spend saved on this device couldn't be sent. Tap to try again"]);
+      assert.deepStrictEqual([v.caption, v.label], ["1 spend not sent. Tap to review.", "A spend saved on this device couldn't be sent. Tap to sync"]);
       await page.evaluate(() => flushOutbox());   // the timer leaves a set-aside spend alone
       assert.strictEqual(await sentCount('Very busy shop'), max + 1);
-      await page.click('#syncStatus');
+      await sendAside();
       await syncSettled('synced');
       assert.strictEqual((await outbox()).length, 0);
       assert.strictEqual(await rowsNamed('Very busy shop'), 1);
@@ -528,13 +530,14 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       await syncSettled('failed');
       assert.deepStrictEqual(await toastParts(page), ["Couldn't send Refused shop £1.00: Invalid amount.", 'Remove']);
       assert.strictEqual((await outbox())[0].setAside, 'Invalid amount.');
-      assert.strictEqual((await syncShown()).caption, "A spend couldn't be sent. Tap ↻ to try again.");
-      await page.click('#syncBtn');   // a tap tries it again: still turned down, still kept
-      await page.waitForFunction(() => MOCK.failNext === 0 && apiInflight === 0);
+      assert.strictEqual((await syncShown()).caption, "1 spend not sent. Tap to review.");
+      await sendAside();   // Send again: still turned down, still kept
+      await page.waitForFunction(() => MOCK.failNext === 0 && apiInflight === 0 && /Invalid amount/.test(document.querySelector('#nsList p').textContent));
       await syncSettled('failed');
       assert.strictEqual(await sentCount('Refused shop'), 2);
       assert.strictEqual((await outbox()).length, 1);
-      await page.click('#toastAction');
+      await page.click('#nsList [data-action="nsRemove"]');   // Remove, from the sheet (two taps)
+      await page.click('#nsList [data-action="nsRemove"]');
       await syncSettled('synced');
       assert.strictEqual((await outbox()).length, 0);
       assert.strictEqual(await rowsNamed('Refused shop'), 0);
@@ -547,7 +550,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     assert.strictEqual(await sentCount('Old lost shop'), 0, 'not sent by itself');
     assert.ok(/may already be in your sheet/.test((await outbox())[0].setAside));
     assert.ok((await toastParts(page))[0].startsWith("Couldn't send Old lost shop £6.50: it may already be in your sheet."));
-    await page.click('#syncBtn');
+    await sendAside();
     await syncSettled('synced');
     assert.strictEqual(await sentCount('Old lost shop'), 1);
     assert.strictEqual((await outbox()).length, 0);

@@ -18,6 +18,8 @@ uiSuite(async ({ browser, errors, open, step, PORT, dropExpectedSyncErrors }) =>
       await pg.fill('#inpMerchant', merchant);
       await pg.click('#btnSubmitTx');
     };
+    // A spend set aside is sent again from the Not sent sheet (the sync button no longer does it).
+    const gasSendAside = async () => { await pg.click('#syncStatus'); await pg.click('#nsList [data-action="nsSend"]'); };
     await step('Apps Script copy: starts through google.script.run, with no sign-out', async () => {
       assert.ok(await pg.evaluate(() => !!IS_GAS_ENV && MOCK.calls.length > 0));
       assert.ok(await pg.evaluate(() => ['menuSignOutItem', 'sideSignOutBtn'].every(id => document.getElementById(id).classList.contains('hidden'))));
@@ -31,7 +33,7 @@ uiSuite(async ({ browser, errors, open, step, PORT, dropExpectedSyncErrors }) =>
         const o = await gasOutbox();
         assert.ok(o.length === 1 && o[0].setAside === 'Invalid amount.', JSON.stringify(o));
         assert.ok((await pg.textContent('#toast span')).startsWith("Couldn't send Gas refused shop £2.75"));
-        await pg.click('#syncBtn');
+        await gasSendAside();
         await gasSettled('synced');
         assert.deepStrictEqual(await gasOutbox(), []);
         assert.strictEqual(await gasRows('Gas refused shop'), 1);
@@ -53,7 +55,7 @@ uiSuite(async ({ browser, errors, open, step, PORT, dropExpectedSyncErrors }) =>
         await gasSettled('failed');
         const o2 = await gasOutbox();
         assert.ok(o2.length === 1 && o2[0].setAside === 'Lock timeout: words only.', 'set aside, without the [code]: ' + JSON.stringify(o2));
-        await pg.click('#syncBtn');
+        await gasSendAside();
         await gasSettled('synced');
         assert.deepStrictEqual(await gasOutbox(), []);
       } finally { await pg.evaluate(() => { MOCK.failWith = 'Mock server failure'; MOCK.failNext = 0; }); dropExpectedSyncErrors(from); }
