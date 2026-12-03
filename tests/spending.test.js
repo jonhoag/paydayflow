@@ -210,4 +210,71 @@ test('an owed payback carried over from last month is not counted again (owed or
   assert.strictEqual(summariseSpend(paidSince, {}, last).share, 90);
 });
 
+// Rows with a save time are matched to their spend by it (the backend stamps a share a few ms below its spend), not by words.
+test('a share of a split partial refund (minus) counts against the card shop: Mine goes up', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -40, clientTs: 5000 }, { desc: 'Bistro', amount: 10, clientTs: 9000 }],
+    checking: [{ desc: 'kim Bistro', amount: 20, clientTs: 4997 }, { desc: 'kim Bistro', amount: -5, clientTs: 8997 }] };
+  const s = summariseSpend(st, {});
+  assert.deepStrictEqual([shopOf(s, 'bistro').charged, shopOf(s, 'bistro').share, s.paidBack], [30, 15, 15]);
+});
+test('a negative Nationwide spend with a card shop name is not a refund share', () => {
+  const st = { amex: [{ desc: 'Taxi', amount: -30, clientTs: 5000 }],
+    checking: [{ desc: 'kim Taxi', amount: -12, clientTs: 7000 }] };   // its own spend: no card spend stamped just above it
+  assert.deepStrictEqual([summariseSpend(st, {}).share, summariseSpend(st, {}).paidBack], [30, 0]);
+});
+test('a Nationwide split spend payback is not taken off an unsplit card spend with the same shop', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -40, clientTs: 5000 }],
+    checking: [{ desc: 'Bistro', amount: -60, clientTs: 8000 }, { desc: 'kim Bistro', amount: 30, clientTs: 7997 }] };
+  assert.deepStrictEqual([summariseSpend(st, {}).share, summariseSpend(st, {}).paidBack], [40, 0]);
+  const both = { ...st, checking: st.checking.concat([{ desc: 'lee Bistro', amount: 10, clientTs: 4996 }]) };   // a card share, by its time
+  assert.deepStrictEqual([summariseSpend(both, {}).share, summariseSpend(both, {}).paidBack], [30, 10]);
+});
+test('a timed share counts for its spend whatever its words say, and two shares of one spend both find it', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -50, clientTs: 5000 }],
+    checking: [{ desc: 'savings Bistro', amount: 10, clientTs: 4998 }, { desc: 'lee Bistro renamed', amount: 15, clientTs: 4997 }, { desc: 'kim Bistro', amount: 5, clientTs: 4996 }] };
+  assert.deepStrictEqual([summariseSpend(st, {}).share, summariseSpend(st, {}).paidBack], [20, 30]);
+});
+test('rows with no time still go by their words, including the negative ones being left alone', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -40 }], checking: [{ desc: 'kim Bistro', amount: 15 }, { desc: 'lee Bistro', amount: -9 }] };
+  assert.deepStrictEqual([summariseSpend(st, {}).share, summariseSpend(st, {}).paidBack], [25, 15]);
+});
+test('a timed share with no spend in reach still counts by its words', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -40, clientTs: 5000 }], checking: [{ desc: 'kim Bistro', amount: 15, clientTs: 100 }, { desc: 'lee Bistro', amount: -9, clientTs: 200 }] };
+  assert.deepStrictEqual([summariseSpend(st, {}).share, summariseSpend(st, {}).paidBack], [25, 15]);
+});
+
+const figs = st => { const s = summariseSpend(st, {}); return [s.share, s.paidBack]; };
+test('shares side by side with their spend missing (no time) fall back to their words, none taken for another share\'s spend', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -40 }], checking: [{ desc: 'kim Bistro', amount: 10, clientTs: 100 }, { desc: 'lee Bistro', amount: 10, clientTs: 101 }, { desc: 'jo Bistro', amount: 5, clientTs: 102 }] };
+  assert.deepStrictEqual(figs(st), [15, 25]);
+});
+test('a savings share with a Marcus row 1 ms above it, and a person share below, both find the card spend', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -60, clientTs: 5000 }], marcus: [{ desc: 'Bistro', amount: -20, clientTs: 4999 }],
+    checking: [{ desc: 'savings Bistro', amount: 20, clientTs: 4998 }, { desc: 'kim Bistro', amount: 10, clientTs: 4997 }] };
+  assert.deepStrictEqual(figs(st), [30, 30]);
+});
+test('a From Marcus split on a card spend counts the savings share once (the Marcus row is not a payback)', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -60, clientTs: 5000 }], marcus: [{ desc: 'Bistro', amount: -60, clientTs: 4999 }], checking: [{ desc: 'savings Bistro', amount: 60, clientTs: 4998 }] };
+  assert.deepStrictEqual(figs(st), [0, 60]);
+});
+test('two card spends 5 ms apart each keep their own shares', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -40, clientTs: 5000 }, { desc: 'Cafe', amount: -30, clientTs: 5005 }],
+    checking: [{ desc: 'kim Bistro', amount: 10, clientTs: 4997 }, { desc: 'lee Cafe', amount: 5, clientTs: 5002 }] };
+  const s = summariseSpend(st, {});
+  assert.deepStrictEqual([shopOf(s, 'bistro').share, shopOf(s, 'cafe').share], [30, 25]);
+});
+test('the share of a Nationwide spend (its negative one too) counts for nothing against a card spend with the same shop', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -40, clientTs: 5000 }], checking: [{ desc: 'Bistro', amount: -60, clientTs: 8000 }, { desc: 'kim Bistro', amount: -20, clientTs: 7997 }] };
+  assert.deepStrictEqual(figs(st), [40, 0]);
+});
+test('a share is found up to 14 ms under its spend, not 15', () => {
+  const at = ts => ({ amex: [{ desc: 'Bistro', amount: -40, clientTs: 5000 }], checking: [{ desc: 'kim Bistro', amount: -10, clientTs: ts }] });   // minus: a refund share, found by time only
+  assert.deepStrictEqual(figs(at(4986)), [50, -10]);
+  assert.deepStrictEqual(figs(at(4985)), [40, 0]);
+});
+test('a person share is not taken for the spend of a share stamped a few ms above it', () => {
+  const st = { amex: [{ desc: 'Bistro', amount: -60, clientTs: 5000 }], checking: [{ desc: 'kim Bistro', amount: 10, clientTs: 4997 }, { desc: 'lee Bistro', amount: -4, clientTs: 4993 }] };
+  assert.deepStrictEqual(figs(st), [54, 6]);   // lee's minus share is found by time (against the card spend), not left to the words
+});
+
 finish();

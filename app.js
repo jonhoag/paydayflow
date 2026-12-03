@@ -1194,13 +1194,32 @@ window.addEventListener('storage', e => {
       const own = overrides && overrides[key];
       return own && SPEND_CATEGORIES.indexOf(own) !== -1 ? own : guessCategory(key);
     }
+    const SHARE_ROWS_MAX = 12;   // as many person shares as the server writes for one spend
+    // The spend a timed row (a share) was saved with: the backend stamps the spend T and its shares just under it (SHARE_TS_BACK
+    // in Code.js), within 2 + SHARE_ROWS_MAX ms, whatever either says now. `rows` are the month's rows with their `acct`
+    // (Marcus's too: they are never a spend, but one just above a Nationwide row shows that row is a share). Of the rows
+    // stamped just above `r`, a Nationwide row that has another row stamped just above it is itself a share, so it is no
+    // parent (a sibling share must not be taken for it when the real spend has no time); of the rest the nearest wins.
+    // The gap must also suit the row: 1 ms is a Marcus row, 2 ms a "savings ..." row, more a person's share (so three shares
+    // with their spend gone find nothing). Card rows are never shares. Null when there is none (an older or untimed row).
+    function parentSpendOf(rows, r) {
+      if (!r.clientTs) return null;
+      const reach = 2 + SHARE_ROWS_MAX, timed = rows.filter(x => x.clientTs && !x.pending);
+      const justAbove = (x, y) => y.clientTs > x.clientTs && y.clientTs - x.clientTs <= reach;
+      const savings = /^savings /i.test(String(r.desc).trim());
+      const fits = gap => gap === 1 ? r.acct === 'marcus' : gap === 2 ? savings : r.acct === 'checking' && !savings;
+      return timed.filter(s => s.acct !== 'marcus' && justAbove(r, s) && fits(s.clientTs - r.clientTs) && !(s.acct === 'checking' && timed.some(x => justAbove(s, x))))
+        .reduce((best, s) => (!best || s.clientTs < best.clientTs ? s : best), null);
+    }
     // Money paid back for a card spend, by the spend's shop: a Nationwide row with money in whose words end with that
     // shop's name ("kim waitrose" or "kim / lee waitrose" for "Waitrose"; "insurer dental care" for "Dental care";
     // "savings ..." when your savings paid a share), still owed or already paid. Nationwide's own spends compete too, so
     // "kim brighton taxi" belongs to a Nationwide "Brighton taxi", not to a card "Taxi"; the longest matching name wins
     // (only card shops are looked up afterwards). An owed row carried over from `prev` (last month, as Start New Month copies
     // unpaid ones: same words, same amount) was counted there, so it isn't counted again, even once it is paid back
-    // here. Anything else is left alone.
+    // here. Anything else is left alone. A row with a save time is matched to its spend by that time instead (the spend
+    // saved just above it, see SHARE_TS_BACK in Code.js) and counts only for a card spend, plus or minus; the words are
+    // used for rows with no time or no spend in reach.
     function paybacksByShop(st, cardShops, prev) {
       const out = Object.create(null);
       const checking = st && st.checking || [];
@@ -1211,12 +1230,27 @@ window.addEventListener('storage', e => {
         const k = spendKey(r.desc) + '|' + Number(r.amount || 0).toFixed(2);
         carried[k] = (carried[k] || 0) + 1;
       });
+      const timed = ['amex', 'barclays', 'checking', 'marcus'].flatMap(a => (st && st[a] || []).filter(x => !x.pending && x.clientTs).map(x => ({ ...x, acct: a })));
       checking.forEach(r => {
         const amt = Number(r.amount || 0);
-        if (!(amt > 0)) return;
+        if (!amt) return;
         const key = spendKey(r.desc);
-        const ck = key + '|' + amt.toFixed(2);
-        if (carried[ck]) { carried[ck]--; return; }   // owed or paid back since: counted last month either way
+        if (amt > 0) {
+          const ck = key + '|' + amt.toFixed(2);
+          if (carried[ck]) { carried[ck]--; return; }   // owed or paid back since: counted last month either way
+        }
+        const parent = parentSpendOf(timed, { ...r, acct: 'checking' });
+        if (parent) {
+          // A found parent decides, whatever the words say. Only a card spend's shares count (either sign: a share of
+          // a refund passed on is minus).
+          if (parent.acct !== 'checking') {
+            const pk = spendKey(parent.desc);
+            out[pk] = (out[pk] || 0) + amt;
+          }
+          return;
+        }
+        // No time, or no spend in reach (older rows, times trimmed): the words, as before.
+        if (!(amt > 0)) return;
         const shop = shops.find(sh => key.endsWith(' ' + sh));
         if (shop) out[shop] = (out[shop] || 0) + amt;   // only card shops are ever read back
       });
@@ -2667,11 +2701,12 @@ window.addEventListener('storage', e => {
 
     // A minus row listed under Paid back: your passing on a friend's (or savings') share of money in, which has been ticked
     // off. Any other minus row (a spend like "Jo Malone", the month's own savings row) is not one.
-    const isPassedOn = (r, spends) => SETTLED_PREFIX.test(r.desc.trim()) && isShareOfRefund(spends, r);
+    const isPassedOn = (r, spends, marcus) => SETTLED_PREFIX.test(r.desc.trim()) && isShareOfRefund(spends, r, marcus);
     function renderSplits() {
-      const spends = ['amex', 'barclays', 'checking'].flatMap(acct => (state[acct] || []).filter(r => !r.pending));
+      const spends = ['amex', 'barclays', 'checking'].flatMap(acct => (state[acct] || []).filter(r => !r.pending).map(r => ({ ...r, acct })));
+      const marcus = (state.marcus || []).filter(r => !r.pending).map(r => ({ ...r, acct: 'marcus' }));
       const reimb = state.checking.filter(r =>
-        (r.need || r.amount > 0 || (r.amount < 0 && isPassedOn(r, spends))) && !['start', 'paycheck'].includes(r.desc.toLowerCase())
+        (r.need || r.amount > 0 || (r.amount < 0 && isPassedOn(r, spends, marcus))) && !['start', 'paycheck'].includes(r.desc.toLowerCase())
       );
       const pending = reimb.filter(r => r.need);
       const settled = reimb.filter(r => !r.need && (r.amount > 0 || SETTLED_PREFIX.test(r.desc.trim())));
@@ -3603,15 +3638,10 @@ window.addEventListener('storage', e => {
     // else { olds, kind, entries, locked }: the share rows (with what each held), the choice they make ('100_me',
     // 'half', 'all', 'marcus' or 'custom' with its entries: { person, amount }, Marcus as 'marcus'), and locked when one
     // has been paid back (or was never put in Owed), which an edit must not change.
-    const SHARE_ROWS_MAX = 12;   // as many person shares as the server writes for one spend
-    // The spend a timed row was saved with: one stamped just above it (see SHARE_TS_BACK), whatever either says now.
-    function parentSpendOf(spends, r) {
-      return r.clientTs ? spends.find(s => s.clientTs > r.clientTs && s.clientTs - r.clientTs <= 2 + SHARE_ROWS_MAX) : null;
-    }
     // A share of money in that was passed on: "<friend or savings> <words>" in minus, beside a spend with those words in
     // plus (or whose own spend, by its time, is money in).
-    function isShareOfRefund(spends, r) {
-      const parent = parentSpendOf(spends, r), m = /^(\S+) (.+)$/.exec(String(r.desc).trim());
+    function isShareOfRefund(spends, r, marcus) {
+      const parent = parentSpendOf(spends.concat(marcus || []), r.acct ? r : { ...r, acct: 'checking' }), m = /^(\S+) (.+)$/.exec(String(r.desc).trim());
       if (parent) return Number(parent.amount) > 0;
       return !!m && spends.some(x => String(x.desc).trim().toLowerCase() === m[2].toLowerCase() && Number(x.amount) > 0);
     }
@@ -3622,7 +3652,7 @@ window.addEventListener('storage', e => {
       const same = (a, b) => String(a).trim().toLowerCase() === b;
       const words = r => { const m = /^(\S+) (.+)$/.exec(String(r.desc).trim()); return m ? [m[1].toLowerCase(), m[2].toLowerCase()] : [null, null]; };
       const spends = ['amex', 'barclays', 'checking'].flatMap(rows);
-      const parentOf = r => parentSpendOf(spends, r);
+      const parentOf = r => parentSpendOf(spends.concat(rows('marcus')), r);
       // A Nationwide row that is itself someone's share (stamped beside its spend, or "kim Tesco" signed against a
       // "Tesco"), or is still owed: nothing to split.
       if (item.acct === 'checking' && (item.need || SETTLED_PREFIX.test(desc) || parentOf(item)
