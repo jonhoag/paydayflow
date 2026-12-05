@@ -365,8 +365,13 @@ test('a day in an earlier year says the year; this year does not', () => {
   assert.strictEqual(dayLabel(at(2025, 12, 3), NOW), 'Wed 3 Dec 2025', 'a year ago to the day is not "this year"');
 });
 test('across New Year: 31 Dec is "Yesterday" on 1 Jan', () => assert.strictEqual(dayLabel(at(2026, 12, 31), new Date(2027, 0, 1, 9, 0)), 'Yesterday'));
-test('no save time (0, null, undefined, NaN) shows no day: nothing is made up', () => {
-  for (const v of [0, null, undefined, NaN]) assert.strictEqual(dayLabel(v, NOW), '');
+test('the very edge of midnight: 23:59 on 2 Dec seen at 00:01 on 3 Dec is "Yesterday"', () => assert.strictEqual(dayLabel(at(2026, 12, 2, 23, 59), new Date(2026, 11, 3, 0, 1)), 'Yesterday'));
+test('no usable save time shows no day: nothing is made up', () => {
+  for (const v of [0, null, undefined, NaN, '', ' ', true, false, -5000, 1e20, Infinity, {}, [], '12abc', '-5', '1.5']) assert.strictEqual(dayLabel(v, NOW), '', String(v));
+});
+test('a save time that arrives as a string of digits (milliseconds) is read', () => {
+  assert.strictEqual(dayLabel(String(at(2026, 12, 2)), NOW), 'Yesterday');
+  assert.ok(/^(Tue|Wed) 1[45] Nov 2023$/.test(dayLabel('1700000000000', NOW)), dayLabel('1700000000000', NOW));
 });
 
 // ---- net.js: a failed Year read (F10), and a sign-in failure on a save (F5) ----

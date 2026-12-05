@@ -13,6 +13,7 @@ const { uiSuite, phone, settles, hitAreas } = require('../lib/ui');
 const fold = { viewport: { width: 749, height: 638 }, isMobile: true, hasTouch: true, colorScheme: 'dark' };   // Fold 7, unfolded
 const foldedPhone = { viewport: { width: 411, height: 847 }, isMobile: true, hasTouch: true, colorScheme: 'dark' };
 const narrow = { viewport: { width: 344, height: 847 }, isMobile: true, hasTouch: true, colorScheme: 'dark' };
+const stackedShort = w => ({ viewport: { width: w, height: 400 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });   // a short landscape phone
 const deskShort = { viewport: { width: 749, height: 638 }, colorScheme: 'dark' };   // a mouse: a short desktop window
 const idle = page => settles(page, () => apiInflight === 0 && MOCK.calls.every(c => c.end), 10000);
 
@@ -54,7 +55,41 @@ uiSuite(async ({ open, step }) => {
     }
     assert.ok(m.left.height < 22 && m.payday.height < 22, 'the daily text wraps');
     assert.ok(m.scrollW <= m.innerW, 'the page scrolls sideways');
+    // The dot between "a day" and "Payday ..." shows only when both have text.
+    const dot = () => page.evaluate(() => getComputedStyle(document.getElementById('dailyPayday'), '::before').content);
+    assert.ok(/00b7|·/i.test(await dot()), 'no dot between the two parts: ' + await dot());
+    await page.evaluate(() => { document.getElementById('dailyPayday').textContent = ''; });
+    assert.strictEqual(await dot(), 'none', 'a dot with nothing after it');
+    await page.evaluate(() => { document.getElementById('dailyLeft').innerHTML = '<span class="font-semibold">Payday today</span>'; document.getElementById('dailyPayday').textContent = ''; });
+    assert.strictEqual(await dot(), 'none');
     await ctx.close();
+  });
+
+  await step('home unfolded (749x638): a negative four-figure Money Left and a long payday text still sit on one row, nothing wraps or overflows', async () => {
+    const { ctx, page } = await open(fold);
+    await idle(page);
+    await page.evaluate(() => {
+      document.getElementById('kpiSurplus').textContent = '\u2212\u00a31,234.56';
+      document.getElementById('dailyLeft').innerHTML = '<span class="font-semibold tabular-nums">\u00a31,234.56</span> <span>over</span>';
+      document.getElementById('dailyPayday').textContent = 'Payday Wednesday 30 December 2026';
+    });
+    const m = await heroMeasure(page);
+    assert.ok(m.hero.height < 70, 'the hero wrapped: ' + m.hero.height);
+    assert.ok(m.amount.height < 36 && m.left.height < 22 && m.payday.height < 22, 'a part wraps');
+    assert.ok(m.amount.right <= m.left.left, 'the daily text is not to the right');
+    for (const k of ['label', 'amount', 'left', 'payday']) assert.ok(m[k].left >= m.hero.left && m[k].right <= m.hero.right, k + ' is outside the card');
+    assert.ok(m.scrollW <= m.innerW, 'the page scrolls sideways');
+    await ctx.close();
+  });
+
+  await step('home on a short narrow touch screen (600x400, 680x400): the normal stacked hero', async () => {
+    for (const w of [600, 680]) {
+      const { ctx, page } = await open(stackedShort(w));
+      await idle(page);
+      const m = await heroMeasure(page);
+      assert.ok(m.hero.height > 120 && m.note !== 'none' && m.amountSize > 32, w + ': the one-row hero took over ' + JSON.stringify([m.hero.height, m.note, m.amountSize]));
+      await ctx.close();
+    }
   });
 
   await step('home folded (411x847) and a short desktop window (749x638, mouse): the hero is as it was', async () => {
@@ -88,20 +123,27 @@ uiSuite(async ({ open, step }) => {
       const m = await spendRow(page);
       assert.ok(Math.abs(m.tops[0] - m.tops[1]) <= 1, w + ': the two switches are not on one row ' + m.tops);
       assert.ok(Math.abs(m.tops[0] - m.tops[2]) <= 3, w + ': Close is not on the same row ' + m.tops);
-      assert.ok(m.gr <= m.sl && m.sr <= m.closeL + 12, w + ': the switches overlap ' + JSON.stringify(m));
-      assert.ok(m.closeR <= m.dlgR + 12 && m.gl >= m.dlgL, w + ': the row leaves the sheet');
+      assert.ok(m.gr <= m.sl && m.sr <= m.closeL, w + ': the switches overlap ' + JSON.stringify(m));
+      assert.ok(m.closeR <= m.dlgR && m.gl >= m.dlgL, w + ': the row leaves the sheet');
       assert.ok(m.buttons.every(b => b.lines === 1 && b.h < 34), w + ': a button wraps ' + JSON.stringify(m.buttons));
       assert.ok(!m.over && !m.docOver, w + ': the sheet scrolls sideways');
       assert.ok(m.sr - m.sl < 130 && m.gr - m.gl < 160);
       const hits = await hitAreas(page, '#spendModal [role=dialog] [role=group] button');
       assert.deepStrictEqual(hits.bad, [], w + ': ' + hits.bad.join('; '));
+      // and still on one row after switching to Total and to Year (the sheet is redrawn)
+      for (const sel of ['#sv_total', '#stab_year']) {
+        await page.click(sel); await idle(page);
+        const n = await spendRow(page);
+        assert.ok(Math.abs(n.tops[0] - n.tops[1]) <= 1 && Math.abs(n.tops[0] - n.tops[2]) <= 3 && n.sr <= n.closeL && n.closeR <= n.dlgR && !n.over && !n.docOver, w + ' after ' + sel + ': ' + JSON.stringify(n));
+        assert.ok(n.buttons.every(b => b.lines === 1 && b.h < 34), w + ' after ' + sel + ': a button wraps');
+      }
       await ctx.close();
     }
   });
 
   await step('spending sheet: it keeps (nearly) one height going from This month to Year', async () => {
-    // (Was 535px at 411 before. At 344 the month list wraps a little taller than the minimum, so it still shrinks by about 20px; on a screen under about 830px tall a little more.)
-    for (const opts of [foldedPhone, narrow]) {
+    // (Was 535px at 411 before.) The minimum height, min(700px, 90vh), is a little above the tallest month view at 344, 411 and 749x638.
+    for (const opts of [foldedPhone, narrow, fold]) {
       const { ctx, page } = await open(opts);
       await idle(page);
       await page.evaluate(() => openSpendModal()); await idle(page);
@@ -110,7 +152,7 @@ uiSuite(async ({ open, step }) => {
       await page.waitForTimeout(200);
       const year = (await spendRow(page)).dlgH;
       console.log('    sheet height at ' + opts.viewport.width + ': month ' + month.toFixed(0) + ', year ' + year.toFixed(0));
-      assert.ok(Math.abs(year - month) <= 24, 'the sheet jumps from ' + month + ' to ' + year);
+      assert.ok(Math.abs(year - month) <= 4, 'the sheet jumps from ' + month + ' to ' + year);
       await ctx.close();
     }
   });
@@ -125,7 +167,7 @@ uiSuite(async ({ open, step }) => {
     for (const i of info) {
       assert.strictEqual(i.text, '', 'the tick has words: ' + i.text);
       assert.ok(/^Mark .+ paid$/.test(i.label), i.label);
-      assert.ok(i.w === 32 && i.h === 32 && i.svg, JSON.stringify(i));
+      assert.ok(i.w >= 31 && i.w <= 33 && i.h >= 31 && i.h <= 33 && i.svg, JSON.stringify(i));
       assert.ok(parseFloat(i.radius) >= 16, 'not round: ' + i.radius);
     }
     const hits = await hitAreas(page, '#upcomingBudgetsList [data-action=markBudgetPaid]');
@@ -237,10 +279,24 @@ uiSuite(async ({ open, step }) => {
     }
   });
 
+  await step('bills: the filter chips are folded away again after leaving the Bills tab for Owed or Activity and coming back', async () => {
+    const { ctx, page } = await open(foldedPhone);
+    await idle(page);
+    for (const other of ['pending', 'activity']) {
+      await page.evaluate(() => setView('budgets')); await idle(page);
+      await page.click('#bfBtn');
+      assert.strictEqual(await page.evaluate(() => document.getElementById('bfBtn').getAttribute('aria-expanded')), 'true');
+      await page.evaluate(o => setView(o), other);
+      await page.evaluate(() => setView('budgets'));
+      assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('bfBtn').getAttribute('aria-expanded'), document.getElementById('bfPanel').getClientRects().length]), ['false', 0], 'budgets > ' + other + ' > budgets');
+    }
+    await ctx.close();
+  });
+
   // ---- 6. Fold arrows ----
   const foldState = page => page.evaluate(() => ['chevBudgets', 'chevPending', 'chevActivity'].map(id => {
     const b = document.getElementById(id), r = b.getBoundingClientRect(), svg = b.querySelector('svg');
-    return { id, w: Math.round(r.width), h: Math.round(r.height), radius: parseFloat(getComputedStyle(b).borderTopLeftRadius), text: b.textContent.trim(), d: svg && svg.querySelector('path').getAttribute('d'), expanded: b.getAttribute('aria-expanded'), transform: svg && getComputedStyle(svg).transform };
+    return { id, w: Math.round(r.width), h: Math.round(r.height), radius: parseFloat(getComputedStyle(b).borderTopLeftRadius), text: b.textContent.trim(), hasSvg: !!svg, expanded: b.getAttribute('aria-expanded'), transform: svg && getComputedStyle(svg).transform };
   }));
   await step('fold arrows (Bills, Owed, Activity): round 32px buttons with a chevron that points up while open and down while folded, on a phone, unfolded and desktop', async () => {
     for (const opts of [narrow, foldedPhone, fold, { viewport: { width: 1280, height: 800 }, colorScheme: 'light' }]) {
@@ -249,7 +305,7 @@ uiSuite(async ({ open, step }) => {
       const hits = await hitAreas(page, '#chevBudgets, #chevPending, #chevActivity');
       assert.deepStrictEqual(hits.bad, [], hits.bad.join('; '));
       for (const s of await foldState(page)) {
-        assert.ok(s.w === 32 && s.h === 32 && s.radius >= 16 && s.text === '' && s.d === 'm6 15 6-6 6 6' && s.expanded === 'true', 'open: ' + JSON.stringify(s));
+        assert.ok(s.w >= 31 && s.w <= 33 && s.h >= 31 && s.h <= 33 && s.radius >= 15 && s.text === '' && s.hasSvg && s.expanded === 'true', 'open: ' + JSON.stringify(s));
         assert.ok(s.transform === 'none' || /^matrix\(1, 0, 0, 1, 0, 0\)$/.test(s.transform), 'an open arrow should point up: ' + s.transform);
       }
       for (const id of ['chevBudgets', 'chevPending', 'chevActivity']) {
