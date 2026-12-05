@@ -64,6 +64,12 @@
     db.checking.push({ row: 9, desc: 'constructor Lunch', amount: 4, need: true }, { row: 10, desc: '__proto__ Taxi', amount: 5, need: true });
     db.amex.push({ row: 7, desc: '__proto__', amount: -6 }, { row: 8, desc: 'constructor', amount: -7 });
   }
+  // The monthly setting belongs to the bill's NAME (lower-cased), not to a row: the backend keeps it by name (setRecurringOverride_,
+  // read back by getSheetState), so a bill deleted and added again, or another renamed to it, shows the same setting in every month.
+  // Seeded from the starting bills; a name never set is not monthly (the backend's own default list of names is private).
+  const recurring = new Map();
+  Object.values(dbs).forEach(m => m.budgets.forEach(b => recurring.set(b.name.trim().toLowerCase(), !!b.isRecurring)));
+  const isRecurring = name => recurring.get(String(name).trim().toLowerCase()) === true;
   const MONTH_LIST = q.get('evil') ? [MONTH, MONTH2, EVIL_MONTH] : [MONTH, MONTH2];
   // What Start New Month writes in the first rows of a new month, by role. The backend keeps its own words (private, in
   // NEW_MONTH_LABELS); tests/private/mock-behaviour.test.js compares the rows by role, and that the roles are the same.
@@ -106,7 +112,7 @@
       sheetUrl: '#', availableMonths: MONTH_LIST, activeMonth: name,
       checking: rev(d.checking, 'checking', d), marcus: rev(d.marcus, 'marcus', d),
       barclays: rev(d.barclays, 'barclays', d), amex: rev(d.amex, 'amex', d),
-      budgets: JSON.parse(JSON.stringify(d.budgets.slice().sort((a, b) => a.row - b.row))),
+      budgets: JSON.parse(JSON.stringify(d.budgets.slice().sort((a, b) => a.row - b.row).map(b => ({ ...b, isRecurring: isRecurring(b.name) })))),
       summary: { nCA, mSAV: sum(d.marcus), amex, barclays, budgetRem, checkingExpected: +(nCA + budgetRem).toFixed(2), eomSavingsJ: +(nCA + budgetRem + amex + barclays).toFixed(2) }
     };
   }
@@ -138,7 +144,10 @@
   const STALE_ENTRY = 'This entry was changed on another device.';
   const checkExpect = (it, p, key = 'desc') => {
     const e = p.expect;
-    const same = !!e && !!it && String(it[key]).trim() === String(e[key] == null ? '' : e[key]).trim() && Math.abs(it.amount - Number(e.amount || (key === 'name' ? 0 : NaN))) < 0.005;
+    // As the backend reads the amount it expects: an entry's is Number(amount) (missing = NaN, never equal, so no match; £0 is a real amount);
+    // a bill's is Number(amount || 0) (missing = 0, which matches a paid bill).
+    const expectedAmount = !e ? NaN : key === 'name' ? Number(e.amount || 0) : Number(e.amount);
+    const same = !!e && !!it && String(it[key]).trim() === String(e[key] == null ? '' : e[key]).trim() && Math.abs(it.amount - expectedAmount) < 0.005;
     if (!same) throw coded('STALE', STALE_ENTRY);   // (the backend words a bill's as "This bill ..."; the page goes by the code)
   };
   // The account's rows and a row below the start row, as the backend checks them (acctCols_, txRowBelow_).
@@ -183,8 +192,10 @@
   };
 
   const seenClientIds = new Set();
-  // Like the server: true for a repeat of something already saved (same clientId); otherwise remembers the id.
-  const repeatOfSaved = p => { if (!p.clientId) return false; if (seenClientIds.has(p.clientId)) return true; seenClientIds.add(p.clientId); return false; };
+  // Like the server: a repeat of something already saved (same clientId) is recognised before anything is written, and the id
+  // is only remembered (rememberSaved) once the rows are claimed, so a save refused for lack of room leaves its resend free to try again.
+  const repeatOfSaved = p => !!p.clientId && seenClientIds.has(p.clientId);
+  const rememberSaved = p => { if (p.clientId) seenClientIds.add(p.clientId); };
   // A new spend (or card payment) saved as the server saves it. Everything is checked first; a card payment (addCardPayment)
   // is only ever money in on Amex or Barclays, more than £0, out of another account, never split.
   function saveSpend(p, d, n, isCardPayment) {
@@ -210,6 +221,7 @@
     if (payFrom) rows.push({ acct: payFrom, desc: merchant, amount: -gross, need: false, ts: now - 1 });
     shareRows(merchant, sign, shares).forEach(s => rows.push({ acct: s.acct, desc: s.desc, amount: s.amount, need: s.need, ts: now - s.back }));
     rows.forEach(r => { r.row = freeRow(d, r.acct, claimed); });
+    rememberSaved(p);
     rows.forEach(r => putRow(d, r.acct, r.row, r.desc, r.amount, r.need, r.ts));
     return snapshot(d, n);
   }
@@ -261,7 +273,9 @@
       const merchant = text_(p.merchant, 'description'), person = splitPerson_(p.person), amount = money_(p.grossAmount, 'amount');
       if (!(amount > 0)) throw new Error('Invalid amount.');
       if (repeatOfSaved(p)) return snapshot(d, n);
-      pushRow(d, 'checking', person.toLowerCase() + ' ' + merchant, -amount, true, Date.now());   // its own time: never another spend's share
+      const row = freeRow(d, 'checking');
+      rememberSaved(p);
+      putRow(d, 'checking', row, person.toLowerCase() + ' ' + merchant, -amount, true, Date.now());   // its own time: never another spend's share
       return snapshot(d, n);
     },
     // Like the server: the spend edited (or moved) with its shares. Every old share is checked first (what it holds,
@@ -358,12 +372,12 @@
         // Like the server: a repeat of a new bill already saved (same clientId) is ignored.
         if (repeatOfSaved(p)) return snapshot(d, n);
         it = { row: freeBillRow(d) };
+        rememberSaved(p);
         d.budgets.push(it);
       }
       Object.assign(it, { name, amount: p.paid === true ? 0 : amt, originalBudget: amt });
       // The monthly setting belongs to the NAME (the backend keeps it by name): every month's bill of that name shows it.
-      if (p.isRecurring !== undefined && p.isRecurring !== null) Object.values(dbs).forEach(m => m.budgets.forEach(b => { if (b.name.trim().toLowerCase() === name.toLowerCase()) b.isRecurring = !!p.isRecurring; }));
-      else if (!p.row) it.isRecurring = false;
+      if (p.isRecurring !== undefined && p.isRecurring !== null) recurring.set(name.toLowerCase(), !!p.isRecurring);
       return snapshot(d, n);
     },
     deleteBudgetItem: (p, d, n) => { const row = billRow(p.row), i = d.budgets.findIndex(b => b.row === row); checkExpect(d.budgets[i], p, 'name'); d.budgets.splice(i, 1); return snapshot(d, n); },
@@ -376,10 +390,10 @@
       const name = text_(p.newMonthName, 'month name');
       if (name.length > 85 || name.charAt(0) === '_' || name === n || n.charAt(0) === '_') throw new Error('Invalid month name.');
       const pay = p.paycheck ? money_(p.paycheck, 'paycheck') : 0, sav = p.savingsAmount ? Math.abs(money_(p.savingsAmount, 'savings amount')) : 0;
-      if (dbs[name] && p.replaceExisting !== true) throw coded('EXISTS', 'There is already a month called "' + name + '". Nothing was changed.');
+      if (Object.prototype.hasOwnProperty.call(dbs, name) && p.replaceExisting !== true) throw coded('EXISTS', 'There is already a month called "' + name + '". Nothing was changed.');
       if (!Array.isArray(p.keepBudgetRows)) throw new Error('Say which bills to carry over (keepBudgetRows).');
       const was = snapshot(d, n).summary, now = Date.now();
-      const owed = d.checking.filter(r => r.need);
+      const owed = d.checking.slice().sort((a, b) => a.row - b.row).filter(r => r.need);   // top to bottom, as the sheet reads
       const m = {
         checking: [{ row: 4, desc: 'start', amount: +(was.nCA - sum(owed)).toFixed(2), need: false }],
         amex: [{ row: 4, desc: 'start', amount: was.amex }], barclays: [{ row: 4, desc: 'start', amount: was.barclays }],
@@ -394,9 +408,9 @@
       d.budgets.slice().sort((a, b) => a.row - b.row).filter(b => keep.has(Number(b.row))).forEach((b, i) => {
         const amount = b.originalBudget !== 0 && b.originalBudget != null ? b.originalBudget : b.amount;
         // Bills fill rows 4-32, then 40 on (the sheet's Money Left box sits in 33-39).
-        m.budgets.push({ row: 4 + i + (i >= 29 ? 7 : 0), name: b.name, amount, originalBudget: amount, isRecurring: !!b.isRecurring });
+        m.budgets.push({ row: 4 + i + (i >= 29 ? 7 : 0), name: b.name, amount, originalBudget: amount });
       });
-      if (dbs[name]) { Object.assign(dbs[name], m); times.set(dbs[name], times.get(m)); }   // replaced: the same object, so MOCK.db / MOCK.db2 still point at it
+      if (Object.prototype.hasOwnProperty.call(dbs, name)) { Object.assign(dbs[name], m); times.set(dbs[name], times.get(m)); }   // replaced: the same object, so MOCK.db / MOCK.db2 still point at it
       else dbs[name] = m;
       const at = MONTH_LIST.indexOf(name);
       if (at > -1) MONTH_LIST.splice(at, 1);
@@ -430,7 +444,7 @@
     },
     // As the real one (cleanMonthSummary_): known figures, each an amount (savedMine may be null), known categories.
     saveMonthSummary: p => {
-      if (!dbs[p.sheetName] || String(p.sheetName).charAt(0) === '_') throw new Error('Unknown month.');
+      if (!Object.prototype.hasOwnProperty.call(dbs, p.sheetName) || String(p.sheetName).charAt(0) === '_') throw new Error('Unknown month.');
       const sum = p.summary;
       if (!sum || typeof sum !== 'object' || Array.isArray(sum)) throw new Error('A month summary is needed.');
       const amount = (v, nullable) => { if (v === null && nullable) return null; if (typeof v !== 'number' || !isFinite(v) || Math.abs(v) > 1e7) throw new Error('A month summary figure is not an amount.'); return Math.round(v * 100) / 100; };
@@ -483,7 +497,7 @@
         reply = refusal('Unknown action ' + body.action);
       } else {
         const p = body.payload || {};
-        const asked = p.sheetName || p.sourceSheetName;
+        const asked = body.action === 'startNewMonth' ? p.sourceSheetName : p.sheetName;   // each action names its month in its own field, as the backend reads them
         // A write to a month that doesn't exist is refused (never put in another); a read of one gets the newest month.
         const name = Object.prototype.hasOwnProperty.call(dbs, asked) ? asked : MONTH_LIST[0];
         try {
