@@ -50,6 +50,8 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     { const o = await order(); assert.deepStrictEqual(o, ['Zed three', 'Zed two edited', 'Zed one'], 'the moved row jumped while saving: ' + o); }
     assert.strictEqual(await tsOf('barclays', 'Zed two edited'), before, 'the stand-in row has another time');
     await settles(page, () => apiInflight === 0, 8000);
+    assert.deepStrictEqual(await order(), ['Zed three', 'Zed two edited', 'Zed one'], 'the moved row jumped after the reply');
+    assert.strictEqual(await tsOf('barclays', 'Zed two edited'), before, "the server's reply changed the moved spend's time");
   });
 
   await step('Undo of a delete sends the old time (keepTs) and a new clientId, and the row is back in place at once', async () => {
@@ -62,8 +64,10 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => { MOCK.nextLatencies = [1200]; });
     await page.click('#toastAction');
     await page.waitForTimeout(150);
-    { const o = (await order()).filter(x => x !== 'Zed two edited'); assert.deepStrictEqual(o, ['Zed three', 'Zed one'], 'back at its old place while saving: ' + o); }   // (the pretend sheet gives a moved spend a new time, so the moved one is left out)
+    { const o = await order(); assert.deepStrictEqual(o, ['Zed three', 'Zed two edited', 'Zed one'], 'back at its old place while saving: ' + o); }
     await settles(page, () => apiInflight === 0, 8000);
+    { const o = await order(); assert.deepStrictEqual(o, ['Zed three', 'Zed two edited', 'Zed one'], 'not back at its old place after the reply: ' + o); }
+    assert.strictEqual(await tsOf('amex', 'Zed one'), t, 'the reply gave the restored spend another time');
     const p = (await calls(page, 'addTransactionBundle')).filter(x => x.merchant === 'Zed one').pop();
     assert.strictEqual(p.keepTs, t, 'keepTs is not the old time');
     assert.notStrictEqual(p.clientId, oldId, 'the old clientId was reused');
@@ -92,6 +96,15 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => closeAddModal());
     await page.evaluate(() => { const r = state.marcus.find(x => !x.pending && x.desc.toLowerCase() !== 'start'); openEditTxModal('marcus', r.row, r.desc, r.amount); });
     assert.strictEqual(await hidden(), true, 'shown on a Marcus spend (Edit)');
+    await page.evaluate(() => closeEditTxModal());
+    // An ordinary spend (found, no shares) moved to Marcus in the Edit sheet: hidden too, and back when it leaves Marcus.
+    await edit('barclays', 'Zed two edited');
+    assert.ok(await page.evaluate(() => editShares !== null && !editHasShares()), 'this should be a spend with no shares');
+    assert.strictEqual(await hidden(), false);
+    await page.click('#etx_marcus');
+    assert.strictEqual(await hidden(), true, 'shown on Marcus (Edit, no shares)');
+    await page.click('#etx_barclays');
+    assert.strictEqual(await hidden(), false);
     await page.evaluate(() => closeEditTxModal());
   });
 

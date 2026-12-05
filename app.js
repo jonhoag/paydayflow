@@ -859,31 +859,40 @@ async function savesSettled() {
 // refused: how many the sheet turned down this time }.
 let resendChain = Promise.resolve();
 function resendSetAside(id) {
-  const run = resendChain.then(() => resendSetAsideNow(id));
+  // Claim the ids now, not when this call's turn comes, so Remove can't take one that is queued behind another call.
+  // Counted per id, so one call finishing doesn't free an id another call still holds.
+  const claimed = loadOutbox().filter(x => x.setAside && (!id || x.id === id)).map(x => x.id);
+  claimed.forEach(i => sendingAgainIds.set(i, (sendingAgainIds.get(i) || 0) + 1));
+  const release = () => claimed.forEach(i => { const n = (sendingAgainIds.get(i) || 1) - 1; if (n) sendingAgainIds.set(i, n); else sendingAgainIds.delete(i); });
+  const run = resendChain.then(() => resendSetAsideNow(id)).finally(release);
   resendChain = run.catch(() => {});
   return run;
 }
 async function resendSetAsideNow(id) {
-  const mine = loadOutbox().filter(x => x.setAside && (!id || x.id === id)).map(x => x.id);
-  mine.forEach(i => sendingAgainIds.add(i));   // from now on they can't be removed, though the round may not start yet
-  try {
-    await savesSettled();
-    const before = new Map(loadOutbox().filter(x => x.setAside && mine.includes(x.id)).map(x => [x.id, x]));
-    const out = { putBack: 0, noReply: 0, refused: 0 };
-    mine.forEach(retrySetAside);
-    try { await flushOutbox(); } finally {
-      loadOutbox().forEach(now => {
-        const was = before.get(now.id);
-        if (!was) return;
-        if (now.setAside) { if (isNoReply(now)) out.noReply++; else out.refused++; return; }
-        if (now.sentAt) { updateOutboxItem(now.id, { setAside: REACH_ASIDE, asideKind: 'noReply', tries: undefined }); out.noReply++; }
-        else updateOutboxItem(now.id, { setAside: was.setAside, asideKind: was.asideKind, tries: undefined });
-        out.putBack++;
-      });
-      updateSyncUi();   // changing the stored list does not redraw the status by itself
-    }
-    return out;
-  } finally { mine.forEach(i => sendingAgainIds.delete(i)); }
+  const out = { putBack: 0, noReply: 0, refused: 0, offline: false };
+  const offline = () => !IS_GAS_ENV && navigator.onLine === false;
+  if (offline()) return { ...out, offline: true };   // went offline since the caller looked: nothing changed
+  await savesSettled();
+  if (offline()) return { ...out, offline: true };
+  const list = loadOutbox();
+  const before = new Map(list.filter(x => x.setAside && (!id || x.id === id)).map(x => [x.id, x]));
+  // With no id, spends that were only waiting (not set aside) are sent by the round too; one it can't save is set aside
+  // by the round itself, and counts below as refused or no reply.
+  const waiting = new Set(id ? [] : list.filter(x => !x.setAside).map(x => x.id));
+  const cleared = new Set([...before.keys()].filter(i => retrySetAside(i)));   // ones whose storage refused the change were not tried
+  try { await flushOutbox(); } finally {
+    loadOutbox().forEach(now => {
+      const was = before.get(now.id);
+      if (was && !cleared.has(now.id)) { out.putBack++; return; }
+      if (!was && !(waiting.has(now.id) && now.setAside)) return;
+      if (now.setAside) { if (isNoReply(now)) out.noReply++; else out.refused++; return; }
+      if (now.sentAt) { updateOutboxItem(now.id, { setAside: REACH_ASIDE, asideKind: 'noReply', tries: undefined }); out.noReply++; }
+      else updateOutboxItem(now.id, { setAside: was.setAside, asideKind: was.asideKind, tries: undefined });
+      out.putBack++;
+    });
+    updateSyncUi();   // changing the stored list does not redraw the status by itself
+  }
+  return out;
 }
 // "Send now" for the spends waiting on this device (a tap, so ones set aside are tried again too). `say` shows what
 // is still left; `loseWords` ends the line about a spend that is still here.
@@ -893,6 +902,7 @@ async function sendWaitingNow(btn, say, loseWords) {
   btn.textContent = 'Sending…';
   let r;
   try { r = await resendSetAside(); } finally { btn.textContent = 'Send now'; }
+  if (r.offline) { say('Still offline. Try again when you have signal.'); return; }
   if (!waitingSpends().length) return;
   if (r.refused || r.noReply) say([r.refused && "Your sheet didn't take one of them, so it is still here.", r.noReply && 'One got no reply: ' + REACH_ASIDE].filter(Boolean).join(' ') + ' ' + loseWords);
   else say("Couldn't send them yet. Try again in a moment.");
@@ -1006,8 +1016,11 @@ async function sendSetAsideAgain(id) {
   nsSending.add(id);
   renderNotSent();
   let putBack = 0;
-  try { putBack = (await resendSetAside(id)).putBack; } catch (e) { putBack = 1; console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
-  if (putBack) setSheetMessage('nsMsg', "Couldn't send it just now - it's still here.");
+  let offline = false;
+  // A throw (the round failed outright) leaves us unable to tell what happened, so it counts as one put back: still here.
+  try { const r = await resendSetAside(id); putBack = r.putBack; offline = r.offline; } catch (e) { putBack = 1; console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
+  if (offline) setSheetMessage('nsMsg', 'Still offline. Try again when you have signal.');
+  else if (putBack) setSheetMessage('nsMsg', "Couldn't send it just now - it's still here.");
   updateSyncUi();   // redraws the sheet: the spend is gone if it was saved, or back with its new reason
 }
 // The first tap arms Remove for 4 s (red, "Tap again"); the second removes it from this device.
@@ -3250,16 +3263,19 @@ window.addEventListener('storage', e => {
     // The account the open sheet puts the spend on. "From Marcus" isn't offered on Marcus's own account: it would take
     // the money from Marcus twice.
     const splitAcct = () => whoSheet === 'edit' ? editTxNewAcct : formAcct;
-    // Marcus is only used for the end-of-month transfer, so its spends have no Who's paying: choosing Marcus puts the
-    // split back to all mine in the Add sheet and hides the controls. In the Edit sheet the split is left exactly as it
-    // was (only hidden), so moving a spend that has shares to Marcus doesn't delete them; only "From Marcus" goes, as
-    // savings can't pay a spend that is on Marcus.
+    // Marcus is only used for the end-of-month transfer, so a new spend on it has no Who's paying: choosing Marcus puts
+    // the split back to all mine in the Add sheet and hides the controls. In the Edit sheet a spend that already has
+    // shares keeps its controls (and split) when moved to Marcus, so its shares aren't deleted unseen and a split that
+    // no longer adds up can be fixed; only "From Marcus" goes (not offered), as savings can't pay a spend on Marcus.
+    // One with no shares behaves like Add.
     const onMarcus = () => splitAcct() === 'marcus';
+    const editHasShares = () => !!editShares && (editShares.unknown || editShares.locked || editShares.olds.length > 0);
     function syncWhoVisibility() {
-      document.getElementById('whoBlock').classList.toggle('hidden', onMarcus() || (whoSheet === 'edit' && !editShares));
+      const hide = whoSheet === 'edit' ? !editShares || (onMarcus() && !editHasShares()) : onMarcus();
+      document.getElementById('whoBlock').classList.toggle('hidden', hide);
     }
     function dropMarcusSplitOnMarcus() {
-      if (onMarcus() && (whoSheet === 'add' ? formSplit !== '100_me' : formSplit === 'marcus')) selectSplit('100_me');
+      if (onMarcus() && (whoSheet === 'add' || !editHasShares() ? formSplit !== '100_me' : formSplit === 'marcus')) selectSplit('100_me');
       syncWhoVisibility();
     }
     // The choices the list offers in the open sheet.
@@ -3543,6 +3559,8 @@ window.addEventListener('storage', e => {
     function showSplitProblem() {
       const problem = splitProblem();
       if (!problem) return false;
+      // Safety net: with Who's paying hidden, nobody could see the words under its rows, so they go under the amount.
+      if (document.getElementById('whoBlock').classList.contains('hidden')) { showFieldError(splitAmountId(), problem); return true; }
       showFieldError('dynamicSplitRows', problem);   // the rows can't take the cursor, so their first box does
       const box = document.querySelector('#dynamicSplitRows .split-amt');
       if (box) box.focus();

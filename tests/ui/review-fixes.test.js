@@ -235,6 +235,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     await page.waitForFunction(() => apiInflight === 0 && state.amex.some(r => r.desc === 'Edit me'));
     const listOf = () => page.$$eval('#txListContainer > .tx-row', els => els.map(e => Number(e.dataset.row) + ' ' + e.getAttribute('aria-label').replace(/, [+−]?£.*$/, '')));
     const was = (await listOf()).indexOf(rows[0] + ' Edit Edit me');
+    assert.ok(was > 0, 'the row to edit is not below another row, so this proves nothing: ' + was);
     await page.evaluate(row => openEditTxForRow('amex', row), rows[0]);
     await page.fill('#editTxDesc', 'Twin cafe');
     await page.click('#editTxModal button:has-text("Save")');

@@ -228,7 +228,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => closeEditTxModal());
   });
 
-  await step('Edit: moving a spend that has shares to Marcus hides Who\'s paying but keeps the split, and its shares', async () => {
+  await step('Edit: moving a spend that has shares to Marcus keeps Who\'s paying (without From Marcus), the split, and its shares', async () => {
     const hidden = () => page.evaluate(() => document.getElementById('whoBlock').classList.contains('hidden'));
     await fillAdd('20', 'Pantry');
     await pick('half');
@@ -237,8 +237,11 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     const before = await row();
     assert.strictEqual(before.main, 'Half with Kim');
     await page.click('#etx_marcus');
-    assert.strictEqual(await hidden(), true);
+    assert.strictEqual(await hidden(), false, "Who's paying was hidden although the spend has shares");
     assert.strictEqual(await page.evaluate(() => formSplit), 'half', 'the split was reset on Marcus');
+    await page.click('#whoRow');
+    assert.deepStrictEqual((await list()).rows, ['100_me', 'half*', 'all', 'custom'], 'From Marcus was offered on Marcus');
+    await page.click('#whoListRows [data-arg="half"]');
     await page.click('#etx_amex');
     assert.strictEqual(await hidden(), false);
     assert.deepStrictEqual(await row(), before, 'leaving Marcus changed the split');
@@ -250,6 +253,39 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       'the shares were dropped or changed: ' + JSON.stringify(p));
     assert.strictEqual(p.oldShares[0].row, kim.row);
     assert.ok(await rowOf('checking', 'kim Pantry'), "Kim's share was lost");
+  });
+
+  await step('Edit: a custom split moved to Marcus and the amount lowered below the shares shows the error where it can be seen, and saves nothing', async () => {
+    await fillAdd('30', 'Quartz');
+    await pick('custom');
+    await page.evaluate(() => { customSplitEntries.splice(0, customSplitEntries.length, { person: 'kim', amount: 8 }, { person: 'lee', amount: 7 }); renderDynamicSplitRows(); updateSplitSummary(); });
+    await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnSubmitTx'));
+    await openEdit('amex', 'Quartz');
+    assert.strictEqual((await row()).main, 'Split with others');
+    await page.click('#etx_marcus');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('whoBlock').classList.contains('hidden')), false);
+    await page.fill('#editTxAmt', '10');
+    const before = (await calls(page, 'editSpendSplit')).length + (await calls(page, 'editOrMoveTransaction')).length;
+    await page.click('#btnSaveEditTx');
+    const err = await page.evaluate(() => { const n = document.getElementById('dynamicSplitRowsErr'); return n.classList.contains('hidden') ? '' : n.textContent; });
+    assert.ok(/more than/.test(err), 'no visible error: ' + err);
+    assert.strictEqual(await page.evaluate(() => document.getElementById('editTxModal').classList.contains('hidden')), false, 'the sheet closed');
+    assert.strictEqual((await calls(page, 'editSpendSplit')).length + (await calls(page, 'editOrMoveTransaction')).length, before, 'something was saved');
+    await page.evaluate(() => closeEditTxModal());
+  });
+
+  await step('showSplitProblem with Who\'s paying hidden puts the words under the amount', async () => {
+    await page.evaluate(() => { openAddModal(); document.activeElement.blur(); });
+    await page.fill('#inpAmount', '10');
+    await page.evaluate(() => {
+      selectSplit('custom');
+      customSplitEntries.splice(0, customSplitEntries.length, { person: 'kim', amount: 8 }, { person: 'lee', amount: 7 });
+      document.getElementById('whoBlock').classList.add('hidden');
+      document.getElementById('inpAmountErr').textContent = '';
+      showSplitProblem();
+    });
+    assert.ok(/more than/.test(await page.textContent('#inpAmountErr')) && await page.isVisible('#inpAmountErr'), 'no visible error under the amount');
+    await page.evaluate(() => closeAddModal());
   });
 
   await step('a share paid back locks the row (no list; the note says to untick it in Owed); Save changes only the spend', async () => {
