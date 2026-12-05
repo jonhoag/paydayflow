@@ -69,7 +69,9 @@
   // Seeded from the starting bills; a name never set is not monthly (the backend's own default list of names is private).
   const recurring = new Map();
   Object.values(dbs).forEach(m => m.budgets.forEach(b => recurring.set(b.name.trim().toLowerCase(), !!b.isRecurring)));
-  const isRecurring = name => recurring.get(String(name).trim().toLowerCase()) === true;
+  // A name the map has never heard of (a test pushing a bill straight into MOCK.db.budgets) shows the row's own flag, as it was put there;
+  // saveBudgetItem clears a row's own flag, so a saved bill always goes by its name.
+  const isRecurring = b => { const k = String(b.name).trim().toLowerCase(); return recurring.has(k) ? recurring.get(k) : b.isRecurring === true; };
   const MONTH_LIST = q.get('evil') ? [MONTH, MONTH2, EVIL_MONTH] : [MONTH, MONTH2];
   // What Start New Month writes in the first rows of a new month, by role. The backend keeps its own words (private, in
   // NEW_MONTH_LABELS); tests/private/mock-behaviour.test.js compares the rows by role, and that the roles are the same.
@@ -112,7 +114,7 @@
       sheetUrl: '#', availableMonths: MONTH_LIST, activeMonth: name,
       checking: rev(d.checking, 'checking', d), marcus: rev(d.marcus, 'marcus', d),
       barclays: rev(d.barclays, 'barclays', d), amex: rev(d.amex, 'amex', d),
-      budgets: JSON.parse(JSON.stringify(d.budgets.slice().sort((a, b) => a.row - b.row).map(b => ({ ...b, isRecurring: isRecurring(b.name) })))),
+      budgets: JSON.parse(JSON.stringify(d.budgets.slice().sort((a, b) => a.row - b.row).map(b => ({ ...b, isRecurring: isRecurring(b) })))),
       summary: { nCA, mSAV: sum(d.marcus), amex, barclays, budgetRem, checkingExpected: +(nCA + budgetRem).toFixed(2), eomSavingsJ: +(nCA + budgetRem + amex + barclays).toFixed(2) }
     };
   }
@@ -132,7 +134,8 @@
   // The backend's input checks (money_, pennies_, text_): what the page sends passes; anything else is refused before anything is written.
   const money_ = (v, what) => {
     const n = typeof v === 'string' ? Number(v.trim()) : Number(v);
-    if (v === null || v === undefined || v === '' || typeof v === 'boolean' || !isFinite(n) || Math.abs(n) > MAX_AMOUNT) throw new Error('Invalid ' + (what || 'amount') + '.');
+    // Only a number or a string with something in it ("   " and [] would otherwise turn into 0), as the backend has it.
+    if ((typeof v !== 'number' && typeof v !== 'string') || (typeof v === 'string' && v.trim() === '') || !isFinite(n) || Math.abs(n) > MAX_AMOUNT) throw new Error('Invalid ' + (what || 'amount') + '.');
     return +n.toFixed(2);
   };
   const pennies_ = (v, what) => { const n = money_(v, what); if (n === 0 && Math.abs(Number(v)) >= 1e-9) throw new Error('Invalid ' + (what || 'amount') + ': less than a penny.'); return n; };
@@ -156,6 +159,7 @@
   // Bills sit in two blocks of rows (the sheet's Money Left box is in between).
   const BILL_BLOCKS = [{ startRow: 4, endRow: 32 }, { startRow: 40, endRow: 80 }];
   const billRow = row => { const r = Number(row); if (!Number.isInteger(r) || !BILL_BLOCKS.some(b => r >= b.startRow && r <= b.endRow)) throw new Error('Invalid bill row.'); return r; };
+  const BILL_ROWS = BILL_BLOCKS.flatMap(b => Array.from({ length: b.endRow - b.startRow + 1 }, (_, i) => b.startRow + i));   // every bill row, top to bottom
   const freeBillRow = d => {
     for (const b of BILL_BLOCKS) for (let r = b.startRow; r <= b.endRow; r++) if (!d.budgets.some(x => x.row === r)) return r;
     throw new Error('There is no room for another bill this month. Delete an old one first.');
@@ -184,6 +188,7 @@
     yearSummaries: {},    // month name -> the summary saved for the Year view (the real one keeps them on a hidden "_Year" tab)
     calls: [],            // log of { action, payload, start, end }
     db, db2, dbs, snapshot, MONTH, MONTH2, newMonthLabels: NEW_MONTH_LABELS, spendCategories: SPEND_CATEGORIES,
+    sheetWrites: SHEET_WRITES,   // the actions that name a month; a request to one that doesn't exist is refused
     monthList: MONTH_LIST, // the tabs the server lists (a test can add months)
     makeToken,
     gsiCallback: null,
@@ -195,7 +200,9 @@
   // Like the server: a repeat of something already saved (same clientId) is recognised before anything is written, and the id
   // is only remembered (rememberSaved) once the rows are claimed, so a save refused for lack of room leaves its resend free to try again.
   const repeatOfSaved = p => !!p.clientId && seenClientIds.has(p.clientId);
-  const rememberSaved = p => { if (p.clientId) seenClientIds.add(p.clientId); };
+  // Only the newest 100 are kept (SAVED_CIDS_MAX in the backend's PF_SAVED_CIDS), the oldest forgotten first.
+  const SAVED_CIDS_MAX = 100;
+  const rememberSaved = p => { if (!p.clientId) return; seenClientIds.delete(p.clientId); seenClientIds.add(p.clientId); if (seenClientIds.size > SAVED_CIDS_MAX) seenClientIds.delete(seenClientIds.values().next().value); };
   // A new spend (or card payment) saved as the server saves it. Everything is checked first; a card payment (addCardPayment)
   // is only ever money in on Amex or Barclays, more than £0, out of another account, never split.
   function saveSpend(p, d, n, isCardPayment) {
@@ -283,6 +290,8 @@
     // refuses the lot (SHARE_PAID_BACK); the rest are re-used in place, then new rows claimed (all from the rows as they
     // were), then rows left over cleared. Times: spend T, Marcus T-1, savings T-2, person i T-3-i.
     editSpendSplit: (p, d, n) => {
+      // Like the server: an optional clientId (fresh for each edit); a repeat of an edit already saved is ignored, before anything is looked at.
+      if (repeatOfSaved(p)) return snapshot(d, n);
       const claimed = new Set(), e = planEdit(p, d, claimed);
       const sent = Array.isArray(p.oldShares) ? p.oldShares : [];
       if (sent.length > 12) throw new Error('Too many shares.');
@@ -327,6 +336,7 @@
       delete ts[e.oldKey];
       ts[p.newAcct + '|' + e.targetRow] = t;
       rows.forEach(w => { ts[w.acct + '|' + w.row] = t - w.back; });
+      rememberSaved(p);   // only once it is all in: a refusal above leaves a resend free to try again
       return snapshot(d, n);
     },
     editOrMoveTransaction: (p, d, n) => {
@@ -376,6 +386,7 @@
         d.budgets.push(it);
       }
       Object.assign(it, { name, amount: p.paid === true ? 0 : amt, originalBudget: amt });
+      delete it.isRecurring;
       // The monthly setting belongs to the NAME (the backend keeps it by name): every month's bill of that name shows it.
       if (p.isRecurring !== undefined && p.isRecurring !== null) recurring.set(name.toLowerCase(), !!p.isRecurring);
       return snapshot(d, n);
@@ -407,8 +418,8 @@
       const keep = new Set(p.keepBudgetRows.map(Number));
       d.budgets.slice().sort((a, b) => a.row - b.row).filter(b => keep.has(Number(b.row))).forEach((b, i) => {
         const amount = b.originalBudget !== 0 && b.originalBudget != null ? b.originalBudget : b.amount;
-        // Bills fill rows 4-32, then 40 on (the sheet's Money Left box sits in 33-39).
-        m.budgets.push({ row: 4 + i + (i >= 29 ? 7 : 0), name: b.name, amount, originalBudget: amount });
+        // Bills fill the bill blocks in order (the sheet's Money Left box sits between them).
+        m.budgets.push({ row: BILL_ROWS[i], name: b.name, amount, originalBudget: amount, isRecurring: isRecurring(b) });
       });
       if (Object.prototype.hasOwnProperty.call(dbs, name)) { Object.assign(dbs[name], m); times.set(dbs[name], times.get(m)); }   // replaced: the same object, so MOCK.db / MOCK.db2 still point at it
       else dbs[name] = m;
@@ -450,10 +461,11 @@
       const amount = (v, nullable) => { if (v === null && nullable) return null; if (typeof v !== 'number' || !isFinite(v) || Math.abs(v) > 1e7) throw new Error('A month summary figure is not an amount.'); return Math.round(v * 100) / 100; };
       const out = { v: 1 };
       ['charged', 'share', 'paidBack', 'savedMine', 'savedTotal', 'left'].forEach(k => { out[k] = amount(sum[k], k === 'savedMine'); });
-      if (!sum.cats || typeof sum.cats !== 'object') throw new Error('A month summary needs its categories.');
+      if (!sum.cats || typeof sum.cats !== 'object' || Array.isArray(sum.cats)) throw new Error('A month summary needs its categories.');
       out.cats = {};
       Object.keys(sum.cats).forEach(c => {
-        if (SPEND_CATEGORIES.indexOf(c) === -1 || !Array.isArray(sum.cats[c]) || sum.cats[c].length !== 2) throw new Error('Unknown category.');
+        if (SPEND_CATEGORIES.indexOf(c) === -1) throw new Error('Unknown category.');
+        if (!Array.isArray(sum.cats[c]) || sum.cats[c].length !== 2) throw new Error('A month summary category needs two amounts.');
         out.cats[c] = sum.cats[c].map(v => amount(v));
       });
       MOCK.yearSummaries[p.sheetName] = out;
