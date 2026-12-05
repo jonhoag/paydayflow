@@ -2028,7 +2028,6 @@ window.addEventListener('storage', e => {
         b.classList.toggle('font-semibold', on);
         if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       });
-      if (v !== 'budgets') bfOpen = false;   // the Bills filter chips start folded away each time the tab opens
       if (SECTIONS[v]) setSectionOpen(v, true);
       renderAll();   // the Bills and Activity tabs list everything; Home shows the first few
       window.scrollTo({ top: 0 });
