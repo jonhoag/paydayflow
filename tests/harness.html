@@ -203,6 +203,17 @@
   // Only the newest 100 are kept (SAVED_CIDS_MAX in the backend's PF_SAVED_CIDS), the oldest forgotten first.
   const SAVED_CIDS_MAX = 100;
   const rememberSaved = p => { if (!p.clientId) return; seenClientIds.delete(p.clientId); seenClientIds.add(p.clientId); if (seenClientIds.size > SAVED_CIDS_MAX) seenClientIds.delete(seenClientIds.values().next().value); };
+  // keepTs (optional): the save time a spend had before (Undo of a delete). Absent = now; null counts as sent (and is refused); not for
+  // a card payment; a whole number of ms, no more than a minute ahead and no older than KEEP_TS_MAX_AGE_MS (400 days). As keepTs_ in the backend.
+  const KEEP_TS_MAX_AGE_MS = 400 * 24 * 3600 * 1000;
+  function keepTs(p, isCardPayment) {
+    const now = Date.now();
+    if (p.keepTs === undefined) return now;
+    if (isCardPayment) throw new Error('keepTs is not for a card payment.');
+    const t = p.keepTs;
+    if (!Number.isInteger(t) || t > now + 60000 || t < now - KEEP_TS_MAX_AGE_MS) throw new Error('Invalid keepTs.');
+    return t;
+  }
   // A new spend (or card payment) saved as the server saves it. Everything is checked first; a card payment (addCardPayment)
   // is only ever money in on Amex or Barclays, more than £0, out of another account, never split.
   function saveSpend(p, d, n, isCardPayment) {
@@ -223,7 +234,7 @@
     // Like the server: the spend on its card (and a payment's other half out of payFrom); a savings share as a Marcus
     // row and a "savings" Nationwide row; each person's share as "<person> <shop>" (owed to you on a spend, by you on a refund).
     // Every row is claimed first, from the rows as they were, then they are all written.
-    const now = Date.now(), sign = p.isRefund ? -1 : 1, claimed = new Set();
+    const now = keepTs(p, isCardPayment), sign = p.isRefund ? -1 : 1, claimed = new Set();
     const rows = [{ acct: p.account, desc: merchant, amount: p.isRefund ? gross : -gross, need: p.need === true, ts: now }];
     if (payFrom) rows.push({ acct: payFrom, desc: merchant, amount: -gross, need: false, ts: now - 1 });
     shareRows(merchant, sign, shares).forEach(s => rows.push({ acct: s.acct, desc: s.desc, amount: s.amount, need: s.need, ts: now - s.back }));
@@ -327,22 +338,27 @@
       const rows = wanted.map(w => ({ ...w, row: w.from ? w.from.row : freeRow(d, w.acct, claimed) }));
       // Written: the spend itself, shares re-used in place, new rows, then the rows left over cleared.
       applyEdit(p, d, e);
+      rememberSaved(p);   // as soon as the new rows are written, before the old ones are cleared (as the backend does)
       rows.forEach(w => {
         if (w.from && !w.keep) { w.from.it.desc = w.desc; w.from.it.amount = w.amount; if (w.acct === 'checking') w.from.it.need = !!w.need; }
         else if (!w.from) putRow(d, w.acct, w.row, w.desc, w.amount, w.need, 0);
       });
-      const ts = timesOf(d), t = !e.moved && Number.isFinite(ts[e.oldKey]) ? ts[e.oldKey] : Date.now();
+      // Moved or not, the spend keeps its own save time (now if it has none); every share is stamped from it again.
+      const ts = timesOf(d), t = Number.isFinite(ts[e.oldKey]) ? ts[e.oldKey] : Date.now();
       cleared.forEach(o => { d[o.acct].splice(d[o.acct].indexOf(o.it), 1); delete ts[o.acct + '|' + o.row]; });
       delete ts[e.oldKey];
       ts[p.newAcct + '|' + e.targetRow] = t;
       rows.forEach(w => { ts[w.acct + '|' + w.row] = t - w.back; });
-      rememberSaved(p);   // only once it is all in: a refusal above leaves a resend free to try again
       return snapshot(d, n);
     },
     editOrMoveTransaction: (p, d, n) => {
       const e = planEdit(p, d, new Set());
       applyEdit(p, d, e);
-      if (e.moved) { delete timesOf(d)[e.oldKey]; timesOf(d)[p.newAcct + '|' + e.targetRow] = Date.now(); }   // a move: to the new account's free row, with a new time
+      if (e.moved) {   // a move keeps the spend's save time; one that never had a time still has none (a stale time on the new row goes)
+        const ts = timesOf(d), t = ts[e.oldKey];
+        delete ts[e.oldKey];
+        if (Number.isFinite(t)) ts[p.newAcct + '|' + e.targetRow] = t; else delete ts[p.newAcct + '|' + e.targetRow];
+      }
       return snapshot(d, n);
     },
     deleteTransactionRow: (p, d, n) => {
