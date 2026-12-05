@@ -130,7 +130,7 @@ uiSuite(async ({ open, step }) => {
     }
     const hits = await hitAreas(page, '#upcomingBudgetsList [data-action=markBudgetPaid]');
     assert.deepStrictEqual(hits.bad, [], hits.bad.join('; '));
-    await page.click('#bf_whatif');
+    await page.click('#bfBtn'); await page.click('#bf_whatif');   // the chips are behind the filter button on the tab
     const wi = await page.evaluate(() => ({ ticks: document.querySelectorAll('#upcomingBudgetsList [data-action=markBudgetPaid]').length, words: /Paid\b/.test(document.getElementById('upcomingBudgetsList').textContent), switches: document.querySelectorAll('#upcomingBudgetsList [role=switch]').length }));
     assert.strictEqual(wi.ticks, 0, 'What if still shows the Paid tick');
     assert.ok(!wi.words && wi.switches >= 3, JSON.stringify(wi));
@@ -163,6 +163,107 @@ uiSuite(async ({ open, step }) => {
       assert.ok(rows.some(r => !r.day), 'rows without a save time should show no day');
       assert.ok(rows.every(r => !r.over && r.dayLines <= 1 && r.h < 60), JSON.stringify(rows.filter(r => r.over || r.dayLines > 1 || r.h >= 60)));
       // sort order is untouched: still newest save first (same list the day lines come from)
+      await ctx.close();
+    }
+  });
+
+  // ---- 5. Bills filters behind one button ----
+  const bfState = page => page.evaluate(() => {
+    const vis = s => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; };
+    const h2 = document.querySelector('#sec_budgets h2'), rg = document.createRange(); rg.selectNodeContents(h2);
+    return { btn: vis('#bfBtn'), panel: vis('#bfPanel'), chips: vis('#bf_all'), pills: !vis('#bfActive') ? [] : [...document.querySelectorAll('#bfActive button')].map(b => ({ text: b.textContent.trim(), label: b.getAttribute('aria-label'), h: Math.round(b.getBoundingClientRect().height), lines: new Set([...document.createRange().constructor === Range ? (() => { const r = document.createRange(); r.selectNodeContents(b); return [...r.getClientRects()].map(x => Math.round(x.top)); })() : []]).size })),
+      expanded: document.getElementById('bfBtn').getAttribute('aria-expanded'), titleLines: new Set([...rg.getClientRects()].map(x => Math.round(x.top))).size, over: document.documentElement.scrollWidth > innerWidth,
+      shown: [...document.querySelectorAll('#upcomingBudgetsList > div')].length, kinds: [...document.querySelectorAll('#upcomingBudgetsList svg')].length };
+  });
+  await step('bills: on the phone tab the chips fold away behind one filter button (like Activity), on Home and the desktop the chips stay', async () => {
+    for (const opts of [narrow, foldedPhone]) {
+      const { ctx, page } = await open(opts);
+      await idle(page);
+      let s = await bfState(page);
+      assert.ok(!s.btn && s.panel && s.chips, 'Home: the button should be hidden and the chips shown ' + JSON.stringify(s));
+      await page.evaluate(() => setView('budgets')); await idle(page);
+      s = await bfState(page);
+      assert.ok(s.btn && !s.panel && !s.chips && s.expanded === 'false', 'tab: button shown, chips folded away ' + JSON.stringify(s));
+      const hits = await hitAreas(page, '#bfBtn'); assert.deepStrictEqual(hits.bad, [], hits.bad.join('; '));
+      const size = await page.evaluate(() => { const r = document.getElementById('bfBtn').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+      assert.deepStrictEqual(size, [44, 32], 'the button should match Activity\'s');
+      assert.ok(await page.evaluate(() => document.getElementById('bfBtn').className === document.getElementById('txFilterBtn').className), 'not the same look as Activity\'s button');
+      await page.click('#bfBtn');
+      s = await bfState(page);
+      assert.ok(s.panel && s.chips && s.expanded === 'true', 'tapping the button should open the chips');
+      await page.click('#bfBtn');
+      s = await bfState(page);
+      assert.ok(!s.panel && s.expanded === 'false', 'tapping again should fold them away');
+      await ctx.close();
+    }
+    const { ctx, page } = await open({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+    await idle(page);
+    const s = await bfState(page);
+    assert.ok(!s.btn && s.panel && s.chips, 'desktop: no button, chips shown ' + JSON.stringify(s));
+    await page.click('#bf_recurring');
+    assert.strictEqual((await bfState(page)).pills.length, 0, 'desktop shows no pill');
+    await ctx.close();
+  });
+
+  await step('bills: a filter left on shows as a pill that clears it; nothing wraps or overflows at 344 and 411', async () => {
+    for (const opts of [narrow, foldedPhone]) {
+      const { ctx, page } = await open(opts);
+      await idle(page);
+      await page.evaluate(() => setView('budgets')); await idle(page);
+      const all = (await bfState(page)).shown;
+      await page.click('#bfBtn'); await page.click('#bf_recurring'); await page.click('#bf_whatif');
+      assert.strictEqual((await bfState(page)).pills.length, 0, 'no pills while the chips are open');
+      await page.click('#bfBtn');
+      const s = await bfState(page);
+      assert.deepStrictEqual(s.pills.map(p => p.text), ['Monthly only✕', 'What if on✕']);
+      assert.deepStrictEqual(s.pills.map(p => p.label), ['Clear filter: Monthly only', 'Clear filter: What if on']);
+      assert.ok(s.pills.every(p => p.lines === 1 && p.h === 32), JSON.stringify(s.pills));
+      assert.ok(s.titleLines === 1 && !s.over, 'the header wraps or the page scrolls sideways ' + JSON.stringify(s));
+      const hits = await hitAreas(page, '#bfActive button'); assert.deepStrictEqual(hits.bad, [], hits.bad.join('; '));
+      await page.click('#bfActive button[aria-label="Clear filter: Monthly only"]');
+      assert.strictEqual(await page.evaluate(() => budFilter), 'all');
+      assert.deepStrictEqual((await bfState(page)).pills.map(p => p.text), ['What if on✕']);
+      await page.click('#bfActive button[aria-label="Clear filter: What if on"]');
+      const e = await bfState(page);
+      assert.strictEqual(await page.evaluate(() => whatIfMode), false);
+      assert.strictEqual(e.pills.length, 0);
+      assert.strictEqual(e.shown, all, 'clearing both should list every bill again');
+      // The panel starts folded away each time the tab is opened.
+      await page.click('#bfBtn');
+      await page.evaluate(() => setView('home'));
+      await page.evaluate(() => setView('budgets'));
+      assert.strictEqual((await bfState(page)).expanded, 'false');
+      await ctx.close();
+    }
+  });
+
+  // ---- 6. Fold arrows ----
+  const foldState = page => page.evaluate(() => ['chevBudgets', 'chevPending', 'chevActivity'].map(id => {
+    const b = document.getElementById(id), r = b.getBoundingClientRect(), svg = b.querySelector('svg');
+    return { id, w: Math.round(r.width), h: Math.round(r.height), radius: parseFloat(getComputedStyle(b).borderTopLeftRadius), text: b.textContent.trim(), d: svg && svg.querySelector('path').getAttribute('d'), expanded: b.getAttribute('aria-expanded'), transform: svg && getComputedStyle(svg).transform };
+  }));
+  await step('fold arrows (Bills, Owed, Activity): round 32px buttons with a chevron that points up while open and down while folded, on a phone, unfolded and desktop', async () => {
+    for (const opts of [narrow, foldedPhone, fold, { viewport: { width: 1280, height: 800 }, colorScheme: 'light' }]) {
+      const { ctx, page } = await open(opts);
+      await idle(page);
+      const hits = await hitAreas(page, '#chevBudgets, #chevPending, #chevActivity');
+      assert.deepStrictEqual(hits.bad, [], hits.bad.join('; '));
+      for (const s of await foldState(page)) {
+        assert.ok(s.w === 32 && s.h === 32 && s.radius >= 16 && s.text === '' && s.d === 'm6 15 6-6 6 6' && s.expanded === 'true', 'open: ' + JSON.stringify(s));
+        assert.ok(s.transform === 'none' || /^matrix\(1, 0, 0, 1, 0, 0\)$/.test(s.transform), 'an open arrow should point up: ' + s.transform);
+      }
+      for (const id of ['chevBudgets', 'chevPending', 'chevActivity']) {
+        await page.click('#' + id); await page.waitForTimeout(300);
+        const s = (await foldState(page)).find(x => x.id === id);
+        assert.strictEqual(s.expanded, 'false');
+        assert.ok(/^matrix\(-1, [^,]+, [^,]+, -1,/.test(s.transform), 'a folded section\'s arrow should point down: ' + s.transform);
+        await page.click('#' + id); await page.waitForTimeout(300);
+        const t = (await foldState(page)).find(x => x.id === id);
+        assert.ok(t.expanded === 'true' && (t.transform === 'none' || /^matrix\(1, 0, 0, 1,/.test(t.transform)), 'it should point up again: ' + JSON.stringify(t));
+      }
+      // the whole header row still folds it too
+      await page.click('#sec_activity h2'); await page.waitForTimeout(300);
+      assert.strictEqual((await foldState(page))[2].expanded, 'false', 'tapping the header should still fold the section');
       await ctx.close();
     }
   });

@@ -169,9 +169,9 @@ uiSuite(async ({ browser, open, step }) => {
     const handler = /(?<!\b(?:const|let|var))(^|[\s"'`])on[a-z]+\s*=\s*(["'`$]|[^\s>="'`]*\()|setAttribute\(\s*['"`]on/gim;
     assert.deepStrictEqual(html.match(handler) || [], [], 'inline handlers left');
     const actions = await page.evaluate(() => Object.keys(ACTIONS));
-    // The Activity filter chips are drawn by chip(label, action), so their actions are named in its calls.
+    // The Activity and Bills filter pills are drawn by clearChip(label, action[, arg]), so their actions are named in its calls.
     const named = [...html.matchAll(/data-(?:action|input|change)="([^"]*)"/g)].map(m => m[1]).filter(n => n !== '${action}')
-      .concat([...html.matchAll(/chip\([^\n]*?, '(\w+)'\)/g)].map(m => m[1]));
+      .concat([...html.matchAll(/clearChip\([^\n]*?, '(\w+)'(?:, '\w+')?\)/g)].map(m => m[1]));
     assert.deepStrictEqual(named.filter(n => !actions.includes(n)), [], 'controls name actions that do not exist');
     assert.deepStrictEqual(actions.filter(a => !named.includes(a)), [], 'actions nothing uses');
   });
