@@ -849,14 +849,32 @@ async function savesSettled() {
   while (outboxFlushing) { await outboxFlushing.catch(() => {}); await apiQueue; }
   await new Promise(r => setTimeout(r, 0));
 }
+// Tries spends set aside again (one, or all when `id` is left out) with a round of the outbox, then puts back any that
+// the round did not get saved, so none is left to be sent later unseen (signed out, offline part-way, no reply, busy,
+// a round already under way). One that went out with no reply is the "may already be in your sheet" kind; otherwise it
+// was never sent, so it keeps the reason it had. Returns how many were put back.
+async function resendSetAside(id) {
+  const before = new Map(loadOutbox().filter(x => x.setAside && (!id || x.id === id)).map(x => [x.id, x]));
+  let putBack = 0;
+  retrySetAside(id);
+  try { await flushOutbox(); } finally {
+    loadOutbox().forEach(now => {
+      const was = before.get(now.id);
+      if (!was || now.setAside) return;
+      if (now.sentAt) updateOutboxItem(now.id, { setAside: REACH_ASIDE, asideKind: 'noReply', tries: undefined });
+      else updateOutboxItem(now.id, { setAside: was.setAside, asideKind: was.asideKind, tries: undefined });
+      putBack++;
+    });
+  }
+  return putBack;
+}
 // "Send now" for the spends waiting on this device (a tap, so ones set aside are tried again too). `say` shows what
 // is still left; `loseWords` ends the line about a spend the sheet didn't take.
 async function sendWaitingNow(btn, say, loseWords) {
   if (!IS_GAS_ENV && navigator.onLine === false) { say('Still offline. Try again when you have signal.'); return; }
   say('');
   btn.textContent = 'Sending…';
-  retrySetAside();
-  try { await flushOutbox(); } finally { btn.textContent = 'Send now'; }
+  try { await resendSetAside(); } finally { btn.textContent = 'Send now'; }
   const left = waitingSpends();
   if (left.length) say(left.some(x => x.setAside) ? "Your sheet didn't take one of them, so it is still here. " + loseWords : "Couldn't send them yet. Try again in a moment.");
 }
@@ -967,18 +985,10 @@ async function sendSetAsideAgain(id) {
   setSheetMessage('nsMsg', '');
   if (!IS_GAS_ENV && navigator.onLine === false) { setSheetMessage('nsMsg', 'Still offline. Try again when you have signal.'); renderNotSent(); return; }
   nsSending.add(id);
-  retrySetAside(id);
   renderNotSent();
-  try { await flushOutbox(); } catch (e) { console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
-  // Still here and not set aside again: this round didn't get it saved (no reply, busy, signed out, a round already
-  // under way). A request that went out with no reply is the "may already be in your sheet" kind; otherwise it was
-  // never sent, so it keeps the reason it had. Either way it is not left to wait unseen.
-  const now = loadOutbox().find(x => x.id === id);
-  if (now && !now.setAside) {
-    if (now.sentAt) updateOutboxItem(id, { setAside: REACH_ASIDE, asideKind: 'noReply', tries: undefined });
-    else updateOutboxItem(id, { setAside: before.setAside, asideKind: before.asideKind, tries: undefined });
-    setSheetMessage('nsMsg', "Couldn't send it just now - it's still here.");
-  }
+  let putBack = 0;
+  try { putBack = await resendSetAside(id); } catch (e) { putBack = 1; console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
+  if (putBack) setSheetMessage('nsMsg', "Couldn't send it just now - it's still here.");
   updateSyncUi();   // redraws the sheet: the spend is gone if it was saved, or back with its new reason
 }
 // The first tap arms Remove for 4 s (red, "Tap again"); the second removes it from this device.
