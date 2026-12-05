@@ -10,7 +10,7 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr'];
 const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
@@ -23,7 +23,7 @@ function appPart(name) {
   if (found.length !== 1) throw new Error('found ' + name + ' ' + found.length + ' times in net.js + app.js (expected once)');
   return found[0][0];
 }
-const sandbox = {};
+const sandbox = { DOMException, window: { listeners: [], addEventListener(t, f) { this.listeners.push([t, f]); }, removeEventListener(t, f) { this.listeners = this.listeners.filter(l => l[0] !== t || l[1] !== f); }, fire(t) { this.listeners.filter(l => l[0] === t).forEach(l => l[1]()); } } };
 vm.createContext(sandbox);
 // sharesOf reads the names the backend sent (applyConfig): here, the test page's.
 // monthBefore reads the page's month list (state); handleSaveError shows a toast and refreshes: stand-ins that count.
@@ -31,6 +31,7 @@ const stubs = { toasts: [], refreshes: 0, laterRefreshes: [] };
 sandbox.stubs = stubs;
 vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; stubs.laterRefreshes.push(t); return t; } function clearTimeout(t) { if (t) t.cleared = true; } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
 vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
+const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr } = sandbox.api;
 const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
@@ -416,7 +417,63 @@ const noReplyInTime = (afterSleep, lateMs) => ({ lateMs, result: Object.assign(n
 const reply = { ok: true, data: { activeMonth: 'X' } };
 const answered = { result: reply };
 const body = { action: 'getCachedSheetState', payload: { sheetName: 'X' } };
+// ---- money formatting: one shared Intl.NumberFormat gives exactly what toLocaleString gave ----
+const oldGBP = val => { const n = Number(val || 0); return (n < 0 ? '−' : '') + '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+const oldGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + Math.abs(v).toLocaleString('en-GB'); };
+const oldWhole = v => Math.round(v).toLocaleString('en-GB');
+const newWhole = v => NUM_WHOLE.format(Math.round(v));   // `whole` in yearTableHtml, written the same way
+const moneyValues = [0, -0, 0.004, 0.005, -0.005, 0.015, 1.005, 2.675, 1.255, 12.5, -12.5, 0.1 + 0.2, 999.995, 1000, 1234.5, -1234.567, 999999.994, 1234567.891, -98765432.1, 1e15, 1e21, -1e21,
+  NaN, Infinity, -Infinity, null, undefined, '', '12.345', '-7', 'abc', true, false, [], [5]];
+for (let i = 0; i < 4000; i++) moneyValues.push(Math.round((Math.random() - 0.5) * 2e7) / 100, (Math.random() - 0.5) * 1e4, (Math.random() - 0.5) * 20 + 0.005);
+test('fmtGBP, fmtGBP0 and the year table give exactly what toLocaleString gave', () => {
+  moneyValues.forEach(v => {
+    assert.strictEqual(fmtGBP(v), oldGBP(v), 'fmtGBP ' + String(v));
+    assert.strictEqual(fmtGBP0(v), oldGBP0(v), 'fmtGBP0 ' + String(v));
+    assert.strictEqual(newWhole(v), oldWhole(v), 'whole ' + String(v));
+  });
+});
+test('money keeps its look: real minus sign, pence, thousands commas, no minus on zero', () => {
+  assert.strictEqual(fmtGBP(-1234.5), '−£1,234.50');
+  assert.strictEqual(fmtGBP(0), '£0.00');
+  assert.strictEqual(fmtGBP(-0), '£0.00');
+  assert.strictEqual(fmtGBP0(-0.4), '£0');
+  assert.strictEqual(fmtGBP0(-1234567), '−£1,234,567');
+});
+
+// ---- waitForOnlineOr: an abort rejects (it used to resolve, so a cancelled retry still sent its request) ----
+const waitTests = (async () => {
+  await test('waitForOnlineOr resolves when its time is up, or the phone comes back online', async () => {
+    stubs.laterRefreshes.length = 0;
+    const p = waitForOnlineOr(5000);
+    stubs.laterRefreshes[0].fn();
+    await p;
+    assert.strictEqual(sandbox.window.listeners.length, 0, 'no listener is left behind');
+    const q = waitForOnlineOr(5000);
+    sandbox.window.fire('online');
+    await q;
+    assert.ok(stubs.laterRefreshes[1].cleared, 'the timer is cleared once online');
+    assert.strictEqual(sandbox.window.listeners.length, 0, 'no listener is left behind');
+  });
+  await test('waitForOnlineOr rejects with AbortError when the signal aborts, and tidies up', async () => {
+    const ac = new AbortController();
+    const p = waitForOnlineOr(5000, ac.signal);
+    ac.abort();
+    await assert.rejects(p, e => e.name === 'AbortError');
+    assert.strictEqual(sandbox.window.listeners.length, 0);
+    await assert.rejects(waitForOnlineOr(5000, AbortSignal.abort()), e => e.name === 'AbortError');
+    assert.strictEqual(sandbox.window.listeners.length, 0);
+  });
+  await test('after an abort, coming online later changes nothing', async () => {
+    const ac = new AbortController();
+    const p = waitForOnlineOr(5000, ac.signal);
+    ac.abort();
+    await assert.rejects(p);
+    sandbox.window.fire('online');   // nothing listens, nothing throws
+  });
+})();
+
 (async () => {
+  await waitTests;
   await test('a read that is answered is sent once, with the short wait', async () => {
     const r = readWith([answered]);
     assert.strictEqual(await r.run(body), reply);

@@ -520,8 +520,9 @@ async function sendPasskeyFinish(req, { signal, onSlow, giveUpAt }) {
 // Waits `ms`, or less if the phone says it is back online; fails (AbortError) as soon as `signal` (optional) aborts.
 function waitForOnlineOr(ms, signal) {
   return new Promise((resolve, reject) => {
-    const done = () => { clearTimeout(t); window.removeEventListener('online', done); if (signal) signal.removeEventListener('abort', stop); resolve(); };
-    const stop = () => { done(); reject(new DOMException('Cancelled', 'AbortError')); };
+    const cleanUp = () => { clearTimeout(t); window.removeEventListener('online', done); if (signal) signal.removeEventListener('abort', stop); };
+    const done = () => { cleanUp(); resolve(); };
+    const stop = () => { cleanUp(); reject(new DOMException('Cancelled', 'AbortError')); };
     const t = setTimeout(done, ms);
     window.addEventListener('online', done);
     if (signal) { if (signal.aborted) return stop(); signal.addEventListener('abort', stop); }
@@ -1606,7 +1607,10 @@ window.addEventListener('storage', e => {
     let yearPickMonth = null, yearPickCat = null, yearTable = false;
     const yearResent = new Set();              // months sent again this session, so a mismatch can't repeat forever
 
-    const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + Math.abs(v).toLocaleString('en-GB'); };
+    // One shared formatter each: building one per call (toLocaleString with options) was most of a big redraw's time.
+    const NUM_WHOLE = new Intl.NumberFormat('en-GB');
+    const NUM_PENCE = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + NUM_WHOLE.format(Math.abs(v)); };
     const monthYear = name => monthSortValue(name) ? Math.floor(monthSortValue(name) / 12) : 0;
     // "November 2026" from "November Payday 2026" (or the name as it is).
     const monthTitle = name => monthYear(name) ? monthLabel(name) + ' ' + monthYear(name) : String(name);
@@ -1873,7 +1877,7 @@ window.addEventListener('storage', e => {
     // shaded. "Saved" counts only months where it is known.
     function yearTableHtml(rows, totals, mine) {
       const cell = 'text-right px-1.5 py-1 whitespace-nowrap tabular-nums text-xs';
-      const whole = v => Math.round(v).toLocaleString('en-GB');
+      const whole = v => NUM_WHOLE.format(Math.round(v));
       let html = '<div class="overflow-x-auto"><table class="w-full"><thead><tr><th></th>' + rows.map(r => '<th class="' + cell + ' font-medium ' + MUTED + '">' + esc(monthLabel(r.month, true)) + '</th>').join('')
         + '<th class="' + cell + ' font-medium ' + MUTED + '">In all</th><th class="' + cell + ' font-medium ' + MUTED + '">A month</th></tr></thead><tbody>';
       totals.forEach(x => {
@@ -2131,7 +2135,7 @@ window.addEventListener('storage', e => {
     // Display only: a real minus sign (−), which lines up with + and digits better than a hyphen.
     function fmtGBP(val) {
       const n = Number(val || 0);
-      return (n < 0 ? '−' : '') + '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return (n < 0 ? '−' : '') + '£' + NUM_PENCE.format(Math.abs(n));
     }
     // With a + for money in: "+£12.00", "−£12.00".
     function fmtSigned(val) { return (val > 0 ? '+' : '') + fmtGBP(val); }
