@@ -36,6 +36,23 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     await goBack();
     assert.deepStrictEqual(await backState(), { depth: 0, view: 'home', add: false, app: true });
   });
+  await step("two sheets stacked (Who's paying over Add): each is a step; Back closes the top one, then the other, pushing nothing from inside Back", async () => {
+    await page.click('nav button[data-nav="activity"]');
+    await page.click('nav button[aria-label="Add spend"]');
+    await page.evaluate(() => { openWhoList(); const p = history.pushState.bind(history); history.pushState = (...a) => { window.pushed++; return p(...a); }; });
+    await page.waitForFunction(() => (history.state && history.state.pfDepth) === 3 && !historyMoving);
+    await page.evaluate(() => { window.pushed = 0; });   // from here on, any push is one made by Back
+    const sheets = () => page.evaluate(() => ({ who: !document.getElementById('whoListModal').classList.contains('hidden'), add: !document.getElementById('addModal').classList.contains('hidden'), view: document.body.dataset.view,
+      depth: (history.state && history.state.pfDepth) || 0, pushed: window.pushed }));
+    { const got = await sheets(); assert.deepStrictEqual(got, { who: true, add: true, view: 'activity', depth: 3, pushed: 0 }, JSON.stringify(got)); }
+    await goBack();
+    assert.deepStrictEqual(await sheets(), { who: false, add: true, view: 'activity', depth: 2, pushed: 0 }, 'Back from the list');
+    await goBack();
+    assert.deepStrictEqual(await sheets(), { who: false, add: false, view: 'activity', depth: 1, pushed: 0 }, 'Back from the Add sheet');
+    await goBack();
+    assert.deepStrictEqual(await sheets(), { who: false, add: false, view: 'home', depth: 0, pushed: 0 });
+    await page.evaluate(() => { delete history.pushState; });
+  });
   await step('closing a sheet with ✕, Escape or Save takes its step off too, so the next Back is not wasted', async () => {
     await page.click('nav button[aria-label="Add spend"]');
     await page.click('#addModal button[aria-label="Close"]');

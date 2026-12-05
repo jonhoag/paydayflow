@@ -2012,17 +2012,19 @@ window.addEventListener('storage', e => {
     }
 
     // ---- Back (Android's Back gesture, or the browser's back button) ----
-    // An open sheet, and a phone tab other than Home, are each one step in the browser's history, so Back closes the
+    // Each open sheet, and a phone tab other than Home, is one step in the browser's history, so Back closes the
     // sheet, then goes back to Home, before it leaves the app. history.state.pfDepth is how many steps an entry is.
     // Escape closes a sheet too. Sheets are watched (a MutationObserver), so every way of opening or closing one counts,
     // even a close that is turned down (Sign out while busy); tabs change only in setView, which calls syncHistory.
     // A new sheet goes in SHEETS (with its close function) and gets the kb-sheet class; a test checks the two match.
-    // The Who's paying list opens over the Add or Edit sheet, so it comes first: Back closes it before them.
+    // The Who's paying list opens over the Add or Edit sheet, so it comes first: Back closes it before them. Each open
+    // sheet is a step of its own, so Back from the stacked pair closes the list and leaves the other step in place (a
+    // step pushed from inside popstate, with no tap behind it, can be skipped by the browser).
     const SHEETS = [['whoListModal', closeWhoList], ['spendModal', closeSpendModal], ['addModal', closeAddModal], ['editTxModal', closeEditTxModal],
       ['newMonthModal', closeNewMonthModal], ['passkeyModal', closePasskeyModal], ['signOutModal', closeSignOutModal], ['notSentModal', closeNotSentModal],
       ['budgetModal', closeBudgetForm], ['payModal', closePayModal]];
     const sheetOpen = id => !document.getElementById(id).classList.contains('hidden');
-    // Closes the first open sheet in SHEETS (two are never open together). True if one was open, even if it stayed
+    // Closes the first (topmost) open sheet in SHEETS. True if one was open, even if it stayed
     // open (Sign out while busy), so that Back doesn't go on to change the tab as well.
     function closeTopSheet() {
       const top = SHEETS.find(([id]) => sheetOpen(id));
@@ -2031,7 +2033,7 @@ window.addEventListener('storage', e => {
     }
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeTopSheet(); });
     const historyDepth = () => (history.state && history.state.pfDepth) || 0;
-    const wantedDepth = () => (document.body.dataset.view !== 'home' && PHONE_MQ.matches ? 1 : 0) + (SHEETS.some(([id]) => sheetOpen(id)) ? 1 : 0);
+    const wantedDepth = () => (document.body.dataset.view !== 'home' && PHONE_MQ.matches ? 1 : 0) + SHEETS.filter(([id]) => sheetOpen(id)).length;
     let historyMoving = false, historyMovingTimer = 0;   // a history.go() of ours is on its way (its popstate isn't a Back)
     function historyGo(steps) {
       historyMoving = true;
