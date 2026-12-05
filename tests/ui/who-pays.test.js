@@ -305,29 +305,31 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.deepStrictEqual(lines.filter(l => !/:1$/.test(l)), [], JSON.stringify(lines.filter(l => !/:1$/.test(l))));
     await page.setViewportSize(phone.viewport);
   });
-  await step('Save with shares sends one clientId per opening: kept after a failed save, fresh for a new opening, dropped once saved', async () => {
-    const from = errors.length;
-    const spend = await page.evaluate(() => { const r = state.amex.find(x => !x.pending && x.amount < 0 && !/^(kim|savings)/i.test(x.desc)); return { desc: r.desc }; });
-    const open1 = async () => { await openEdit('amex', spend.desc); await pick('half'); };
-    const ids = async () => (await calls(page, 'editSpendSplit')).map(c => c.clientId);
-    const before = (await ids()).length;
-    // First opening: the save fails, so the same id is still held; one more try would carry it again.
-    await open1();
-    await page.evaluate(() => { MOCK.failNext = 1; });
-    await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx')).catch(() => {});
-    await page.waitForFunction(() => apiInflight === 0);
-    const first = (await ids()).slice(before);
-    assert.ok(first.length === 1 && typeof first[0] === 'string' && first[0].length > 8, JSON.stringify(first));
-    assert.strictEqual(await page.evaluate(() => editSplitClientId()), first[0], 'the id was not kept after the failed save');
-    // A new opening: a new id.
-    await open1();
-    assert.notStrictEqual(await page.evaluate(() => editSplitClientId()), first[0], 'a new opening reused the old id');
-    await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
-    const second = (await ids()).slice(before);
-    assert.strictEqual(second.length, 2);
-    assert.notStrictEqual(second[1], second[0]);
-    assert.notStrictEqual(await page.evaluate(() => editSplitClientId()), second[1], 'the id was kept after the save worked');
-    await page.evaluate(() => { MOCK.failWith = 'Mock server failure'; });
-    dropExpectedSyncErrors(from);
+  await step('editSpendSplit clientId: an identical retry reuses it; any change, or a repeat after a success, gets a new one; a real save sends one', async () => {
+    const r = await page.evaluate(async () => {
+      const real = apiCall, seen = [];
+      let fail = true;
+      apiCall = async (a, p) => { seen.push(p.clientId); if (fail) throw new Error('lost'); return {}; };
+      const base = { sheetName: 'M', oldAcct: 'amex', newAcct: 'amex', row: 5, newDesc: 'Shop', newAmount: -20, expect: { desc: 'Shop', amount: -10 }, oldShares: [], splits: [{ person: 'kim', amount: 10, need: true }], marcusShare: 0, markNeed: true };
+      const go = p => sendEditSplit(p).catch(() => {});
+      await go(base); await go({ ...base });                     // failed twice, identical
+      await go({ ...base, newAmount: -22 });                    // changed
+      await go({ ...base });                                    // back to the first content
+      fail = false;
+      await go({ ...base });                                    // succeeds (same content as the last try)
+      await go({ ...base });                                    // the same content after a success
+      apiCall = real;
+      return seen;
+    });
+    assert.strictEqual(r[0], r[1], 'an identical retry got a new id');
+    assert.notStrictEqual(r[2], r[0], 'a changed save reused the id');
+    assert.notStrictEqual(r[3], r[2], 'the first content reused the changed save id');
+    assert.strictEqual(r[4], r[3], 'the retry that worked got a new id');
+    assert.notStrictEqual(r[5], r[4], 'the same content after a success reused its id');
+    const spend = await page.evaluate(() => { const x = state.amex.find(y => !y.pending && y.amount < 0 && !/^(kim|savings)/i.test(y.desc)); return x.desc; });
+    await openEdit('amex', spend);
+    await pick('half');
+    const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
+    assert.ok(typeof p.clientId === 'string' && p.clientId.length > 8, 'the real save sent no clientId');
   });
 });

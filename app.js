@@ -3700,16 +3700,21 @@ window.addEventListener('storage', e => {
     // ================= EDIT OR MOVE TRANSACTION MODAL =================
     // What the edit form showed when it opened (see budFormExpect).
     let editTxExpect = null;
-    // One id for the save of a spend with its shares (editSpendSplit) from this opening of the sheet, made at the first
-    // try and kept until the save works or the sheet is opened again, so the server can tell a repeat of the same save
-    // from a new one. (The sheet closes as it saves, so today a new try is always a new opening; this is for the server.)
-    let editSplitCid = null;
-    const editSplitClientId = () => editSplitCid || (editSplitCid = newClientId());
+    // The save of a spend with its shares (editSpendSplit) carries a clientId so the server can tell a repeat of the same
+    // save (after a failure or a lost reply) from a new one. The id belongs to the CONTENT: the same payload sent again
+    // reuses it, any change (amount, shares, row, what it expected) gets a new one, and it is dropped once the save
+    // works. An id is never reused for a different edit, or the server would take that edit for one it already saved.
+    let lastEditSplit = null;   // { key: the payload as text, id }
+    function sendEditSplit(payload) {
+      const key = JSON.stringify(payload);
+      if (!lastEditSplit || lastEditSplit.key !== key) lastEditSplit = { key, id: newClientId() };
+      const mine = lastEditSplit;
+      return apiCall('editSpendSplit', { ...payload, clientId: mine.id }).then(res => { if (lastEditSplit === mine) lastEditSplit = null; return res; });
+    }
     function openEditTxModal(acct, row, desc, amount) {
       clearFieldError('editTxAmt');
       clearFieldError('editTxDesc');
       editTxExpect = { desc, amount: Number(amount) };
-      editSplitCid = null;
       document.getElementById('editTxOldAcct').value = acct;
       document.getElementById('editTxRow').value = row;
       document.getElementById('editTxDesc').value = desc;
@@ -3890,7 +3895,6 @@ window.addEventListener('storage', e => {
 
       const newAmount = +(rawAbs * editTxSign).toFixed(2);
       const now = Date.now();
-      const clientId = split ? editSplitClientId() : null;
       if (newAcct === oldAcct) recordEditTime(newAcct, row, newDesc, newAmount);   // a move gets the server's time
 
       closeEditTxModal();
@@ -3919,11 +3923,11 @@ window.addEventListener('storage', e => {
         }
         return () => undos.reverse().forEach(u => u());
       }, () => split
-        ? apiCall('editSpendSplit', {
-          sheetName: activeMonth, oldAcct, newAcct, row, newDesc, newAmount, expect, clientId,
+        ? sendEditSplit({
+          sheetName: activeMonth, oldAcct, newAcct, row, newDesc, newAmount, expect,
           oldShares: sh.olds.map(o => ({ acct: o.acct, row: o.row, expect: { desc: o.desc, amount: o.amount, need: o.need } })),
           ...(split.keep ? { keepShares: true } : { splits: split.splits, marcusShare: split.marcusShare, markNeed: true })
-        }).then(res => { if (editSplitCid === clientId) editSplitCid = null; return res; })
+        })
         : apiCall('editOrMoveTransaction', { sheetName: activeMonth, oldAcct, newAcct, row, newDesc, newAmount, expect }));
     }
 
