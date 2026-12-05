@@ -10,7 +10,7 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic'];
 const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
@@ -31,7 +31,7 @@ const stubs = { toasts: [], refreshes: 0, laterRefreshes: [] };
 sandbox.stubs = stubs;
 vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; stubs.laterRefreshes.push(t); return t; } function clearTimeout(t) { if (t) t.cleared = true; } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
 vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
-const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr } = sandbox.api;
+const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic } = sandbox.api;
 const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
@@ -438,6 +438,19 @@ test('money keeps its look: real minus sign, pence, thousands commas, no minus o
   assert.strictEqual(fmtGBP(-0), '£0.00');
   assert.strictEqual(fmtGBP0(-0.4), '£0');
   assert.strictEqual(fmtGBP0(-1234567), '−£1,234,567');
+});
+
+// ---- addBudgetOptimistic: a new bill's stand-in row is the first free bill row (4-32 and 40-80; 33-39 are not bill rows) ----
+const placeholderRow = used => { vm.runInContext('state = { budgets: ' + JSON.stringify(used.map(row => ({ row }))) + ' }', sandbox); return addBudgetOptimistic('New bill', -5, false).row; };
+const rowsFrom = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+test('a new bill goes in the first free row', () => {
+  assert.strictEqual(placeholderRow([]), 4);
+  assert.strictEqual(placeholderRow([4, 5, 7]), 6);
+  assert.strictEqual(placeholderRow(rowsFrom(4, 31)), 32, 'row 32 is a bill row');
+});
+test('rows 33-39 are skipped, and the next block starts at 40', () => {
+  assert.strictEqual(placeholderRow(rowsFrom(4, 32)), 40);
+  assert.strictEqual(placeholderRow(rowsFrom(4, 32).concat([40, 41])), 42);
 });
 
 // ---- waitForOnlineOr: an abort rejects (it used to resolve, so a cancelled retry still sent its request) ----

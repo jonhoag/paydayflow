@@ -2612,9 +2612,10 @@ window.addEventListener('storage', e => {
     // Shows a new bill straight away (marked pending until the server confirms it and gives it a real row). A `paid`
     // bill shows as paid, with signedAmt as the amount to restore.
     function addBudgetOptimistic(name, signedAmt, isRecurring, paid = false) {
+      // The sheet keeps bills in rows 4-32 and 40-80 (BILL_BLOCKS in the backend): only 33-39 are not bill rows.
       const usedRows = new Set(state.budgets.map(b => Number(b.row)));
       let tempRow = 4;
-      while (usedRows.has(tempRow) || (tempRow >= 32 && tempRow <= 39)) {
+      while (usedRows.has(tempRow) || (tempRow >= 33 && tempRow <= 39)) {
         tempRow++;
       }
       const bill = { row: tempRow, name, amount: paid ? 0 : signedAmt, originalBudget: signedAmt, isRecurring, pending: true };
