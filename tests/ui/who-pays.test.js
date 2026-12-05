@@ -305,4 +305,29 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.deepStrictEqual(lines.filter(l => !/:1$/.test(l)), [], JSON.stringify(lines.filter(l => !/:1$/.test(l))));
     await page.setViewportSize(phone.viewport);
   });
+  await step('Save with shares sends one clientId per opening: kept after a failed save, fresh for a new opening, dropped once saved', async () => {
+    const from = errors.length;
+    const spend = await page.evaluate(() => { const r = state.amex.find(x => !x.pending && x.amount < 0 && !/^(kim|savings)/i.test(x.desc)); return { desc: r.desc }; });
+    const open1 = async () => { await openEdit('amex', spend.desc); await pick('half'); };
+    const ids = async () => (await calls(page, 'editSpendSplit')).map(c => c.clientId);
+    const before = (await ids()).length;
+    // First opening: the save fails, so the same id is still held; one more try would carry it again.
+    await open1();
+    await page.evaluate(() => { MOCK.failNext = 1; });
+    await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx')).catch(() => {});
+    await page.waitForFunction(() => apiInflight === 0);
+    const first = (await ids()).slice(before);
+    assert.ok(first.length === 1 && typeof first[0] === 'string' && first[0].length > 8, JSON.stringify(first));
+    assert.strictEqual(await page.evaluate(() => editSplitClientId()), first[0], 'the id was not kept after the failed save');
+    // A new opening: a new id.
+    await open1();
+    assert.notStrictEqual(await page.evaluate(() => editSplitClientId()), first[0], 'a new opening reused the old id');
+    await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
+    const second = (await ids()).slice(before);
+    assert.strictEqual(second.length, 2);
+    assert.notStrictEqual(second[1], second[0]);
+    assert.notStrictEqual(await page.evaluate(() => editSplitClientId()), second[1], 'the id was kept after the save worked');
+    await page.evaluate(() => { MOCK.failWith = 'Mock server failure'; });
+    dropExpectedSyncErrors(from);
+  });
 });
