@@ -22,7 +22,8 @@ const PASSKEY_OFFER_DISMISSED_KEY = 'pf_passkey_offer_dismissed';
 const THEME_KEY = 'pf_theme_mode';
 const LAST_MONTH_KEY = 'pf_last_month';                // the month last shown
 const CACHE_PREFIX = 'pf_cache_';                      // + month name: that month's figures
-const TX_TS_PREFIX = 'pf_tx_ts_';                      // + month name: when this device added or edited each entry
+// Edit times once kept here (pf_tx_ts_ + month) are no longer used: an edit keeps its row's time. Cleared on start-up.
+const OLD_TX_TS_PREFIX = 'pf_tx_ts_';
 const CONFIG_KEY = 'pf_config';                        // the names the backend last sent (see applyConfig)
 const SPEND_OVERRIDES_KEY = 'pf_cat_overrides';        // your Spending category choices
 const SPEND_VIEW_KEY = 'pf_spend_view';                // Spending shows "mine" (your share) or "total"
@@ -40,6 +41,7 @@ function ssGet(key) { try { return sessionStorage.getItem(key); } catch (e) { re
 function ssSet(key, value) { try { sessionStorage.setItem(key, value); return true; } catch (e) { return false; } }
 function ssDel(key) { try { sessionStorage.removeItem(key); } catch (e) {} }
 function lsKeys() { try { return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter(Boolean); } catch (e) { return []; } }
+lsKeys().filter(k => k.indexOf(OLD_TX_TS_PREFIX) === 0).forEach(lsDel);   // the old edit times (see OLD_TX_TS_PREFIX)
 const STORAGE_REFUSED_MSG = "This browser won't let PaydayFlow save anything (a private window, or storage full?), so it can't keep you signed in here.";
 
 // ---- Line icons (replace emoji, which look different on every device) ----
@@ -1161,22 +1163,6 @@ window.addEventListener('storage', e => {
     let splitPanelMode = 'pending';
     let txFilter = 'all';
 
-    // When this device edited an entry in place, for the newest-first order of Activity. The server keeps a time for
-    // every add and move (by row, sent as clientTs), not for edits in place. Kept under the row and what it holds now,
-    // so an identical purchase in another row, or whatever later fills a cleared row, isn't moved by it. (Times kept
-    // before 2026-11 under what the entry held alone, which mixed up identical purchases, are no longer read.)
-    function getLocalTimestamps() {
-      const map = lsJson(TX_TS_PREFIX + activeMonth);
-      return map && typeof map === 'object' ? map : {};
-    }
-    const localTsKey = (acct, row, desc, amount) => `${acct}|${row}|${String(desc).toLowerCase()}|${Number(amount)}`;
-
-    function recordEditTime(acct, row, desc, amount) {
-      const map = getLocalTimestamps();
-      map[localTsKey(acct, row, desc, amount)] = Date.now();
-      lsSet(TX_TS_PREFIX + activeMonth, JSON.stringify(map));
-    }
-
     // The lists of rows in a month's figures.
     const MONTH_LISTS = ['budgets'].concat(ACCTS);
     // Whether a month's figures are ones the screen can draw (a damaged or cut-short saved copy isn't). The totals are
@@ -2256,8 +2242,7 @@ window.addEventListener('storage', e => {
       if (!Array.isArray(available) || !available.length) return;
       const keep = new Set(available.slice().sort(newestFirst).slice(0, KEEP_MONTHS).concat(activeMonth));
       lsKeys().forEach(k => {
-        const prefix = [CACHE_PREFIX, TX_TS_PREFIX].find(p => k.indexOf(p) === 0);
-        if (prefix && !keep.has(k.slice(prefix.length))) lsDel(k);
+        if (k.indexOf(CACHE_PREFIX) === 0 && !keep.has(k.slice(CACHE_PREFIX.length))) lsDel(k);
       });
     }
 
@@ -3040,13 +3025,12 @@ window.addEventListener('storage', e => {
       // Trimmed, so a phone keyboard's trailing space (or a search of only spaces) can't hide rows with no chip to say so.
       const q = search.value.trim().toLowerCase();
       renderTxFilterUi(search.value.trim());
-      const tsMap = getLocalTimestamps();
 
       const tagRows = (arr, acct) => {
         const valid = (arr || []).filter(r => r.desc.toLowerCase() !== 'start');
         const len = Math.max(valid.length, 1);
         return valid.map((r, i) => {
-          const clientTs = r.clientTs || tsMap[localTsKey(acct, r.row, r.desc, r.amount)] || 0;
+          const clientTs = r.clientTs || 0;
           const relOrder = typeof r.relOrder === 'number' ? r.relOrder : (i / len);
           return { ...r, acct, clientTs, sortScore: relOrder };
         });
@@ -3266,10 +3250,19 @@ window.addEventListener('storage', e => {
     // The account the open sheet puts the spend on. "From Marcus" isn't offered on Marcus's own account: it would take
     // the money from Marcus twice.
     const splitAcct = () => whoSheet === 'edit' ? editTxNewAcct : formAcct;
-    function dropMarcusSplitOnMarcus() { if (splitAcct() === 'marcus' && formSplit === 'marcus') selectSplit('100_me'); }
+    // Marcus is only used for the end-of-month transfer, so its spends have no Who's paying: choosing Marcus puts the
+    // split back to all mine and hides the controls (a Marcus spend that already has shares just shows none).
+    const onMarcus = () => splitAcct() === 'marcus';
+    function syncWhoVisibility() {
+      document.getElementById('whoBlock').classList.toggle('hidden', onMarcus() || (whoSheet === 'edit' && !editShares));
+    }
+    function dropMarcusSplitOnMarcus() {
+      if (onMarcus() && formSplit !== '100_me') selectSplit('100_me');
+      syncWhoVisibility();
+    }
     // The choices the list offers in the open sheet.
     function whoChoices(isRefund) {
-      return ['100_me'].concat(QUICK_SPLIT ? ['half', 'all'] : [], ['custom'], splitAcct() === 'marcus' ? [] : ['marcus'],
+      return ['100_me'].concat(QUICK_SPLIT ? ['half', 'all'] : [], ['custom'], onMarcus() ? [] : ['marcus'],
         !isRefund && whoSheet === 'add' ? ['iowe'] : []);
     }
 
@@ -3743,7 +3736,7 @@ window.addEventListener('storage', e => {
       const item = findEditedTx(acct, row, editTxExpect);
       editShares = item ? sharesOf(state, { ...item, acct }) : null;
       placeWho('edit');
-      document.getElementById('whoBlock').classList.toggle('hidden', !editShares);
+      syncWhoVisibility();
       customSplitEntries = editShares && editShares.kind === 'custom' ? editShares.entries.map(e => ({ ...e })) : [];
       autoEqualActive = false;
       setEditTxSign(num >= 0 ? 1 : -1);
@@ -3913,7 +3906,6 @@ window.addEventListener('storage', e => {
 
       const newAmount = +(rawAbs * editTxSign).toFixed(2);
       const now = Date.now();
-      if (newAcct === oldAcct) recordEditTime(newAcct, row, newDesc, newAmount);   // a move gets the server's time
 
       closeEditTxModal();
       mutate('the spend', () => {
@@ -3922,13 +3914,12 @@ window.addEventListener('storage', e => {
         if (!oldItem) return;
         const undos = [];
         if (oldAcct === newAcct) {
-          undos.push(keepFields(oldItem, ['desc', 'amount', 'clientTs']));
+          undos.push(keepFields(oldItem, ['desc', 'amount']));   // an edit in place keeps its time, so it keeps its place in Activity
           oldItem.desc = newDesc;
           oldItem.amount = newAmount;
-          oldItem.clientTs = now;
         } else {
           undos.push(removeItem(oldArr, oldItem));
-          const moved = addPendingTx(newAcct, 98, newDesc, newAmount, false, now);
+          const moved = addPendingTx(newAcct, 98, newDesc, newAmount, false, oldItem.clientTs);   // a move keeps the time too
           undos.push(takeOut(state[newAcct], moved));
         }
         if (split && !split.keep) {
@@ -3937,7 +3928,7 @@ window.addEventListener('storage', e => {
             const r = (state[o.acct] || []).find(x => x.row === o.row && !x.pending && x.desc === o.desc && Number(x.amount) === o.amount);
             if (r) undos.push(removeItem(state[o.acct], r));
           });
-          addPendingShares(newDesc, split, 100, now).forEach(r => undos.push(takeOut(state[r.acct], r)));
+          addPendingShares(newDesc, split, 100, oldItem.clientTs || now).forEach(r => undos.push(takeOut(state[r.acct], r)));
         }
         return () => undos.reverse().forEach(u => u());
       }, () => split
@@ -3969,7 +3960,7 @@ window.addEventListener('storage', e => {
       // Undo only for an entry that is really going (if the row changed meanwhile, the server refuses the delete, and
       // an Undo would add a second copy).
       if (!item) return;
-      const gone = { acct: oldAcct, desc: item.desc, amount: item.amount, need: !!item.need };
+      const gone = { acct: oldAcct, desc: item.desc, amount: item.amount, need: !!item.need, clientTs: item.clientTs };
       offerUndo('Deleted "' + gone.desc + '"', deleted, () => undoDeleteTx(gone, month));
     }
 
@@ -3980,14 +3971,16 @@ window.addEventListener('storage', e => {
     // the sheet is updated.
     function undoDeleteTx(item, month) {
       const need = item.acct === 'checking' && !!item.need;   // only Nationwide has the owed tick
+      // The spend comes back at the time it had (keepTs, for the order of Activity); one with no time comes back as new.
+      const keepTs = Number.isInteger(item.clientTs) && item.clientTs > 0 ? item.clientTs : 0;
       if (month === activeMonth) {
-        addPendingTx(item.acct, 99, item.desc, item.amount, need, Date.now());
+        addPendingTx(item.acct, 99, item.desc, item.amount, need, keepTs || Date.now());
         savePhoneCache(activeMonth, state);
         renderAll();
       }
       sendNewSpend({
         sheetName: month, merchant: item.desc, grossAmount: Math.abs(item.amount), isRefund: item.amount > 0,
-        account: item.acct, splits: [], marcusShare: 0, markNeed: false, need, clientId: newClientId()
+        account: item.acct, splits: [], marcusShare: 0, markNeed: false, need, clientId: newClientId(), ...(keepTs ? { keepTs } : {})
       });
     }
 
