@@ -22,7 +22,8 @@ const PASSKEY_OFFER_DISMISSED_KEY = 'pf_passkey_offer_dismissed';
 const THEME_KEY = 'pf_theme_mode';
 const LAST_MONTH_KEY = 'pf_last_month';                // the month last shown
 const CACHE_PREFIX = 'pf_cache_';                      // + month name: that month's figures
-const TX_TS_PREFIX = 'pf_tx_ts_';                      // + month name: when this device added or edited each entry
+// Edit times once kept here (pf_tx_ts_ + month) are no longer used: an edit keeps its row's time. Cleared on start-up.
+const OLD_TX_TS_PREFIX = 'pf_tx_ts_';
 const CONFIG_KEY = 'pf_config';                        // the names the backend last sent (see applyConfig)
 const SPEND_OVERRIDES_KEY = 'pf_cat_overrides';        // your Spending category choices
 const SPEND_VIEW_KEY = 'pf_spend_view';                // Spending shows "mine" (your share) or "total"
@@ -40,6 +41,7 @@ function ssGet(key) { try { return sessionStorage.getItem(key); } catch (e) { re
 function ssSet(key, value) { try { sessionStorage.setItem(key, value); return true; } catch (e) { return false; } }
 function ssDel(key) { try { sessionStorage.removeItem(key); } catch (e) {} }
 function lsKeys() { try { return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter(Boolean); } catch (e) { return []; } }
+lsKeys().filter(k => k.indexOf(OLD_TX_TS_PREFIX) === 0).forEach(lsDel);   // the old edit times (see OLD_TX_TS_PREFIX)
 const STORAGE_REFUSED_MSG = "This browser won't let PaydayFlow save anything (a private window, or storage full?), so it can't keep you signed in here.";
 
 // ---- Line icons (replace emoji, which look different on every device) ----
@@ -520,8 +522,9 @@ async function sendPasskeyFinish(req, { signal, onSlow, giveUpAt }) {
 // Waits `ms`, or less if the phone says it is back online; fails (AbortError) as soon as `signal` (optional) aborts.
 function waitForOnlineOr(ms, signal) {
   return new Promise((resolve, reject) => {
-    const done = () => { clearTimeout(t); window.removeEventListener('online', done); if (signal) signal.removeEventListener('abort', stop); resolve(); };
-    const stop = () => { done(); reject(new DOMException('Cancelled', 'AbortError')); };
+    const cleanUp = () => { clearTimeout(t); window.removeEventListener('online', done); if (signal) signal.removeEventListener('abort', stop); };
+    const done = () => { cleanUp(); resolve(); };
+    const stop = () => { cleanUp(); reject(new DOMException('Cancelled', 'AbortError')); };
     const t = setTimeout(done, ms);
     window.addEventListener('online', done);
     if (signal) { if (signal.aborted) return stop(); signal.addEventListener('abort', stop); }
@@ -848,16 +851,63 @@ async function savesSettled() {
   while (outboxFlushing) { await outboxFlushing.catch(() => {}); await apiQueue; }
   await new Promise(r => setTimeout(r, 0));
 }
+// Tries spends set aside again (one, or all when `id` is left out) with a round of the outbox, then puts back any that
+// the round did not get saved, so none is left to be sent later unseen (signed out, offline part-way, no reply, busy,
+// a round already under way). One that went out with no reply is the "may already be in your sheet" kind; otherwise it
+// was never sent, so it keeps the reason it had. Waits for any round already running first (so it can't be raced), and
+// runs one call at a time. Returns { putBack: how many it put back, noReply: how many are now the no-reply kind,
+// refused: how many the sheet turned down this time }.
+let resendChain = Promise.resolve();
+function resendSetAside(id) {
+  // Claim the ids now, not when this call's turn comes, so Remove can't take one that is queued behind another call.
+  // Counted per id, so one call finishing doesn't free an id another call still holds. Every matching spend is claimed,
+  // set aside or not: one an earlier call is sending now has no setAside yet, and may be set aside again before this
+  // call's turn (a claim on a spend that isn't set aside does nothing, as Remove only takes set-aside ones).
+  const claimed = loadOutbox().filter(x => !id || x.id === id).map(x => x.id);
+  claimed.forEach(i => sendingAgainIds.set(i, (sendingAgainIds.get(i) || 0) + 1));
+  const release = () => claimed.forEach(i => { const n = (sendingAgainIds.get(i) || 1) - 1; if (n) sendingAgainIds.set(i, n); else sendingAgainIds.delete(i); });
+  const run = resendChain.then(() => resendSetAsideNow(id)).finally(release);
+  resendChain = run.catch(() => {});
+  return run;
+}
+async function resendSetAsideNow(id) {
+  const out = { putBack: 0, noReply: 0, refused: 0, offline: false };
+  const offline = () => !IS_GAS_ENV && navigator.onLine === false;
+  if (offline()) return { ...out, offline: true };   // went offline since the caller looked: nothing changed
+  await savesSettled();
+  if (offline()) return { ...out, offline: true };
+  const list = loadOutbox();
+  const before = new Map(list.filter(x => x.setAside && (!id || x.id === id)).map(x => [x.id, x]));
+  // With no id, spends that were only waiting (not set aside) are sent by the round too; one it can't save is set aside
+  // by the round itself, and counts below as refused or no reply.
+  const waiting = new Set(id ? [] : list.filter(x => !x.setAside).map(x => x.id));
+  const cleared = new Set([...before.keys()].filter(i => retrySetAside(i)));   // ones whose storage refused the change were not tried
+  try { await flushOutbox(); } finally {
+    loadOutbox().forEach(now => {
+      const was = before.get(now.id);
+      if (was && !cleared.has(now.id)) { out.putBack++; return; }
+      if (!was && !(waiting.has(now.id) && now.setAside)) return;
+      if (now.setAside) { if (isNoReply(now)) out.noReply++; else out.refused++; return; }
+      if (now.sentAt) { updateOutboxItem(now.id, { setAside: REACH_ASIDE, asideKind: 'noReply', tries: undefined }); out.noReply++; }
+      else updateOutboxItem(now.id, { setAside: was.setAside, asideKind: was.asideKind, tries: undefined });
+      out.putBack++;
+    });
+    updateSyncUi();   // changing the stored list does not redraw the status by itself
+  }
+  return out;
+}
 // "Send now" for the spends waiting on this device (a tap, so ones set aside are tried again too). `say` shows what
-// is still left; `loseWords` ends the line about a spend the sheet didn't take.
+// is still left; `loseWords` ends the line about a spend that is still here.
 async function sendWaitingNow(btn, say, loseWords) {
   if (!IS_GAS_ENV && navigator.onLine === false) { say('Still offline. Try again when you have signal.'); return; }
   say('');
   btn.textContent = 'Sending…';
-  retrySetAside();
-  try { await flushOutbox(); } finally { btn.textContent = 'Send now'; }
-  const left = waitingSpends();
-  if (left.length) say(left.some(x => x.setAside) ? "Your sheet didn't take one of them, so it is still here. " + loseWords : "Couldn't send them yet. Try again in a moment.");
+  let r;
+  try { r = await resendSetAside(); } finally { btn.textContent = 'Send now'; }
+  if (r.offline) { say('Still offline. Try again when you have signal.'); return; }
+  if (!waitingSpends().length) return;
+  if (r.refused || r.noReply) say([r.refused && "Your sheet didn't take one of them, so it is still here.", r.noReply && 'One got no reply: ' + REACH_ASIDE].filter(Boolean).join(' ') + ' ' + loseWords);
+  else say("Couldn't send them yet. Try again in a moment.");
 }
 function renderSignOutModal() {
   const waiting = waitingSpends().length;
@@ -966,18 +1016,13 @@ async function sendSetAsideAgain(id) {
   setSheetMessage('nsMsg', '');
   if (!IS_GAS_ENV && navigator.onLine === false) { setSheetMessage('nsMsg', 'Still offline. Try again when you have signal.'); renderNotSent(); return; }
   nsSending.add(id);
-  retrySetAside(id);
   renderNotSent();
-  try { await flushOutbox(); } catch (e) { console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
-  // Still here and not set aside again: this round didn't get it saved (no reply, busy, signed out, a round already
-  // under way). A request that went out with no reply is the "may already be in your sheet" kind; otherwise it was
-  // never sent, so it keeps the reason it had. Either way it is not left to wait unseen.
-  const now = loadOutbox().find(x => x.id === id);
-  if (now && !now.setAside) {
-    if (now.sentAt) updateOutboxItem(id, { setAside: REACH_ASIDE, asideKind: 'noReply', tries: undefined });
-    else updateOutboxItem(id, { setAside: before.setAside, asideKind: before.asideKind, tries: undefined });
-    setSheetMessage('nsMsg', "Couldn't send it just now - it's still here.");
-  }
+  let putBack = 0;
+  let offline = false;
+  // A throw (the round failed outright) leaves us unable to tell what happened, so it counts as one put back: still here.
+  try { const r = await resendSetAside(id); putBack = r.putBack; offline = r.offline; } catch (e) { putBack = 1; console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
+  if (offline) setSheetMessage('nsMsg', 'Still offline. Try again when you have signal.');
+  else if (putBack) setSheetMessage('nsMsg', "Couldn't send it just now - it's still here.");
   updateSyncUi();   // redraws the sheet: the spend is gone if it was saved, or back with its new reason
 }
 // The first tap arms Remove for 4 s (red, "Tap again"); the second removes it from this device.
@@ -1132,22 +1177,6 @@ window.addEventListener('storage', e => {
 
     let splitPanelMode = 'pending';
     let txFilter = 'all';
-
-    // When this device edited an entry in place, for the newest-first order of Activity. The server keeps a time for
-    // every add and move (by row, sent as clientTs), not for edits in place. Kept under the row and what it holds now,
-    // so an identical purchase in another row, or whatever later fills a cleared row, isn't moved by it. (Times kept
-    // before 2026-11 under what the entry held alone, which mixed up identical purchases, are no longer read.)
-    function getLocalTimestamps() {
-      const map = lsJson(TX_TS_PREFIX + activeMonth);
-      return map && typeof map === 'object' ? map : {};
-    }
-    const localTsKey = (acct, row, desc, amount) => `${acct}|${row}|${String(desc).toLowerCase()}|${Number(amount)}`;
-
-    function recordEditTime(acct, row, desc, amount) {
-      const map = getLocalTimestamps();
-      map[localTsKey(acct, row, desc, amount)] = Date.now();
-      lsSet(TX_TS_PREFIX + activeMonth, JSON.stringify(map));
-    }
 
     // The lists of rows in a month's figures.
     const MONTH_LISTS = ['budgets'].concat(ACCTS);
@@ -1606,7 +1635,10 @@ window.addEventListener('storage', e => {
     let yearPickMonth = null, yearPickCat = null, yearTable = false;
     const yearResent = new Set();              // months sent again this session, so a mismatch can't repeat forever
 
-    const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + Math.abs(v).toLocaleString('en-GB'); };
+    // One shared formatter each: building one per call (toLocaleString with options) was most of a big redraw's time.
+    const NUM_WHOLE = new Intl.NumberFormat('en-GB');
+    const NUM_PENCE = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + NUM_WHOLE.format(Math.abs(v)); };
     const monthYear = name => monthSortValue(name) ? Math.floor(monthSortValue(name) / 12) : 0;
     // "November 2026" from "November Payday 2026" (or the name as it is).
     const monthTitle = name => monthYear(name) ? monthLabel(name) + ' ' + monthYear(name) : String(name);
@@ -1873,7 +1905,7 @@ window.addEventListener('storage', e => {
     // shaded. "Saved" counts only months where it is known.
     function yearTableHtml(rows, totals, mine) {
       const cell = 'text-right px-1.5 py-1 whitespace-nowrap tabular-nums text-xs';
-      const whole = v => Math.round(v).toLocaleString('en-GB');
+      const whole = v => NUM_WHOLE.format(Math.round(v));
       let html = '<div class="overflow-x-auto"><table class="w-full"><thead><tr><th></th>' + rows.map(r => '<th class="' + cell + ' font-medium ' + MUTED + '">' + esc(monthLabel(r.month, true)) + '</th>').join('')
         + '<th class="' + cell + ' font-medium ' + MUTED + '">In all</th><th class="' + cell + ' font-medium ' + MUTED + '">A month</th></tr></thead><tbody>';
       totals.forEach(x => {
@@ -1998,17 +2030,19 @@ window.addEventListener('storage', e => {
     }
 
     // ---- Back (Android's Back gesture, or the browser's back button) ----
-    // An open sheet, and a phone tab other than Home, are each one step in the browser's history, so Back closes the
+    // Each open sheet, and a phone tab other than Home, is one step in the browser's history, so Back closes the
     // sheet, then goes back to Home, before it leaves the app. history.state.pfDepth is how many steps an entry is.
     // Escape closes a sheet too. Sheets are watched (a MutationObserver), so every way of opening or closing one counts,
     // even a close that is turned down (Sign out while busy); tabs change only in setView, which calls syncHistory.
     // A new sheet goes in SHEETS (with its close function) and gets the kb-sheet class; a test checks the two match.
-    // The Who's paying list opens over the Add or Edit sheet, so it comes first: Back closes it before them.
+    // The Who's paying list opens over the Add or Edit sheet, so it comes first: Back closes it before them. Each open
+    // sheet is a step of its own, so Back from the stacked pair closes the list and leaves the other step in place (a
+    // step pushed from inside popstate, with no tap behind it, can be skipped by the browser).
     const SHEETS = [['whoListModal', closeWhoList], ['spendModal', closeSpendModal], ['addModal', closeAddModal], ['editTxModal', closeEditTxModal],
       ['newMonthModal', closeNewMonthModal], ['passkeyModal', closePasskeyModal], ['signOutModal', closeSignOutModal], ['notSentModal', closeNotSentModal],
       ['budgetModal', closeBudgetForm], ['payModal', closePayModal]];
     const sheetOpen = id => !document.getElementById(id).classList.contains('hidden');
-    // Closes the first open sheet in SHEETS (two are never open together). True if one was open, even if it stayed
+    // Closes the first (topmost) open sheet in SHEETS. True if one was open, even if it stayed
     // open (Sign out while busy), so that Back doesn't go on to change the tab as well.
     function closeTopSheet() {
       const top = SHEETS.find(([id]) => sheetOpen(id));
@@ -2017,7 +2051,7 @@ window.addEventListener('storage', e => {
     }
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeTopSheet(); });
     const historyDepth = () => (history.state && history.state.pfDepth) || 0;
-    const wantedDepth = () => (document.body.dataset.view !== 'home' && PHONE_MQ.matches ? 1 : 0) + (SHEETS.some(([id]) => sheetOpen(id)) ? 1 : 0);
+    const wantedDepth = () => (document.body.dataset.view !== 'home' && PHONE_MQ.matches ? 1 : 0) + SHEETS.filter(([id]) => sheetOpen(id)).length;
     let historyMoving = false, historyMovingTimer = 0;   // a history.go() of ours is on its way (its popstate isn't a Back)
     function historyGo(steps) {
       historyMoving = true;
@@ -2131,7 +2165,7 @@ window.addEventListener('storage', e => {
     // Display only: a real minus sign (−), which lines up with + and digits better than a hyphen.
     function fmtGBP(val) {
       const n = Number(val || 0);
-      return (n < 0 ? '−' : '') + '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return (n < 0 ? '−' : '') + '£' + NUM_PENCE.format(Math.abs(n));
     }
     // With a + for money in: "+£12.00", "−£12.00".
     function fmtSigned(val) { return (val > 0 ? '+' : '') + fmtGBP(val); }
@@ -2223,8 +2257,7 @@ window.addEventListener('storage', e => {
       if (!Array.isArray(available) || !available.length) return;
       const keep = new Set(available.slice().sort(newestFirst).slice(0, KEEP_MONTHS).concat(activeMonth));
       lsKeys().forEach(k => {
-        const prefix = [CACHE_PREFIX, TX_TS_PREFIX].find(p => k.indexOf(p) === 0);
-        if (prefix && !keep.has(k.slice(prefix.length))) lsDel(k);
+        if (k.indexOf(CACHE_PREFIX) === 0 && !keep.has(k.slice(CACHE_PREFIX.length))) lsDel(k);
       });
     }
 
@@ -2598,9 +2631,10 @@ window.addEventListener('storage', e => {
     // Shows a new bill straight away (marked pending until the server confirms it and gives it a real row). A `paid`
     // bill shows as paid, with signedAmt as the amount to restore.
     function addBudgetOptimistic(name, signedAmt, isRecurring, paid = false) {
+      // The sheet keeps bills in rows 4-32 and 40-80 (BILL_BLOCKS in the backend): only 33-39 are not bill rows.
       const usedRows = new Set(state.budgets.map(b => Number(b.row)));
       let tempRow = 4;
-      while (usedRows.has(tempRow) || (tempRow >= 32 && tempRow <= 39)) {
+      while (usedRows.has(tempRow) || (tempRow >= 33 && tempRow <= 39)) {
         tempRow++;
       }
       const bill = { row: tempRow, name, amount: paid ? 0 : signedAmt, originalBudget: signedAmt, isRecurring, pending: true };
@@ -3006,13 +3040,12 @@ window.addEventListener('storage', e => {
       // Trimmed, so a phone keyboard's trailing space (or a search of only spaces) can't hide rows with no chip to say so.
       const q = search.value.trim().toLowerCase();
       renderTxFilterUi(search.value.trim());
-      const tsMap = getLocalTimestamps();
 
       const tagRows = (arr, acct) => {
         const valid = (arr || []).filter(r => r.desc.toLowerCase() !== 'start');
         const len = Math.max(valid.length, 1);
         return valid.map((r, i) => {
-          const clientTs = r.clientTs || tsMap[localTsKey(acct, r.row, r.desc, r.amount)] || 0;
+          const clientTs = r.clientTs || 0;
           const relOrder = typeof r.relOrder === 'number' ? r.relOrder : (i / len);
           return { ...r, acct, clientTs, sortScore: relOrder };
         });
@@ -3232,10 +3265,24 @@ window.addEventListener('storage', e => {
     // The account the open sheet puts the spend on. "From Marcus" isn't offered on Marcus's own account: it would take
     // the money from Marcus twice.
     const splitAcct = () => whoSheet === 'edit' ? editTxNewAcct : formAcct;
-    function dropMarcusSplitOnMarcus() { if (splitAcct() === 'marcus' && formSplit === 'marcus') selectSplit('100_me'); }
+    // Marcus is only used for the end-of-month transfer, so a new spend on it has no Who's paying: choosing Marcus puts
+    // the split back to all mine in the Add sheet and hides the controls. In the Edit sheet a spend that already has
+    // shares keeps its controls (and split) when moved to Marcus, so its shares aren't deleted unseen and a split that
+    // no longer adds up can be fixed; only "From Marcus" goes (not offered), as savings can't pay a spend on Marcus.
+    // One with no shares behaves like Add.
+    const onMarcus = () => splitAcct() === 'marcus';
+    const editHasShares = () => !!editShares && (editShares.unknown || editShares.locked || editShares.olds.length > 0);
+    function syncWhoVisibility() {
+      const hide = whoSheet === 'edit' ? !editShares || (onMarcus() && !editHasShares()) : onMarcus();
+      document.getElementById('whoBlock').classList.toggle('hidden', hide);
+    }
+    function dropMarcusSplitOnMarcus() {
+      if (onMarcus() && (whoSheet === 'add' || !editHasShares() ? formSplit !== '100_me' : formSplit === 'marcus')) selectSplit('100_me');
+      syncWhoVisibility();
+    }
     // The choices the list offers in the open sheet.
     function whoChoices(isRefund) {
-      return ['100_me'].concat(QUICK_SPLIT ? ['half', 'all'] : [], ['custom'], splitAcct() === 'marcus' ? [] : ['marcus'],
+      return ['100_me'].concat(QUICK_SPLIT ? ['half', 'all'] : [], ['custom'], onMarcus() ? [] : ['marcus'],
         !isRefund && whoSheet === 'add' ? ['iowe'] : []);
     }
 
@@ -3514,6 +3561,8 @@ window.addEventListener('storage', e => {
     function showSplitProblem() {
       const problem = splitProblem();
       if (!problem) return false;
+      // Safety net: with Who's paying hidden, nobody could see the words under its rows, so they go under the amount.
+      if (document.getElementById('whoBlock').classList.contains('hidden')) { showFieldError(splitAmountId(), problem); return true; }
       showFieldError('dynamicSplitRows', problem);   // the rows can't take the cursor, so their first box does
       const box = document.querySelector('#dynamicSplitRows .split-amt');
       if (box) box.focus();
@@ -3683,6 +3732,18 @@ window.addEventListener('storage', e => {
     // ================= EDIT OR MOVE TRANSACTION MODAL =================
     // What the edit form showed when it opened (see budFormExpect).
     let editTxExpect = null;
+    // The save of a spend with its shares (editSpendSplit) carries a clientId so the server can tell a repeat of the same
+    // save (after a failure or a lost reply) from a new one. The id belongs to the CONTENT: the same payload sent again
+    // reuses it, any change (amount, shares, row, what it expected) gets a new one, and it is dropped once the save
+    // works. An id is never reused for a different edit, or the server would take that edit for one it already saved.
+    let lastEditSplit = null;   // { key: the payload as text, id, at: when the id was made }
+    const EDIT_SPLIT_ID_MS = 10 * 60 * 1000;   // an id older than this is not reused (a retry comes within minutes)
+    function sendEditSplit(payload) {
+      const key = JSON.stringify(payload);
+      if (!lastEditSplit || lastEditSplit.key !== key || Date.now() - lastEditSplit.at > EDIT_SPLIT_ID_MS) lastEditSplit = { key, id: newClientId(), at: Date.now() };
+      const mine = lastEditSplit;
+      return apiCall('editSpendSplit', { ...payload, clientId: mine.id }).then(res => { if (lastEditSplit === mine && !(res && res.ok === false)) lastEditSplit = null; return res; });
+    }
     function openEditTxModal(acct, row, desc, amount) {
       clearFieldError('editTxAmt');
       clearFieldError('editTxDesc');
@@ -3697,7 +3758,7 @@ window.addEventListener('storage', e => {
       const item = findEditedTx(acct, row, editTxExpect);
       editShares = item ? sharesOf(state, { ...item, acct }) : null;
       placeWho('edit');
-      document.getElementById('whoBlock').classList.toggle('hidden', !editShares);
+      syncWhoVisibility();
       customSplitEntries = editShares && editShares.kind === 'custom' ? editShares.entries.map(e => ({ ...e })) : [];
       autoEqualActive = false;
       setEditTxSign(num >= 0 ? 1 : -1);
@@ -3867,7 +3928,6 @@ window.addEventListener('storage', e => {
 
       const newAmount = +(rawAbs * editTxSign).toFixed(2);
       const now = Date.now();
-      if (newAcct === oldAcct) recordEditTime(newAcct, row, newDesc, newAmount);   // a move gets the server's time
 
       closeEditTxModal();
       mutate('the spend', () => {
@@ -3876,13 +3936,12 @@ window.addEventListener('storage', e => {
         if (!oldItem) return;
         const undos = [];
         if (oldAcct === newAcct) {
-          undos.push(keepFields(oldItem, ['desc', 'amount', 'clientTs']));
+          undos.push(keepFields(oldItem, ['desc', 'amount']));   // an edit in place keeps its time, so it keeps its place in Activity
           oldItem.desc = newDesc;
           oldItem.amount = newAmount;
-          oldItem.clientTs = now;
         } else {
           undos.push(removeItem(oldArr, oldItem));
-          const moved = addPendingTx(newAcct, 98, newDesc, newAmount, false, now);
+          const moved = addPendingTx(newAcct, 98, newDesc, newAmount, false, oldItem.clientTs);   // a move keeps the time too
           undos.push(takeOut(state[newAcct], moved));
         }
         if (split && !split.keep) {
@@ -3891,11 +3950,11 @@ window.addEventListener('storage', e => {
             const r = (state[o.acct] || []).find(x => x.row === o.row && !x.pending && x.desc === o.desc && Number(x.amount) === o.amount);
             if (r) undos.push(removeItem(state[o.acct], r));
           });
-          addPendingShares(newDesc, split, 100, now).forEach(r => undos.push(takeOut(state[r.acct], r)));
+          addPendingShares(newDesc, split, 100, oldItem.clientTs || now).forEach(r => undos.push(takeOut(state[r.acct], r)));
         }
         return () => undos.reverse().forEach(u => u());
       }, () => split
-        ? apiCall('editSpendSplit', {
+        ? sendEditSplit({
           sheetName: activeMonth, oldAcct, newAcct, row, newDesc, newAmount, expect,
           oldShares: sh.olds.map(o => ({ acct: o.acct, row: o.row, expect: { desc: o.desc, amount: o.amount, need: o.need } })),
           ...(split.keep ? { keepShares: true } : { splits: split.splits, marcusShare: split.marcusShare, markNeed: true })
@@ -3923,7 +3982,7 @@ window.addEventListener('storage', e => {
       // Undo only for an entry that is really going (if the row changed meanwhile, the server refuses the delete, and
       // an Undo would add a second copy).
       if (!item) return;
-      const gone = { acct: oldAcct, desc: item.desc, amount: item.amount, need: !!item.need };
+      const gone = { acct: oldAcct, desc: item.desc, amount: item.amount, need: !!item.need, clientTs: item.clientTs };
       offerUndo('Deleted "' + gone.desc + '"', deleted, () => undoDeleteTx(gone, month));
     }
 
@@ -3934,14 +3993,16 @@ window.addEventListener('storage', e => {
     // the sheet is updated.
     function undoDeleteTx(item, month) {
       const need = item.acct === 'checking' && !!item.need;   // only Nationwide has the owed tick
+      // The spend comes back at the time it had (keepTs, for the order of Activity); one with no time comes back as new.
+      const keepTs = Number.isInteger(item.clientTs) && item.clientTs > 0 ? item.clientTs : 0;
       if (month === activeMonth) {
-        addPendingTx(item.acct, 99, item.desc, item.amount, need, Date.now());
+        addPendingTx(item.acct, 99, item.desc, item.amount, need, keepTs || Date.now());
         savePhoneCache(activeMonth, state);
         renderAll();
       }
       sendNewSpend({
         sheetName: month, merchant: item.desc, grossAmount: Math.abs(item.amount), isRefund: item.amount > 0,
-        account: item.acct, splits: [], marcusShare: 0, markNeed: false, need, clientId: newClientId()
+        account: item.acct, splits: [], marcusShare: 0, markNeed: false, need, clientId: newClientId(), ...(keepTs ? { keepTs } : {})
       });
     }
 

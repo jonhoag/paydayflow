@@ -221,10 +221,10 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       await page.waitForFunction(() => apiInflight === 0 && activeMonth === MOCK.MONTH);
     }
   });
-  await step('an entry edited in place goes to the top of Activity; an identical one in another row keeps its place', async () => {
+  await step('an entry edited in place keeps its place in Activity (it no longer jumps to the top); an identical one in another row keeps its place too', async () => {
     const rows = await page.evaluate(() => {
       const a = MOCK.db.amex, out = [];
-      // Edit me in the lowest row, so only its edit time can bring it to the top. Rows well past any used before, so
+      // Edit me in the lowest row, so only a new time could bring it to the top. Rows well past any used before, so
       // none takes over a time the pretend server still holds for a row an earlier step took out.
       [['Edit me', -2], ['Twin cafe', -2], ['Between shop', -1]].forEach(([desc, amount]) => {
         const row = Math.max(...a.map(r => r.row)) + 20; a.push({ row, desc, amount }); out.push(row);
@@ -233,12 +233,15 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       return out;
     });
     await page.waitForFunction(() => apiInflight === 0 && state.amex.some(r => r.desc === 'Edit me'));
+    const listOf = () => page.$$eval('#txListContainer > .tx-row', els => els.map(e => Number(e.dataset.row) + ' ' + e.getAttribute('aria-label').replace(/, [+−]?£.*$/, '')));
+    const was = (await listOf()).indexOf(rows[0] + ' Edit Edit me');
+    assert.ok(was > 0, 'the row to edit is not below another row, so this proves nothing: ' + was);
     await page.evaluate(row => openEditTxForRow('amex', row), rows[0]);
     await page.fill('#editTxDesc', 'Twin cafe');
     await page.click('#editTxModal button:has-text("Save")');
     await page.waitForFunction(() => apiInflight === 0 && !state.amex.some(r => r.desc === 'Edit me'));
-    const order = await page.$$eval('#txListContainer > .tx-row', els => els.map(e => Number(e.dataset.row) + ' ' + e.getAttribute('aria-label').replace(/, [+−]?£.*$/, '')));
-    assert.strictEqual(order[0], rows[0] + ' Edit Twin cafe', 'the edited entry is not at the top: ' + JSON.stringify(order));
+    const order = await listOf();
+    assert.strictEqual(order.indexOf(rows[0] + ' Edit Twin cafe'), was, 'the edited entry moved from its place (was ' + was + '): ' + JSON.stringify(order));
     const twin = order.indexOf(rows[1] + ' Edit Twin cafe'), between = order.indexOf(rows[2] + ' Edit Between shop');
     assert.ok(twin === -1 || (between > -1 && twin > between), 'the identical entry in another row moved too: ' + JSON.stringify(order));
     await page.evaluate(() => { const a = MOCK.db.amex; for (let i = a.length - 1; i >= 0; i--) if (/^(Twin cafe|Between shop)$/.test(a[i].desc)) a.splice(i, 1); forceSyncSheet(); });
@@ -628,9 +631,9 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   });
 
   await step('saved copies of months no longer in the sheet are cleared from this device', async () => {
-    await page.evaluate(() => { localStorage.setItem('pf_cache_Gone Payday 2025', '{}'); localStorage.setItem('pf_tx_ts_Gone Payday 2025', '{}'); forceSyncSheet(); });
+    await page.evaluate(() => { localStorage.setItem('pf_cache_Gone Payday 2025', '{}'); forceSyncSheet(); });
     await page.waitForFunction(() => apiInflight === 0);   // the read is back
-    const left = await page.evaluate(() => Object.keys(localStorage).filter(k => /^pf_(cache|tx_ts)_/.test(k)));
+    const left = await page.evaluate(() => Object.keys(localStorage).filter(k => /^pf_cache_/.test(k)));
     assert.ok(!left.some(k => k.includes('Gone')), left.join());
     assert.ok(left.includes('pf_cache_Test Payday 2026'), left.join());
   });
@@ -639,7 +642,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     // Eight months in the sheet, all saved here: the two oldest go once the sheet's month list arrives.
     const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August'].map(m => m + ' Payday 2025');
     await page.evaluate(ms => {
-      ms.forEach(m => { localStorage.setItem('pf_cache_' + m, '{}'); localStorage.setItem('pf_tx_ts_' + m, '{}'); });
+      ms.forEach(m => { localStorage.setItem('pf_cache_' + m, '{}'); });
       pruneLocalMonths(ms.concat(activeMonth));
     }, months);
     const kept = prefix => page.evaluate(p => Object.keys(localStorage).filter(k => k.startsWith(p)).map(k => k.slice(p.length)).sort(), prefix);
@@ -647,9 +650,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     assert.ok(left.includes(await page.evaluate(() => activeMonth)), 'the month on screen was cleared: ' + left.join());
     // (the test month's name isn't a month, so it sorts last: it stays only because it is on screen)
     assert.deepStrictEqual(months.filter(m => left.includes(m)), months.slice(2), 'expected March to August 2025: ' + left.join());
-    const times = await kept('pf_tx_ts_');
-    assert.deepStrictEqual(months.filter(m => times.includes(m)), months.slice(2), 'add-times of old months kept: ' + times.join());
-    await page.evaluate(ms => ms.forEach(m => { localStorage.removeItem('pf_cache_' + m); localStorage.removeItem('pf_tx_ts_' + m); }), months);
+    await page.evaluate(ms => ms.forEach(m => { localStorage.removeItem('pf_cache_' + m); }), months);
   });
 
   await step('coming back to the app after a while fetches the latest figures; a quick glance away does not', async () => {

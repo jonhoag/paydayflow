@@ -10,7 +10,7 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml'];
 const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
@@ -23,14 +23,16 @@ function appPart(name) {
   if (found.length !== 1) throw new Error('found ' + name + ' ' + found.length + ' times in net.js + app.js (expected once)');
   return found[0][0];
 }
-const sandbox = {};
+const sandbox = { DOMException, window: { listeners: [], addEventListener(t, f) { this.listeners.push([t, f]); }, removeEventListener(t, f) { this.listeners = this.listeners.filter(l => l[0] !== t || l[1] !== f); }, fire(t) { this.listeners.filter(l => l[0] === t).forEach(l => l[1]()); } } };
 vm.createContext(sandbox);
 // sharesOf reads the names the backend sent (applyConfig): here, the test page's.
 // monthBefore reads the page's month list (state); handleSaveError shows a toast and refreshes: stand-ins that count.
 const stubs = { toasts: [], refreshes: 0, laterRefreshes: [] };
 sandbox.stubs = stubs;
 vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; stubs.laterRefreshes.push(t); return t; } function clearTimeout(t) { if (t) t.cleared = true; } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
+vm.runInContext("const MUTED = 'm', STRONG = 's'; const esc = x => String(x); const monthLabel = m => m; const catAmt = (r, c) => r.cats[c];", sandbox);
 vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
+const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
 const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
@@ -416,7 +418,82 @@ const noReplyInTime = (afterSleep, lateMs) => ({ lateMs, result: Object.assign(n
 const reply = { ok: true, data: { activeMonth: 'X' } };
 const answered = { result: reply };
 const body = { action: 'getCachedSheetState', payload: { sheetName: 'X' } };
+// ---- money formatting: one shared Intl.NumberFormat gives exactly what toLocaleString gave ----
+const oldGBP = val => { const n = Number(val || 0); return (n < 0 ? '−' : '') + '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+const oldGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + Math.abs(v).toLocaleString('en-GB'); };
+const oldWhole = v => Math.round(v).toLocaleString('en-GB');
+// The whole-pound figure yearTableHtml shows for a category in one month: its own table cell, read back from the real function.
+const newWhole = v => {
+  const html = yearTableHtml([{ month: 'X', cats: { Food: v }, summary: { share: 1, charged: 1, paidBack: 1, savedMine: 1, savedTotal: 1, left: 1 } }], [{ c: 'Food', v: 1 }], true);
+  return /^<td[^>]*>([^<]*)</.exec(html.split('Food</td>')[1])[1];
+};
+const moneyValues = [0, -0, 0.004, 0.005, -0.005, 0.015, 1.005, 2.675, 1.255, 12.5, -12.5, 0.1 + 0.2, 999.995, 1000, 1234.5, -1234.567, 999999.994, 1234567.891, -98765432.1, 1e15, 1e21, -1e21,
+  NaN, Infinity, -Infinity, null, undefined, '', '12.345', '-7', 'abc', true, false, [], [5]];
+for (let i = 0; i < 4000; i++) moneyValues.push(Math.round((Math.random() - 0.5) * 2e7) / 100, (Math.random() - 0.5) * 1e4, (Math.random() - 0.5) * 20 + 0.005);
+test('fmtGBP, fmtGBP0 and the year table give exactly what toLocaleString gave', () => {
+  moneyValues.forEach(v => {
+    assert.strictEqual(fmtGBP(v), oldGBP(v), 'fmtGBP ' + String(v));
+    assert.strictEqual(fmtGBP0(v), oldGBP0(v), 'fmtGBP0 ' + String(v));
+    if (typeof v === 'number' && Number.isFinite(v) && v !== 0 && Math.abs(v) < 1e15) assert.strictEqual(newWhole(v), oldWhole(v), 'whole ' + String(v));
+  });
+});
+test('money keeps its look: real minus sign, pence, thousands commas, no minus on zero', () => {
+  assert.strictEqual(fmtGBP(-1234.5), '−£1,234.50');
+  assert.strictEqual(fmtGBP(0), '£0.00');
+  assert.strictEqual(fmtGBP(-0), '£0.00');
+  assert.strictEqual(fmtGBP0(-0.4), '£0');
+  assert.strictEqual(fmtGBP0(-1234567), '−£1,234,567');
+});
+
+// ---- addBudgetOptimistic: a new bill's stand-in row is the first free bill row (4-32 and 40-80; 33-39 are not bill rows) ----
+const placeholderRow = used => { vm.runInContext('state = { budgets: ' + JSON.stringify(used.map(row => ({ row }))) + ' }', sandbox); return addBudgetOptimistic('New bill', -5, false).row; };
+const rowsFrom = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+test('a new bill goes in the first free row', () => {
+  assert.strictEqual(placeholderRow([]), 4);
+  assert.strictEqual(placeholderRow([4, 5, 7]), 6);
+  assert.strictEqual(placeholderRow(rowsFrom(4, 31)), 32, 'row 32 is a bill row');
+});
+test('rows 33-39 are skipped, and the next block starts at 40', () => {
+  assert.strictEqual(placeholderRow(rowsFrom(4, 32)), 40);
+  assert.strictEqual(placeholderRow(rowsFrom(4, 32).concat([40, 41])), 42);
+});
+
+// ---- waitForOnlineOr: an abort rejects (it used to resolve, so a cancelled retry still sent its request) ----
+const waitTests = (async () => {
+  await test('waitForOnlineOr resolves when its time is up, or the phone comes back online', async () => {
+    stubs.laterRefreshes.length = 0;
+    const p = waitForOnlineOr(5000);
+    stubs.laterRefreshes[0].fn();
+    await p;
+    assert.strictEqual(sandbox.window.listeners.length, 0, 'no listener is left behind');
+    const q = waitForOnlineOr(5000);
+    sandbox.window.fire('online');
+    await q;
+    assert.ok(stubs.laterRefreshes[1].cleared, 'the timer is cleared once online');
+    assert.strictEqual(sandbox.window.listeners.length, 0, 'no listener is left behind');
+  });
+  await test('waitForOnlineOr rejects with AbortError when the signal aborts, and tidies up', async () => {
+    const ac = new AbortController();
+    const p = waitForOnlineOr(5000, ac.signal);
+    ac.abort();
+    await assert.rejects(p, e => e.name === 'AbortError');
+    assert.strictEqual(sandbox.window.listeners.length, 0);
+    assert.ok(stubs.laterRefreshes[stubs.laterRefreshes.length - 1].cleared, 'the timer is cleared on abort');
+    await assert.rejects(waitForOnlineOr(5000, AbortSignal.abort()), e => e.name === 'AbortError');
+    assert.strictEqual(sandbox.window.listeners.length, 0);
+    assert.ok(stubs.laterRefreshes[stubs.laterRefreshes.length - 1].cleared, 'the timer is cleared when already aborted');
+  });
+  await test('after an abort, coming online later changes nothing', async () => {
+    const ac = new AbortController();
+    const p = waitForOnlineOr(5000, ac.signal);
+    ac.abort();
+    await assert.rejects(p);
+    sandbox.window.fire('online');   // nothing listens, nothing throws
+  });
+})();
+
 (async () => {
+  await waitTests;
   await test('a read that is answered is sent once, with the short wait', async () => {
     const r = readWith([answered]);
     assert.strictEqual(await r.run(body), reply);

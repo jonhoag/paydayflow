@@ -337,11 +337,14 @@ function setSpendAside(item, why, kind) {
     onAction: () => removeSetAside(item.id)
   });
 }
+// Ids of set-aside spends being sent again, each with how many sends again claim it. app.js (resendSetAside) owns
+// adding and removing; here they only stop Remove, even while a send again is still queued behind another.
+const sendingAgainIds = new Map();
 // Takes a spend set aside off this device (Remove, on the toast or in the Not sent sheet). Nothing happens if it is
 // being sent again just now, or is no longer set aside (it was sent, or removed, meanwhile).
 function removeSetAside(id) {
   const x = loadOutbox().find(y => y.id === id);
-  if (!x || !x.setAside) return;   // (a spend being sent again has no setAside until the round is over)
+  if (!x || !x.setAside || sendingAgainIds.has(id)) return;   // (a spend being sent again has no setAside once the round starts)
   updateOutboxItem(id, null);
   forceSyncSheet();
 }
@@ -359,10 +362,10 @@ function refreshFromSheet(again) {
 }
 // Send now when signing out, or Send again in Not sent: spends set aside go back in the queue, counted afresh. Offline,
 // nothing could be sent, so they stay as they are.
-// `id`: only that one (Send again in the Not sent sheet); without it, all of them.
+// `id`: only that one (Send again in the Not sent sheet); without it, all of them. True only if the change was stored.
 function retrySetAside(id) {
-  if (!IS_GAS_ENV && navigator.onLine === false) return;
-  saveOutbox(loadOutbox().map(x => x.setAside && (!id || x.id === id) ? { ...x, setAside: undefined, asideKind: undefined, tries: undefined, sentAt: undefined } : x));
+  if (!IS_GAS_ENV && navigator.onLine === false) return false;
+  return saveOutbox(loadOutbox().map(x => x.setAside && (!id || x.id === id) ? { ...x, setAside: undefined, asideKind: undefined, tries: undefined, sentAt: undefined } : x));
 }
 // A card payment (it carries payFrom) and an "I owe" (iOwe: someone else paid, you owe them your share) have their own
 // actions, so a backend from before them refuses them instead of saving them as an ordinary spend; everything else

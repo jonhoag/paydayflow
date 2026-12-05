@@ -228,6 +228,66 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => closeEditTxModal());
   });
 
+  await step('Edit: moving a spend that has shares to Marcus keeps Who\'s paying (without From Marcus), the split, and its shares', async () => {
+    const hidden = () => page.evaluate(() => document.getElementById('whoBlock').classList.contains('hidden'));
+    await fillAdd('20', 'Pantry');
+    await pick('half');
+    await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnSubmitTx'));
+    await openEdit('amex', 'Pantry');
+    const before = await row();
+    assert.strictEqual(before.main, 'Half with Kim');
+    await page.click('#etx_marcus');
+    assert.strictEqual(await hidden(), false, "Who's paying was hidden although the spend has shares");
+    assert.strictEqual(await page.evaluate(() => formSplit), 'half', 'the split was reset on Marcus');
+    await page.click('#whoRow');
+    assert.deepStrictEqual((await list()).rows, ['100_me', 'half*', 'all', 'custom'], 'From Marcus was offered on Marcus');
+    await page.click('#whoListRows [data-arg="half"]');
+    await page.click('#etx_amex');
+    assert.strictEqual(await hidden(), false);
+    assert.deepStrictEqual(await row(), before, 'leaving Marcus changed the split');
+    await page.click('#etx_marcus');
+    const kim = await rowOf('checking', 'kim Pantry');
+    const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
+    assert.strictEqual(p.newAcct, 'marcus');
+    assert.deepStrictEqual([p.oldShares.length, p.splits, Number(p.marcusShare)], [1, [{ person: 'kim', amount: 10, need: true }], 0],
+      'the shares were dropped or changed: ' + JSON.stringify(p));
+    assert.strictEqual(p.oldShares[0].row, kim.row);
+    assert.ok(await rowOf('checking', 'kim Pantry'), "Kim's share was lost");
+  });
+
+  await step('Edit: a custom split moved to Marcus and the amount lowered below the shares shows the error where it can be seen, and saves nothing', async () => {
+    await fillAdd('30', 'Quartz');
+    await pick('custom');
+    await page.evaluate(() => { customSplitEntries.splice(0, customSplitEntries.length, { person: 'kim', amount: 8 }, { person: 'lee', amount: 7 }); renderDynamicSplitRows(); updateSplitSummary(); });
+    await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnSubmitTx'));
+    await openEdit('amex', 'Quartz');
+    assert.strictEqual((await row()).main, 'Split with others');
+    await page.click('#etx_marcus');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('whoBlock').classList.contains('hidden')), false);
+    await page.fill('#editTxAmt', '10');
+    const before = (await calls(page, 'editSpendSplit')).length + (await calls(page, 'editOrMoveTransaction')).length;
+    await page.click('#btnSaveEditTx');
+    const err = await page.evaluate(() => { const n = document.getElementById('dynamicSplitRowsErr'); return n.classList.contains('hidden') ? '' : n.textContent; });
+    assert.ok(/more than/.test(err), 'no visible error: ' + err);
+    assert.strictEqual(await page.evaluate(() => document.getElementById('editTxModal').classList.contains('hidden')), false, 'the sheet closed');
+    assert.strictEqual((await calls(page, 'editSpendSplit')).length + (await calls(page, 'editOrMoveTransaction')).length, before, 'something was saved');
+    await page.evaluate(() => closeEditTxModal());
+  });
+
+  await step('showSplitProblem with Who\'s paying hidden puts the words under the amount', async () => {
+    await page.evaluate(() => { openAddModal(); document.activeElement.blur(); });
+    await page.fill('#inpAmount', '10');
+    await page.evaluate(() => {
+      selectSplit('custom');
+      customSplitEntries.splice(0, customSplitEntries.length, { person: 'kim', amount: 8 }, { person: 'lee', amount: 7 });
+      document.getElementById('whoBlock').classList.add('hidden');
+      document.getElementById('inpAmountErr').textContent = '';
+      showSplitProblem();
+    });
+    assert.ok(/more than/.test(await page.textContent('#inpAmountErr')) && await page.isVisible('#inpAmountErr'), 'no visible error under the amount');
+    await page.evaluate(() => closeAddModal());
+  });
+
   await step('a share paid back locks the row (no list; the note says to untick it in Owed); Save changes only the spend', async () => {
     const kim = await rowOf('checking', 'kim Grocer');
     await page.evaluate(r => toggleSplitNeed(r, false), kim.row);
@@ -304,5 +364,69 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     }
     assert.deepStrictEqual(lines.filter(l => !/:1$/.test(l)), [], JSON.stringify(lines.filter(l => !/:1$/.test(l))));
     await page.setViewportSize(phone.viewport);
+  });
+  await step('editSpendSplit clientId: an identical retry reuses it; any change, or a repeat after a success, gets a new one; a real save sends one', async () => {
+    const r = await page.evaluate(async () => {
+      const real = apiCall, seen = [];
+      let fail = true;
+      apiCall = async (a, p) => { seen.push(p.clientId); if (fail) throw new Error('lost'); return {}; };
+      const base = { sheetName: 'M', oldAcct: 'amex', newAcct: 'amex', row: 5, newDesc: 'Shop', newAmount: -20, expect: { desc: 'Shop', amount: -10 }, oldShares: [], splits: [{ person: 'kim', amount: 10, need: true }], marcusShare: 0, markNeed: true };
+      const go = p => sendEditSplit(p).catch(() => {});
+      await go(base); await go({ ...base });                     // failed twice, identical
+      await go({ ...base, newAmount: -22 });                    // changed
+      await go({ ...base });                                    // back to the first content
+      fail = false;
+      await go({ ...base });                                    // succeeds (same content as the last try)
+      await go({ ...base });                                    // the same content after a success
+      apiCall = real;
+      return seen;
+    });
+    assert.strictEqual(r[0], r[1], 'an identical retry got a new id');
+    assert.notStrictEqual(r[2], r[0], 'a changed save reused the id');
+    assert.notStrictEqual(r[3], r[2], 'the first content reused the changed save id');
+    assert.strictEqual(r[4], r[3], 'the retry that worked got a new id');
+    assert.notStrictEqual(r[5], r[4], 'the same content after a success reused its id');
+    const spend = await page.evaluate(() => { const x = state.amex.find(y => !y.pending && y.amount < 0 && !/^(kim|savings)/i.test(y.desc)); return x.desc; });
+    await openEdit('amex', spend);
+    await pick('half');
+    const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
+    assert.ok(typeof p.clientId === 'string' && p.clientId.length > 8, 'the real save sent no clientId');
+  });
+  await step('editSpendSplit through the real Save button: a resend after a dropped reply reuses the clientId; a different edit gets a new one', async () => {
+    const from = errors.length;
+    const spend = await page.evaluate(() => { const x = state.amex.find(y => !y.pending && y.amount < 0 && !/^(kim|savings)/i.test(y.desc)); return x.desc; });
+    const saveHalf = async (amount, drop) => {
+      await openEdit('amex', spend);
+      await pick('half');
+      if (amount) await page.fill('#editTxAmt', amount);
+      if (drop) await page.evaluate(() => { MOCK.dropNext = 1; });
+      return (await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'))).clientId;
+    };
+    const first = await saveHalf('', true);       // no reply: the server never saw it
+    const again = await saveHalf('', true);       // the same save again, lost again
+    const resent = await saveHalf('', false);     // and once more, which works
+    assert.strictEqual(again, first, 'a resend of the same save got a new id');
+    assert.strictEqual(resent, first, 'the resend that worked got a new id');
+    const lost = await saveHalf('77', true);
+    const changed = await saveHalf('78', false);   // a different edit while the last is unsure
+    assert.notStrictEqual(changed, lost, 'a different edit reused the id of the lost one');
+    dropExpectedSyncErrors(from);
+  });
+  await step('editSpendSplit clientId: an id older than ten minutes is not reused (the real clock stays as it was)', async () => {
+    const r = await page.evaluate(async () => {
+      const real = apiCall, realNow = Date.now, seen = [];
+      try {
+        apiCall = async (a, p) => { seen.push(p.clientId); throw new Error('lost'); };
+        const base = { sheetName: 'M', oldAcct: 'amex', newAcct: 'amex', row: 5, newDesc: 'Shop', newAmount: -20, expect: { desc: 'Shop', amount: -10 }, oldShares: [], splits: [{ person: 'kim', amount: 10, need: true }], marcusShare: 0, markNeed: true };
+        const go = () => sendEditSplit({ ...base }).catch(() => {});
+        await go(); await go();
+        const t = realNow.call(Date);
+        Date.now = () => t + 11 * 60 * 1000;
+        await go();
+      } finally { apiCall = real; Date.now = realNow; }
+      return seen;
+    });
+    assert.strictEqual(r[0], r[1], 'a quick retry got a new id');
+    assert.notStrictEqual(r[2], r[1], 'an id eleven minutes old was reused');
   });
 });
