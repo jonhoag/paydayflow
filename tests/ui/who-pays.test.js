@@ -228,6 +228,30 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => closeEditTxModal());
   });
 
+  await step('Edit: moving a spend that has shares to Marcus hides Who\'s paying but keeps the split, and its shares', async () => {
+    const hidden = () => page.evaluate(() => document.getElementById('whoBlock').classList.contains('hidden'));
+    await fillAdd('20', 'Pantry');
+    await pick('half');
+    await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnSubmitTx'));
+    await openEdit('amex', 'Pantry');
+    const before = await row();
+    assert.strictEqual(before.main, 'Half with Kim');
+    await page.click('#etx_marcus');
+    assert.strictEqual(await hidden(), true);
+    assert.strictEqual(await page.evaluate(() => formSplit), 'half', 'the split was reset on Marcus');
+    await page.click('#etx_amex');
+    assert.strictEqual(await hidden(), false);
+    assert.deepStrictEqual(await row(), before, 'leaving Marcus changed the split');
+    await page.click('#etx_marcus');
+    const kim = await rowOf('checking', 'kim Pantry');
+    const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
+    assert.strictEqual(p.newAcct, 'marcus');
+    assert.deepStrictEqual([p.oldShares.length, p.splits, Number(p.marcusShare)], [1, [{ person: 'kim', amount: 10, need: true }], 0],
+      'the shares were dropped or changed: ' + JSON.stringify(p));
+    assert.strictEqual(p.oldShares[0].row, kim.row);
+    assert.ok(await rowOf('checking', 'kim Pantry'), "Kim's share was lost");
+  });
+
   await step('a share paid back locks the row (no list; the note says to untick it in Owed); Save changes only the spend', async () => {
     const kim = await rowOf('checking', 'kim Grocer');
     await page.evaluate(r => toggleSplitNeed(r, false), kim.row);

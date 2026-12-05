@@ -3251,13 +3251,15 @@ window.addEventListener('storage', e => {
     // the money from Marcus twice.
     const splitAcct = () => whoSheet === 'edit' ? editTxNewAcct : formAcct;
     // Marcus is only used for the end-of-month transfer, so its spends have no Who's paying: choosing Marcus puts the
-    // split back to all mine and hides the controls (a Marcus spend that already has shares just shows none).
+    // split back to all mine in the Add sheet and hides the controls. In the Edit sheet the split is left exactly as it
+    // was (only hidden), so moving a spend that has shares to Marcus doesn't delete them; only "From Marcus" goes, as
+    // savings can't pay a spend that is on Marcus.
     const onMarcus = () => splitAcct() === 'marcus';
     function syncWhoVisibility() {
       document.getElementById('whoBlock').classList.toggle('hidden', onMarcus() || (whoSheet === 'edit' && !editShares));
     }
     function dropMarcusSplitOnMarcus() {
-      if (onMarcus() && formSplit !== '100_me') selectSplit('100_me');
+      if (onMarcus() && (whoSheet === 'add' ? formSplit !== '100_me' : formSplit === 'marcus')) selectSplit('100_me');
       syncWhoVisibility();
     }
     // The choices the list offers in the open sheet.
