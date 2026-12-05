@@ -2011,7 +2011,7 @@ window.addEventListener('storage', e => {
 
     // ---- Phone views: the bottom bar switches between Home (everything) and one focused section ----
     const PHONE_MQ = window.matchMedia('(max-width: 1023px)');   // must match the 1023px / 1024px lines in the CSS above
-    // The three main sections (each also a phone tab): the box, its body and its ▾ button.
+    // The three main sections (each also a phone tab): the box, its body and its fold arrow.
     const SECTIONS = {
       budgets: { sec: 'sec_budgets', body: 'budgetsBody', chev: 'chevBudgets' },
       pending: { sec: 'sec_pending', body: 'pendingBody', chev: 'chevPending' },
@@ -2127,7 +2127,6 @@ window.addEventListener('storage', e => {
     function setSectionOpen(key, open) {
       document.getElementById(SECTIONS[key].body).classList.toggle('hidden', !open);
       const chev = document.getElementById(SECTIONS[key].chev);
-      chev.textContent = open ? '▾' : '▸';
       chev.setAttribute('aria-expanded', String(open));
     }
     function toggleSection(key) {
@@ -2449,6 +2448,26 @@ window.addEventListener('storage', e => {
     const BILL_CHIP_ON = BILL_CHIP + 'bg-slate-900 dark:bg-white text-white dark:text-slate-900';
     const BILL_CHIP_OFF = BILL_CHIP + 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400';
     const WHAT_IF_ON = BILL_CHIP + 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+    // Phone Bills tab: the filter chips sit behind one button, like Activity's. While they are folded away, any still on
+    // shows as a pill (tap to clear). They start folded away each time you open the tab; Home and the desktop keep the chips.
+    let bfOpen = false;
+    function toggleBudFilters() {
+      closeMenu();   // the header's buttons stop the page click that would close it
+      bfOpen = !bfOpen;
+      renderBudFilterUi();
+    }
+    function renderBudFilterUi() {
+      if (!onPhoneTab('budgets')) bfOpen = false;
+      document.getElementById('bfBtn').setAttribute('aria-expanded', String(bfOpen));
+      document.getElementById('bfPanel').classList.toggle('hidden', !bfOpen);
+      const pills = bfOpen ? [] : [
+        budFilter === 'recurring' ? clearChip('Monthly only', 'setBudFilter', 'all') : budFilter === 'events' ? clearChip('One-off only', 'setBudFilter', 'all') : '',
+        whatIfMode ? clearChip('What if on', 'toggleWhatIfMode') : ''
+      ].filter(Boolean);
+      const box = document.getElementById('bfActive');
+      box.innerHTML = pills.join('');
+      box.classList.toggle('hidden', !pills.length);
+    }
     function setBudFilter(f) {
       budFilter = f;
       markChoice('bf_', ['all', 'recurring', 'events'], f, BILL_CHIP_ON, BILL_CHIP_OFF);
@@ -2514,6 +2533,7 @@ window.addEventListener('storage', e => {
     }
 
     function renderBudgets() {
+      renderBudFilterUi();
       const allUpcoming = state.budgets.filter(b => Number(b.amount) !== 0);
       const upcoming = allUpcoming.filter(b => {
         if (budFilter === 'recurring') return b.isRecurring;
@@ -2966,6 +2986,8 @@ window.addEventListener('storage', e => {
       markTxFilter(flt);
       renderTransactions();
     }
+    // A filter that is still on while its panel is folded away: a pill, tap it to clear (Activity and Bills). `arg` goes in data-arg.
+    const clearChip = (label, action, arg) => `<button type="button" data-action="${action}"${arg ? ` data-arg="${arg}"` : ''} aria-label="Clear filter: ${esc(label)}" class="hit h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">${esc(label)}<span aria-hidden="true">✕</span></button>`;
     // Phone Activity tab: the account filters and search sit behind one button. While they are folded away, any
     // still on shows as a chip (tap to clear). They start folded away each time you open the tab.
     let txFiltersOpen = false;
@@ -2982,10 +3004,9 @@ window.addEventListener('storage', e => {
       const btn = document.getElementById('txFilterBtn');
       btn.setAttribute('aria-expanded', String(txFiltersOpen));
       document.getElementById('txFilterPanel').classList.toggle('hidden', !txFiltersOpen);
-      const chip = (label, action) => `<button type="button" data-action="${action}" aria-label="Clear filter: ${esc(label)}" class="hit h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">${esc(label)}<span aria-hidden="true">✕</span></button>`;
       const chips = txFiltersOpen ? [] : [
-        txFilter !== 'all' ? chip(ACCOUNT_CARDS[txFilter].name + ' only', 'showAllAccounts') : '',
-        q ? chip('“' + q + '”', 'clearTxSearch') : ''
+        txFilter !== 'all' ? clearChip(ACCOUNT_CARDS[txFilter].name + ' only', 'showAllAccounts') : '',
+        q ? clearChip('“' + q + '”', 'clearTxSearch') : ''
       ].filter(Boolean);
       const box = document.getElementById('txActive');
       box.innerHTML = chips.join('');
@@ -4388,6 +4409,7 @@ window.addEventListener('storage', e => {
       shareOwed: el => shareOwed(el.dataset.person),
       // Activity and Spending
       toggleTxFilters: () => toggleTxFilters(),
+      toggleBudFilters: () => toggleBudFilters(),
       setTxFilter: el => setTxFilter(el.dataset.arg),
       showAllAccounts: () => setTxFilter('all'),
       clearTxSearch: () => clearTxSearch(),
