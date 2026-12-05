@@ -339,9 +339,11 @@ function setSpendAside(item, why, kind) {
 }
 // Takes a spend set aside off this device (Remove, on the toast or in the Not sent sheet). Nothing happens if it is
 // being sent again just now, or is no longer set aside (it was sent, or removed, meanwhile).
+// Ids of set-aside spends being sent again (resendSetAside): they can't be removed meanwhile, even before the round starts.
+const sendingAgainIds = new Set();
 function removeSetAside(id) {
   const x = loadOutbox().find(y => y.id === id);
-  if (!x || !x.setAside) return;   // (a spend being sent again has no setAside until the round is over)
+  if (!x || !x.setAside || sendingAgainIds.has(id)) return;   // (a spend being sent again has no setAside once the round starts)
   updateOutboxItem(id, null);
   forceSyncSheet();
 }

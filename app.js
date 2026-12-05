@@ -852,31 +852,48 @@ async function savesSettled() {
 // Tries spends set aside again (one, or all when `id` is left out) with a round of the outbox, then puts back any that
 // the round did not get saved, so none is left to be sent later unseen (signed out, offline part-way, no reply, busy,
 // a round already under way). One that went out with no reply is the "may already be in your sheet" kind; otherwise it
-// was never sent, so it keeps the reason it had. Returns how many were put back.
-async function resendSetAside(id) {
-  const before = new Map(loadOutbox().filter(x => x.setAside && (!id || x.id === id)).map(x => [x.id, x]));
-  let putBack = 0;
-  retrySetAside(id);
-  try { await flushOutbox(); } finally {
-    loadOutbox().forEach(now => {
-      const was = before.get(now.id);
-      if (!was || now.setAside) return;
-      if (now.sentAt) updateOutboxItem(now.id, { setAside: REACH_ASIDE, asideKind: 'noReply', tries: undefined });
-      else updateOutboxItem(now.id, { setAside: was.setAside, asideKind: was.asideKind, tries: undefined });
-      putBack++;
-    });
-  }
-  return putBack;
+// was never sent, so it keeps the reason it had. Waits for any round already running first (so it can't be raced), and
+// runs one call at a time. Returns { putBack: how many it put back, noReply: how many are now the no-reply kind,
+// refused: how many the sheet turned down this time }.
+let resendChain = Promise.resolve();
+function resendSetAside(id) {
+  const run = resendChain.then(() => resendSetAsideNow(id));
+  resendChain = run.catch(() => {});
+  return run;
+}
+async function resendSetAsideNow(id) {
+  const mine = loadOutbox().filter(x => x.setAside && (!id || x.id === id)).map(x => x.id);
+  mine.forEach(i => sendingAgainIds.add(i));   // from now on they can't be removed, though the round may not start yet
+  try {
+    await savesSettled();
+    const before = new Map(loadOutbox().filter(x => x.setAside && mine.includes(x.id)).map(x => [x.id, x]));
+    const out = { putBack: 0, noReply: 0, refused: 0 };
+    mine.forEach(retrySetAside);
+    try { await flushOutbox(); } finally {
+      loadOutbox().forEach(now => {
+        const was = before.get(now.id);
+        if (!was) return;
+        if (now.setAside) { if (isNoReply(now)) out.noReply++; else out.refused++; return; }
+        if (now.sentAt) { updateOutboxItem(now.id, { setAside: REACH_ASIDE, asideKind: 'noReply', tries: undefined }); out.noReply++; }
+        else updateOutboxItem(now.id, { setAside: was.setAside, asideKind: was.asideKind, tries: undefined });
+        out.putBack++;
+      });
+      updateSyncUi();   // changing the stored list does not redraw the status by itself
+    }
+    return out;
+  } finally { mine.forEach(i => sendingAgainIds.delete(i)); }
 }
 // "Send now" for the spends waiting on this device (a tap, so ones set aside are tried again too). `say` shows what
-// is still left; `loseWords` ends the line about a spend the sheet didn't take.
+// is still left; `loseWords` ends the line about a spend that is still here.
 async function sendWaitingNow(btn, say, loseWords) {
   if (!IS_GAS_ENV && navigator.onLine === false) { say('Still offline. Try again when you have signal.'); return; }
   say('');
   btn.textContent = 'Sending…';
-  try { await resendSetAside(); } finally { btn.textContent = 'Send now'; }
-  const left = waitingSpends();
-  if (left.length) say(left.some(x => x.setAside) ? "Your sheet didn't take one of them, so it is still here. " + loseWords : "Couldn't send them yet. Try again in a moment.");
+  let r;
+  try { r = await resendSetAside(); } finally { btn.textContent = 'Send now'; }
+  if (!waitingSpends().length) return;
+  if (r.refused || r.noReply) say([r.refused && "Your sheet didn't take one of them, so it is still here.", r.noReply && 'One got no reply: ' + REACH_ASIDE].filter(Boolean).join(' ') + ' ' + loseWords);
+  else say("Couldn't send them yet. Try again in a moment.");
 }
 function renderSignOutModal() {
   const waiting = waitingSpends().length;
@@ -987,7 +1004,7 @@ async function sendSetAsideAgain(id) {
   nsSending.add(id);
   renderNotSent();
   let putBack = 0;
-  try { putBack = await resendSetAside(id); } catch (e) { putBack = 1; console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
+  try { putBack = (await resendSetAside(id)).putBack; } catch (e) { putBack = 1; console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
   if (putBack) setSheetMessage('nsMsg', "Couldn't send it just now - it's still here.");
   updateSyncUi();   // redraws the sheet: the spend is gone if it was saved, or back with its new reason
 }
@@ -3704,12 +3721,13 @@ window.addEventListener('storage', e => {
     // save (after a failure or a lost reply) from a new one. The id belongs to the CONTENT: the same payload sent again
     // reuses it, any change (amount, shares, row, what it expected) gets a new one, and it is dropped once the save
     // works. An id is never reused for a different edit, or the server would take that edit for one it already saved.
-    let lastEditSplit = null;   // { key: the payload as text, id }
+    let lastEditSplit = null;   // { key: the payload as text, id, at: when the id was made }
+    const EDIT_SPLIT_ID_MS = 10 * 60 * 1000;   // an id older than this is not reused (a retry comes within minutes)
     function sendEditSplit(payload) {
       const key = JSON.stringify(payload);
-      if (!lastEditSplit || lastEditSplit.key !== key) lastEditSplit = { key, id: newClientId() };
+      if (!lastEditSplit || lastEditSplit.key !== key || Date.now() - lastEditSplit.at > EDIT_SPLIT_ID_MS) lastEditSplit = { key, id: newClientId(), at: Date.now() };
       const mine = lastEditSplit;
-      return apiCall('editSpendSplit', { ...payload, clientId: mine.id }).then(res => { if (lastEditSplit === mine) lastEditSplit = null; return res; });
+      return apiCall('editSpendSplit', { ...payload, clientId: mine.id }).then(res => { if (lastEditSplit === mine && !(res && res.ok === false)) lastEditSplit = null; return res; });
     }
     function openEditTxModal(acct, row, desc, amount) {
       clearFieldError('editTxAmt');

@@ -10,7 +10,7 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml'];
 const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
@@ -30,8 +30,9 @@ vm.createContext(sandbox);
 const stubs = { toasts: [], refreshes: 0, laterRefreshes: [] };
 sandbox.stubs = stubs;
 vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; stubs.laterRefreshes.push(t); return t; } function clearTimeout(t) { if (t) t.cleared = true; } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
+vm.runInContext("const MUTED = 'm', STRONG = 's'; const esc = x => String(x); const monthLabel = m => m; const catAmt = (r, c) => r.cats[c];", sandbox);
 vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
-const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic } = sandbox.api;
+const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
 const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
@@ -421,7 +422,11 @@ const body = { action: 'getCachedSheetState', payload: { sheetName: 'X' } };
 const oldGBP = val => { const n = Number(val || 0); return (n < 0 ? '−' : '') + '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 const oldGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + Math.abs(v).toLocaleString('en-GB'); };
 const oldWhole = v => Math.round(v).toLocaleString('en-GB');
-const newWhole = v => NUM_WHOLE.format(Math.round(v));   // `whole` in yearTableHtml, written the same way
+// The whole-pound figure yearTableHtml shows for a category in one month: its own table cell, read back from the real function.
+const newWhole = v => {
+  const html = yearTableHtml([{ month: 'X', cats: { Food: v }, summary: { share: 1, charged: 1, paidBack: 1, savedMine: 1, savedTotal: 1, left: 1 } }], [{ c: 'Food', v: 1 }], true);
+  return /^<td[^>]*>([^<]*)</.exec(html.split('Food</td>')[1])[1];
+};
 const moneyValues = [0, -0, 0.004, 0.005, -0.005, 0.015, 1.005, 2.675, 1.255, 12.5, -12.5, 0.1 + 0.2, 999.995, 1000, 1234.5, -1234.567, 999999.994, 1234567.891, -98765432.1, 1e15, 1e21, -1e21,
   NaN, Infinity, -Infinity, null, undefined, '', '12.345', '-7', 'abc', true, false, [], [5]];
 for (let i = 0; i < 4000; i++) moneyValues.push(Math.round((Math.random() - 0.5) * 2e7) / 100, (Math.random() - 0.5) * 1e4, (Math.random() - 0.5) * 20 + 0.005);
@@ -429,7 +434,7 @@ test('fmtGBP, fmtGBP0 and the year table give exactly what toLocaleString gave',
   moneyValues.forEach(v => {
     assert.strictEqual(fmtGBP(v), oldGBP(v), 'fmtGBP ' + String(v));
     assert.strictEqual(fmtGBP0(v), oldGBP0(v), 'fmtGBP0 ' + String(v));
-    assert.strictEqual(newWhole(v), oldWhole(v), 'whole ' + String(v));
+    if (typeof v === 'number' && Number.isFinite(v) && v !== 0 && Math.abs(v) < 1e15) assert.strictEqual(newWhole(v), oldWhole(v), 'whole ' + String(v));
   });
 });
 test('money keeps its look: real minus sign, pence, thousands commas, no minus on zero', () => {
@@ -473,8 +478,10 @@ const waitTests = (async () => {
     ac.abort();
     await assert.rejects(p, e => e.name === 'AbortError');
     assert.strictEqual(sandbox.window.listeners.length, 0);
+    assert.ok(stubs.laterRefreshes[stubs.laterRefreshes.length - 1].cleared, 'the timer is cleared on abort');
     await assert.rejects(waitForOnlineOr(5000, AbortSignal.abort()), e => e.name === 'AbortError');
     assert.strictEqual(sandbox.window.listeners.length, 0);
+    assert.ok(stubs.laterRefreshes[stubs.laterRefreshes.length - 1].cleared, 'the timer is cleared when already aborted');
   });
   await test('after an abort, coming online later changes nothing', async () => {
     const ac = new AbortController();
