@@ -101,7 +101,7 @@
     .pay-tile:disabled .pay-cue { display: none; }
     /* The Spending sheet's Year side gets more room on wider screens (the unfolded phone, a computer). */
     /* One sheet height for This month and Year, so the sheet does not jump when you switch. */
-    #spendModal [role="dialog"]{ min-height: min(680px, 82vh); }
+    #spendModal [role="dialog"]{ min-height: min(700px, 90vh); }
     @media (min-width:640px){ #spendModal [role="dialog"].yr-wide{ max-width: 42rem; } }
     @media (min-width:1024px){ #spendModal [role="dialog"].yr-wide{ max-width: 60rem; } }
     .pay-tile:disabled { cursor: default; }
@@ -109,17 +109,19 @@
       .pay-tile:not(:disabled):hover { border-color: #94A3B8; }
       .dark .pay-tile:not(:disabled):hover { border-color: #475569; }
     }
-    /* Unfolded foldable (touch, 600-1023px wide, under 700px tall): Money Left is one row, so more bills fit above the bottom bar.
-       Label, amount and "a day" text sit on one text baseline. pointer:coarse keeps a short desktop window as it was. */
-    @media (max-height: 700px) and (min-width: 600px) and (max-width: 1023px) and (pointer: coarse) {
+    /* Unfolded foldable (touch, 700-1023px wide, under 700px tall): Money Left is one row, so more bills fit above the bottom bar.
+       Label, amount and "a day" text sit on one text baseline. pointer:coarse keeps a short desktop window as it was; 700px keeps a
+       narrow short phone (landscape) on the stacked card. 1023px is PHONE_MQ's line in app.js. This is the only place #heroNote is
+       hidden. The "after cards and bills" note does not show here. */
+    @media (max-height: 700px) and (min-width: 700px) and (max-width: 1023px) and (pointer: coarse) {
       #heroSection { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 16px; }
-      #heroSection > div:first-child { flex: 0 0 auto; }
-      #heroSection > div:first-child > div { display: flex; align-items: baseline; gap: 12px; }
-      #heroNote { display: none !important; }
-      #kpiSurplus { font-size: 30px; line-height: 1.1; margin-top: 0 !important; }
-      #heroSection #dailyStrip { margin: 0 !important; padding: 0 !important; border-top: 0 !important; display: flex; gap: 8px; align-items: baseline; }
-      #heroSection #dailyStrip.hidden { display: none; }
-      #dailyPayday::before { content: '\00b7'; margin-right: 8px; }
+      .hero-top { flex: 0 0 auto; }
+      .hero-text { display: flex; align-items: baseline; gap: 12px; }
+      #heroNote { display: none; }
+      #kpiSurplus { font-size: 30px; line-height: 1.1; margin-top: 0; }
+      #dailyStrip { margin: 0; padding: 0; border-top-width: 0; gap: 8px; align-items: baseline; }
+      /* the dot between the two parts shows only when both have text (payday day: just "Payday today") */
+      #dailyLeft:not(:empty) + #dailyPayday:not(:empty)::before { content: '\00b7'; margin-right: 8px; }
     }
     /* Phone bottom bar acts as real views: Home shows everything, the other tabs show one section. */
     @media (max-width: 1023px) {
@@ -309,8 +311,8 @@
 
       <!-- 1. HERO BANNER AT VERY TOP: MONEY LEFT -->
       <section id="heroSection" class="rounded-2xl p-5 bg-emerald-50 border border-emerald-200 text-emerald-950 dark:bg-[#0E1E1A] dark:border-emerald-900 dark:text-emerald-50">
-        <div class="flex items-center justify-between gap-3">
-          <div class="min-w-0">
+        <div class="hero-top flex items-center justify-between gap-3">
+          <div class="hero-text min-w-0">
             <div class="flex items-center gap-2">
               <span class="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Money Left</span>
               <span id="simBadge" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold">What-If</span>
@@ -373,6 +375,7 @@
                 <button data-action="toggleBudFilters" id="bfBtn" aria-label="Filter bills" aria-controls="bfPanel" aria-expanded="false" class="hit w-11 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
                   <span data-icon="filter" data-class="w-[18px] h-[18px]"></span>
                 </button>
+                <!-- Fold arrow: keep the three (Bills, Owed, Activity) identical apart from id, label and controls -->
                 <button data-action="toggleSection" data-arg="budgets" id="chevBudgets" aria-label="Bills" aria-controls="budgetsBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
               </div>
             </div>
@@ -426,6 +429,7 @@
                 <span class="inline-flex items-center gap-1">
                   <span data-icon="check" data-class="w-3.5 h-3.5"></span>All paid back</span>
               </button>
+              <!-- Fold arrow: keep identical to the Bills and Activity ones -->
               <button data-action="toggleSection" data-arg="pending" id="chevPending" aria-label="Owed" aria-controls="pendingBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
             </div>
           </div>
@@ -454,6 +458,7 @@
               <button data-action="toggleTxFilters" id="txFilterBtn" aria-label="Filter activity" aria-controls="txFilterPanel" aria-expanded="false" class="hit w-11 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
                 <span data-icon="filter" data-class="w-[18px] h-[18px]"></span>
               </button>
+              <!-- Fold arrow: keep identical to the Bills and Owed ones -->
               <button data-action="toggleSection" data-arg="activity" id="chevActivity" aria-label="Activity" aria-controls="activityBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
             </div>
           </div>
@@ -958,6 +963,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=bf8c7d749d"></script>
-  <script src="app.js?v=163f472491"></script>
+  <script src="app.js?v=005ac2b766"></script>
 </body>
 </html>

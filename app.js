@@ -1236,7 +1236,8 @@ window.addEventListener('storage', e => {
     // The round tick that marks a bill paid (Bills) or a share paid back (Owed); .hit gives it a 44px tap area.
     const TICK_BTN = 'hit w-8 h-8 shrink-0 rounded-full border inline-flex items-center justify-center border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950';
     // The two switches on one row in the Spending sheet: the same, with less padding.
-    const SEG_ON_TIGHT = SEG_ON.replace('px-3', 'px-2'), SEG_OFF_TIGHT = SEG_OFF.replace('px-3', 'px-2');
+    const SEG_ON_TIGHT = 'hit px-2 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white';
+    const SEG_OFF_TIGHT = 'hit px-2 py-1 rounded-lg text-slate-500 dark:text-slate-400';
     function markChoice(prefix, keys, chosen, on, off) {
       keys.forEach(k => {
         const el = document.getElementById(prefix + k);
@@ -2010,7 +2011,7 @@ window.addEventListener('storage', e => {
     }
 
     // ---- Phone views: the bottom bar switches between Home (everything) and one focused section ----
-    const PHONE_MQ = window.matchMedia('(max-width: 1023px)');   // must match the 1023px / 1024px lines in the CSS above
+    const PHONE_MQ = window.matchMedia('(max-width: 1023px)');   // must match the 1023px / 1024px lines in the CSS above (the one-row Money Left media query there uses 700-1023px)
     // The three main sections (each also a phone tab): the box, its body and its fold arrow.
     const SECTIONS = {
       budgets: { sec: 'sec_budgets', body: 'budgetsBody', chev: 'chevBudgets' },
@@ -2027,6 +2028,7 @@ window.addEventListener('storage', e => {
         b.classList.toggle('font-semibold', on);
         if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       });
+      if (v !== 'budgets') bfOpen = false;   // the Bills filter chips start folded away each time the tab opens
       if (SECTIONS[v]) setSectionOpen(v, true);
       renderAll();   // the Bills and Activity tabs list everything; Home shows the first few
       window.scrollTo({ top: 0 });
@@ -2448,7 +2450,7 @@ window.addEventListener('storage', e => {
     const BILL_CHIP_ON = BILL_CHIP + 'bg-slate-900 dark:bg-white text-white dark:text-slate-900';
     const BILL_CHIP_OFF = BILL_CHIP + 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400';
     const WHAT_IF_ON = BILL_CHIP + 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
-    // Phone Bills tab: the filter chips sit behind one button, like Activity's. While they are folded away, any still on
+    // Phone Bills tab: the filter chips sit behind one button, like Activity's (renderTxFilterUi is the same for Activity: keep them alike). While they are folded away, any still on
     // shows as a pill (tap to clear). They start folded away each time you open the tab; Home and the desktop keep the chips.
     let bfOpen = false;
     function toggleBudFilters() {
@@ -2566,7 +2568,6 @@ window.addEventListener('storage', e => {
       const nameBtn = (b, cls) => b.pending
         ? `<span class="min-w-0 truncate ${cls}">${esc(b.name)}</span>`
         : `<button data-action="openBudgetFormForRow" data-row="${b.row}" aria-label="Edit ${esc(b.name)}" class="min-w-0 flex-1 truncate text-left py-2 ${cls}">${esc(b.name)}</button>`;
-      const pill = 'h-9 px-3 rounded-full border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1';
       const billsTab = onPhoneTab('budgets');   // the phone's Bills tab lists every unpaid bill; Home the first few
       const shown = showAll.bills || billsTab ? upcoming : upcoming.slice(0, BILLS_PREVIEW);
       document.getElementById('upcomingBudgetsList').innerHTML = upcoming.length ? shown.map(b => {
@@ -2594,7 +2595,7 @@ window.addEventListener('storage', e => {
             ${b.originalBudget ? `<span class="tabular-nums text-xs shrink-0">(${fmtGBP(b.originalBudget)})</span>` : ''}
           </div>
           <button data-action="restoreBudget" data-row="${b.row}" ${b.pending ? 'disabled' : ''}
-                  class="hit ${pill} shrink-0 border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Restore</button>
+                  class="hit h-9 px-3 rounded-full border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 shrink-0 border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Restore</button>
         </div>
       `).join('');
     }
@@ -2988,7 +2989,7 @@ window.addEventListener('storage', e => {
     }
     // A filter that is still on while its panel is folded away: a pill, tap it to clear (Activity and Bills). `arg` goes in data-arg.
     const clearChip = (label, action, arg) => `<button type="button" data-action="${action}"${arg ? ` data-arg="${arg}"` : ''} aria-label="Clear filter: ${esc(label)}" class="hit h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">${esc(label)}<span aria-hidden="true">✕</span></button>`;
-    // Phone Activity tab: the account filters and search sit behind one button. While they are folded away, any
+    // Phone Activity tab: the account filters and search sit behind one button (renderBudFilterUi does the same for Bills: keep them alike). While they are folded away, any
     // still on shows as a chip (tap to clear). They start folded away each time you open the tab.
     let txFiltersOpen = false;
     function toggleTxFilters() {
@@ -3051,10 +3052,13 @@ window.addEventListener('storage', e => {
 
     // The day a spend was saved, for the faint line under its name in Activity: "Today", "Yesterday", else "Wed 2 Dec" (and
     // the year when it is not this year). Names are written out (not the browser's), so September is always "Sep". In
-    // the device's own time. No save time (typed straight into the sheet): no label, never a made-up day.
+    // the device's own time. No (or no usable) save time, as typed straight into the sheet: no label, never a made-up day.
     function dayLabel(ts, now) {
-      if (!ts || !isFinite(ts)) return '';
-      const d = new Date(ts), n = now || new Date();
+      // A save time is a positive number of milliseconds (or digits of one); anything else shows no day.
+      const ms = typeof ts === 'string' && /^\d+$/.test(ts) ? Number(ts) : ts;
+      if (typeof ms !== 'number' || !isFinite(ms) || ms <= 0) return '';
+      const d = new Date(ms), n = now || new Date();
+      if (isNaN(d.getTime())) return '';
       const days = Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
       if (days === 0) return 'Today';
       if (days === 1) return 'Yesterday';
@@ -3105,14 +3109,17 @@ window.addEventListener('storage', e => {
       const showEvery = q || actCat || onTab || (showAll.tx && !PHONE_MQ.matches);
       const visible = showEvery ? filtered : filtered.slice(0, phoneHome ? HOME_TX_PREVIEW : TX_PREVIEW);
       // Like Bills: tap a row to edit it (no pencil). A row that is still saving can't be edited yet.
-      document.getElementById('txListContainer').innerHTML = visible.map(r => `
+      const now = new Date();
+      document.getElementById('txListContainer').innerHTML = visible.map(r => {
+        const day = dayLabel(r.clientTs, now);
+        return `
         <${r.pending ? 'div' : 'button'} ${r.pending ? '' : `type="button" data-action="openEditTxForRow" data-acct="${esc(r.acct)}" data-row="${r.row}" aria-label="Edit ${esc(displayName(r.desc))}, ${fmtSigned(r.amount)}, ${accountCard(r.acct).name}"`}
              class="tx-row w-[calc(100%+0.75rem)] text-left py-2.5 px-1.5 -mx-1.5 min-h-[48px] rounded-lg flex items-center justify-between gap-2 text-sm transition ${r.pending ? 'opacity-60' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer'}">
           <span class="flex items-center gap-3 min-w-0">
             ${getBankLogo(r.acct)}
             <span class="min-w-0 flex flex-col -my-px">
               <span class="font-medium text-slate-800 dark:text-slate-100 truncate">${esc(displayName(r.desc))}</span>
-              ${dayLabel(r.clientTs) ? `<span class="tx-day text-[11px] leading-[14px] font-medium text-slate-500 dark:text-slate-400 truncate">${dayLabel(r.clientTs)}</span>` : ''}
+              ${day ? `<span class="tx-day text-[11px] leading-[14px] font-medium text-slate-500 dark:text-slate-400 truncate">${day}</span>` : ''}
             </span>
           </span>
           <span class="flex items-center gap-2 shrink-0">
@@ -3120,7 +3127,7 @@ window.addEventListener('storage', e => {
             ${r.pending ? SAVING_TAG : ''}
           </span>
         </${r.pending ? 'div' : 'button'}>
-      `).join('') + (actCat && !visible.length ? '<p class="py-3 text-sm text-slate-500 dark:text-slate-400 text-center">Nothing in this category matches.</p>' : '')
+      `; }).join('') + (actCat && !visible.length ? '<p class="py-3 text-sm text-slate-500 dark:text-slate-400 text-center">Nothing in this category matches.</p>' : '')
         + (q || actCat || onTab ? '' : phoneHome ? seeAllActivityBtn(filtered.length) : showMoreBtn('tx', filtered.length, TX_PREVIEW));
     }
 
