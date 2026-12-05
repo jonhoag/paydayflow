@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <!-- Styles are pre-built into tailwind.css (see build-css.js); the service worker keeps a copy for offline use. -->
-  <link rel="stylesheet" href="tailwind.css?v=6ae9def3ce">
+  <link rel="stylesheet" href="tailwind.css?v=5c3fa49af9">
   <style>
     /* Inter, served from this site (SIL Open Font License: fonts/OFL.txt): one variable file per set of characters,
        fetched only when the page uses them. Text shows in the fallback font until it arrives. */
@@ -58,9 +58,13 @@
     .dark #syncBtn[data-sync="synced"] { color: #34D399; }
     .dark #syncBtn[data-sync="busy"], .dark #syncBtn[data-sync="waiting"] { color: #FBBF24; }
     .dark #syncBtn[data-sync="failed"] { color: #FB7185; }
+    /* Section fold arrows (Bills, Owed, Activity): a chevron that points up while the section is open and down while it is folded; its look follows aria-expanded (setSectionOpen). */
+    .fold-chev { stroke-width: 2.5; transition: transform .15s; }
+    .fold-btn[aria-expanded="false"] .fold-chev { transform: rotate(180deg); }
+    @media (prefers-reduced-motion: reduce) { .fold-chev { transition: none; } }
     /* The Activity filter button shows when its filters are open (its look follows aria-expanded, see renderTxFilterUi). */
-    #txFilterBtn[aria-expanded="true"] { color: #059669; background: rgba(16, 185, 129, 0.12); }
-    .dark #txFilterBtn[aria-expanded="true"] { color: #34D399; background: rgba(16, 185, 129, 0.16); }
+    #txFilterBtn[aria-expanded="true"], #bfBtn[aria-expanded="true"] { color: #059669; background: rgba(16, 185, 129, 0.12); }
+    .dark #txFilterBtn[aria-expanded="true"], .dark #bfBtn[aria-expanded="true"] { color: #34D399; background: rgba(16, 185, 129, 0.16); }
     /* "Owed": Home on a phone shows a short summary per person; the Owed tab (and desktop) shows every item. */
     .owed-summary, .act-title-tab, #actSpend { display: none; }
     @media (max-width: 1023px) {
@@ -96,12 +100,28 @@
     /* A card tile you can tap to pay it off: the › shows only while it can be paid, and a mouse over it lights the edge. */
     .pay-tile:disabled .pay-cue { display: none; }
     /* The Spending sheet's Year side gets more room on wider screens (the unfolded phone, a computer). */
+    /* One sheet height for This month and Year, so the sheet does not jump when you switch. */
+    #spendModal [role="dialog"]{ min-height: min(700px, 90vh); }
     @media (min-width:640px){ #spendModal [role="dialog"].yr-wide{ max-width: 42rem; } }
     @media (min-width:1024px){ #spendModal [role="dialog"].yr-wide{ max-width: 60rem; } }
     .pay-tile:disabled { cursor: default; }
     @media (hover: hover) {
       .pay-tile:not(:disabled):hover { border-color: #94A3B8; }
       .dark .pay-tile:not(:disabled):hover { border-color: #475569; }
+    }
+    /* Unfolded foldable (touch, 700-1023px wide, under 700px tall): Money Left is one row, so more bills fit above the bottom bar.
+       Label, amount and "a day" text sit on one text baseline. pointer:coarse keeps a short desktop window as it was; 700px keeps a
+       narrow short phone (landscape) on the stacked card. 1023px is PHONE_MQ's line in app.js. This is the only place #heroNote is
+       hidden. The "after cards and bills" note does not show here. */
+    @media (max-height: 700px) and (min-width: 700px) and (max-width: 1023px) and (pointer: coarse) {
+      #heroSection { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+      .hero-top { flex: 0 0 auto; }
+      .hero-text { display: flex; align-items: baseline; gap: 12px; }
+      #heroNote { display: none; }
+      #kpiSurplus { font-size: 30px; line-height: 1.1; margin-top: 0; }
+      #dailyStrip { margin: 0; padding: 0; border-top-width: 0; gap: 8px; align-items: baseline; }
+      /* the dot between the two parts shows only when both have text (payday day: just "Payday today") */
+      #dailyLeft:not(:empty) + #dailyPayday:not(:empty)::before { content: '\00b7'; margin-right: 8px; }
     }
     /* Phone bottom bar acts as real views: Home shows everything, the other tabs show one section. */
     @media (max-width: 1023px) {
@@ -112,6 +132,10 @@
       body[data-view="budgets"] #chevBudgets, body[data-view="pending"] #chevPending, body[data-view="activity"] #chevActivity { display: none; }
       /* Home shows the latest few spends with no filters; the Activity tab has the filters (see renderTransactions). */
       body:not([data-view="activity"]) #txFilterPanel, body:not([data-view="activity"]) #txFilterBtn { display: none; }
+      /* Bills is the other way round: Home keeps its chips; only the Bills tab folds them behind #bfBtn (renderBudFilterUi hides #bfPanel then). */
+      #bfPanel { display: block; }
+      body[data-view="budgets"] #bfPanel.hidden { display: none; }
+      body:not([data-view="budgets"]) #bfBtn, body:not([data-view="budgets"]) #bfActive { display: none; }
       /* space-y-3 still spaces the list from those hidden filters, so take that gap away. */
       body:not([data-view="activity"]) #txListContainer { margin-top: 0; }
     }
@@ -125,7 +149,8 @@
     }
     /* The desktop has room for the Activity filters, so they always show there and need no button. */
     @media (min-width: 1024px) {
-      #txFilterBtn, #txActive { display: none; }
+      #txFilterBtn, #txActive, #bfBtn, #bfActive { display: none; }
+      #bfPanel { display: block; }
       #txFilterPanel { display: block; }
       #mainGrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; }
       #sec_budgets { grid-column: 1; grid-row: 1; }
@@ -286,8 +311,8 @@
 
       <!-- 1. HERO BANNER AT VERY TOP: MONEY LEFT -->
       <section id="heroSection" class="rounded-2xl p-5 bg-emerald-50 border border-emerald-200 text-emerald-950 dark:bg-[#0E1E1A] dark:border-emerald-900 dark:text-emerald-50">
-        <div class="flex items-center justify-between gap-3">
-          <div class="min-w-0">
+        <div class="hero-top flex items-center justify-between gap-3">
+          <div class="hero-text min-w-0">
             <div class="flex items-center gap-2">
               <span class="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Money Left</span>
               <span id="simBadge" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold">What-If</span>
@@ -346,9 +371,12 @@
                 <button id="btnAddBill" data-action="openBudgetForm" class="hit text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 rounded-lg whitespace-nowrap">
                   ＋ Add
                 </button>
-                <button data-action="toggleSection" data-arg="budgets" id="chevBudgets" aria-label="Bills" aria-controls="budgetsBody" aria-expanded="true" class="hit w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center text-xs">
-                  ▾
+                <!-- Phone Bills tab: the filter chips fold away behind this (see toggleBudFilters) -->
+                <button data-action="toggleBudFilters" id="bfBtn" aria-label="Filter bills" aria-controls="bfPanel" aria-expanded="false" class="hit w-11 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                  <span data-icon="filter" data-class="w-[18px] h-[18px]"></span>
                 </button>
+                <!-- Fold arrow: keep the three (Bills, Owed, Activity) identical apart from id, label and controls -->
+                <button data-action="toggleSection" data-arg="budgets" id="chevBudgets" aria-label="Bills" aria-controls="budgetsBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
               </div>
             </div>
 
@@ -362,8 +390,10 @@
                 </div>
               </div>
 
+              <!-- With the filters folded away (phone Bills tab), each one still on shows here; tap it to clear it -->
+              <div id="bfActive" class="hidden flex flex-wrap gap-2"></div>
               <!-- Filter Chips -->
-              <div><div class="chip-row flex gap-1.5 text-xs font-semibold overflow-x-auto">
+              <div id="bfPanel"><div class="chip-row flex gap-1.5 text-xs font-semibold overflow-x-auto">
                 <button data-action="setBudFilter" data-arg="all" id="bf_all" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900">All</button>
                 <button data-action="setBudFilter" data-arg="recurring" id="bf_recurring" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="repeat" data-class="w-3 h-3"></span>Monthly</span></button>
                 <button data-action="setBudFilter" data-arg="events" id="bf_events" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="sparkle" data-class="w-3 h-3"></span>One-off</span></button>
@@ -399,9 +429,8 @@
                 <span class="inline-flex items-center gap-1">
                   <span data-icon="check" data-class="w-3.5 h-3.5"></span>All paid back</span>
               </button>
-              <button data-action="toggleSection" data-arg="pending" id="chevPending" aria-label="Owed" aria-controls="pendingBody" aria-expanded="true" class="hit w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center text-xs">
-                ▾
-              </button>
+              <!-- Fold arrow: keep identical to the Bills and Activity ones -->
+              <button data-action="toggleSection" data-arg="pending" id="chevPending" aria-label="Owed" aria-controls="pendingBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
             </div>
           </div>
 
@@ -429,9 +458,8 @@
               <button data-action="toggleTxFilters" id="txFilterBtn" aria-label="Filter activity" aria-controls="txFilterPanel" aria-expanded="false" class="hit w-11 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
                 <span data-icon="filter" data-class="w-[18px] h-[18px]"></span>
               </button>
-              <button data-action="toggleSection" data-arg="activity" id="chevActivity" aria-label="Activity" aria-controls="activityBody" aria-expanded="true" class="hit w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center text-xs">
-                ▾
-              </button>
+              <!-- Fold arrow: keep identical to the Bills and Owed ones -->
+              <button data-action="toggleSection" data-arg="activity" id="chevActivity" aria-label="Activity" aria-controls="activityBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
             </div>
           </div>
 
@@ -483,19 +511,20 @@
   <!-- SPENDING SUMMARY DIALOG -->
   <div id="spendModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4" data-action="closeSpendModal" data-backdrop>
     <div role="dialog" aria-modal="true" aria-labelledby="spendTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3 shadow-2xl border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between">
+      <!-- One row: This month | Year on the left, Mine | Total (also used by the Activity tab: setSpendView) then Close on the right. -->
+      <div class="flex items-center gap-1.5">
         <h3 id="spendTitle" class="sr-only">Spending</h3>
         <!-- This month or Year (renderSpend) -->
-        <div role="group" aria-label="Spending for" class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-sm font-semibold">
-          <button data-action="setSpendTab" data-arg="month" id="stab_month" aria-pressed="true" class="hit px-3 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">This month</button>
-          <button data-action="setSpendTab" data-arg="year" id="stab_year" aria-pressed="false" class="hit px-3 py-1 rounded-lg text-slate-500 dark:text-slate-400">Year</button>
+        <div role="group" aria-label="Spending for" class="shrink-0 flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+          <button data-action="setSpendTab" data-arg="month" id="stab_month" aria-pressed="true" class="hit px-2 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">This month</button>
+          <button data-action="setSpendTab" data-arg="year" id="stab_year" aria-pressed="false" class="hit px-2 py-1 rounded-lg text-slate-500 dark:text-slate-400">Year</button>
         </div>
-        <button data-action="closeSpendModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
-      </div>
-      <!-- Mine (your share of each spend) or Total (the cards as charged): also used by the Activity tab (setSpendView) -->
-      <div role="group" aria-label="Show" class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit text-xs font-semibold">
-        <button data-action="setSpendView" data-arg="mine" id="sv_mine" aria-pressed="true" class="hit px-3 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Mine</button>
-        <button data-action="setSpendView" data-arg="total" id="sv_total" aria-pressed="false" class="hit px-3 py-1 rounded-lg text-slate-500 dark:text-slate-400">Total</button>
+        <!-- Mine (your share of each spend) or Total (the cards as charged) -->
+        <div role="group" aria-label="Show" class="ml-auto shrink-0 flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+          <button data-action="setSpendView" data-arg="mine" id="sv_mine" aria-pressed="true" class="hit px-2 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Mine</button>
+          <button data-action="setSpendView" data-arg="total" id="sv_total" aria-pressed="false" class="hit px-2 py-1 rounded-lg text-slate-500 dark:text-slate-400">Total</button>
+        </div>
+        <button data-action="closeSpendModal" aria-label="Close" class="hit w-10 h-10 -mr-3 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
       <div id="spendBody" class="space-y-4"></div>
     </div>
@@ -934,6 +963,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=bf8c7d749d"></script>
-  <script src="app.js?v=9e2e7215bb"></script>
+  <script src="app.js?v=fbd754d29d"></script>
 </body>
 </html>
