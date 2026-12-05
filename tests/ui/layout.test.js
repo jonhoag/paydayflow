@@ -48,7 +48,9 @@ uiSuite(async ({ open, step }) => {
       assert.deepStrictEqual(found, []);
     });
     await step(`${w}px: the changed labels each fit on one line`, async () => {
-      const sels = ['#budLeftVal', '#heroNote', '#sumPending', '#budClearedCount', '#txListContainer > button:not(.tx-row)', '.owed-summary .text-xs'];
+      // (The one-row hero of an unfolded foldable, short and touch, drops the note on purpose: see ui-polish.test.js.)
+      const oneRowHero = await page.evaluate(() => matchMedia('(max-height: 700px) and (min-width: 600px) and (max-width: 1023px) and (pointer: coarse)').matches);
+      const sels = ['#budLeftVal', ...(oneRowHero ? [] : ['#heroNote']), '#sumPending', '#budClearedCount', '#txListContainer > button:not(.tx-row)', '.owed-summary .text-xs'];
       await page.evaluate(() => { markBudgetPaid(state.budgets.find(b => Number(b.amount) < 0).row); });
       await page.waitForFunction(() => !state.budgets.some(b => b.pending));
       let lines = await lineCounts(page, sels.concat('#paidFold summary > span:first-child'));

@@ -10,7 +10,7 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel'];
 const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
@@ -33,7 +33,7 @@ vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t =
 vm.runInContext("const MUTED = 'm', STRONG = 's'; const esc = x => String(x); const monthLabel = m => m; const catAmt = (r, c) => r.cats[c];", sandbox);
 vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
-const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError } = sandbox.api;
+const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
@@ -340,6 +340,33 @@ test('"  Amex   CC Payment " and "Credit Card Payment" are skipped; "Gym payment
   assert.ok(SPEND_SKIP.test(spendKey('  Amex   CC Payment ')));
   assert.ok(SPEND_SKIP.test(spendKey('Card payment')) && SPEND_SKIP.test(spendKey('Credit card payment')));
   assert.ok(!SPEND_SKIP.test(spendKey('Gym payment')));
+});
+
+// ---- dayLabel: the faint day under a spend's name in Activity ----
+// "now" is Thursday 3 December 2026, 15:30 in this machine's own time (the function works in the device's time).
+const NOW = new Date(2026, 11, 3, 15, 30);
+const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
+test('a spend saved today reads "Today", whatever the hour, and one from just after midnight too', () => {
+  assert.strictEqual(dayLabel(at(2026, 12, 3, 0, 5), NOW), 'Today');
+  assert.strictEqual(dayLabel(at(2026, 12, 3, 15, 29), NOW), 'Today');
+});
+test('the day before reads "Yesterday", even 23:59 against a 00:01 clock', () => {
+  assert.strictEqual(dayLabel(at(2026, 12, 2, 23, 59), NOW), 'Yesterday');
+  assert.strictEqual(dayLabel(at(2026, 12, 2, 0, 1), new Date(2026, 11, 3, 0, 1)), 'Yesterday');
+});
+test('older days read like "Wed 2 Dec": three-letter weekday, day without a leading 0, three-letter month', () => {
+  assert.strictEqual(dayLabel(at(2026, 12, 1), NOW), 'Tue 1 Dec');
+  assert.strictEqual(dayLabel(at(2026, 11, 20), NOW), 'Fri 20 Nov');
+});
+test('September is "Sep", never "Sept"', () => assert.strictEqual(dayLabel(at(2026, 9, 9), NOW), 'Wed 9 Sep'));
+test('a day in an earlier year says the year; this year does not', () => {
+  assert.strictEqual(dayLabel(at(2025, 12, 30), NOW), 'Tue 30 Dec 2025');
+  assert.strictEqual(dayLabel(at(2026, 1, 1), NOW), 'Thu 1 Jan');
+  assert.strictEqual(dayLabel(at(2025, 12, 3), NOW), 'Wed 3 Dec 2025', 'a year ago to the day is not "this year"');
+});
+test('across New Year: 31 Dec is "Yesterday" on 1 Jan', () => assert.strictEqual(dayLabel(at(2026, 12, 31), new Date(2027, 0, 1, 9, 0)), 'Yesterday'));
+test('no save time (0, null, undefined, NaN) shows no day: nothing is made up', () => {
+  for (const v of [0, null, undefined, NaN]) assert.strictEqual(dayLabel(v, NOW), '');
 });
 
 // ---- net.js: a failed Year read (F10), and a sign-in failure on a save (F5) ----
