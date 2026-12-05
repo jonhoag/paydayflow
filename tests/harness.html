@@ -65,21 +65,39 @@
     db.amex.push({ row: 7, desc: '__proto__', amount: -6 }, { row: 8, desc: 'constructor', amount: -7 });
   }
   const MONTH_LIST = q.get('evil') ? [MONTH, MONTH2, EVIL_MONTH] : [MONTH, MONTH2];
+  // What Start New Month writes in the first rows of a new month, by role. The backend keeps its own words (private, in
+  // NEW_MONTH_LABELS); tests/private/mock-behaviour.test.js compares the rows by role, and that the roles are the same.
+  const NEW_MONTH_LABELS = { pay: 'paycheck', toSavings: 'me to savings', savings: 'my savings' };
+  // The Spending categories the backend accepts (SPEND_CATEGORIES in Code.js; the same test compares them).
+  const SPEND_CATEGORIES = ['Groceries', 'Eating out', 'Transport', 'Bills & subscriptions', 'Shopping', 'Travel', 'Entertainment', 'Health', 'Other'];
   // The names the backend sends with every reply (the real ones live only in the private backend).
   const CONFIG = q.get('noconfig') ? null
-    : { people: ['kim', 'lee', 'robin', 'sam', 'jo'], quickSplit: 'kim', spendWords: { 'Entertainment': ['bowling'] }, mySavings: ['my savings'] };
+    : { people: ['kim', 'lee', 'robin', 'sam', 'jo'], quickSplit: 'kim', spendWords: { 'Entertainment': ['bowling'] }, mySavings: [NEW_MONTH_LABELS.savings] };
   const sum = a => +a.reduce((t, x) => t + Number(x.amount || 0), 0).toFixed(2);
   // Like the server's add-times: kept per month by account|row for every add and move (dropped on delete), and sent
   // as each row's clientTs. Rows put straight into the pretend sheet have none, like rows typed into the real one.
   const times = new Map();
   const timesOf = d => { if (!times.has(d)) times.set(d, {}); return times.get(d); };
-  // A new entry in a month's next row of that account, with its add-time; "need" (owed) only on Nationwide.
-  const pushRow = (d, acct, desc, amount, need, ts) => {
-    const row = nextRow(d[acct]);
+  // The accounts, and a month's "start" row (the opening balances; entries go below it): the first of the top 10 rows
+  // that says "start", else row 4. Like the backend (startRowIn_), a row is only ever the one below it or further down.
+  const ACCT_KEYS = ['checking', 'marcus', 'barclays', 'amex'];
+  const startRowOf = d => { const s = d.checking.find(r => r.row <= 10 && String(r.desc).trim().toLowerCase() === 'start'); return s ? s.row : 4; };
+  // The first free row of an account below the start row, skipping the rows in `claimed` ("acct|row": rows already given out in this save).
+  const freeRow = (d, acct, claimed) => {
+    for (let r = startRowOf(d) + 1; r <= TX_MAX_ROW; r++) {
+      if (!d[acct].some(x => x.row === r) && !(claimed && claimed.has(acct + '|' + r))) { if (claimed) claimed.add(acct + '|' + r); return r; }
+    }
+    throw new Error('This month has no empty rows left for that account.');
+  };
+  // A new entry in the first free row of that account, with its add-time; "need" (owed) only on Nationwide.
+  const putRow = (d, acct, row, desc, amount, need, ts) => {
     d[acct].push({ row, desc, amount, ...(acct === 'checking' ? { need: !!need } : {}) });
     timesOf(d)[acct + '|' + row] = ts;
   };
-  const rev = (arr, acct, d) => arr.slice().reverse().map(r => ({ ...r, acct, clientTs: timesOf(d)[acct + '|' + r.row] || 0 }));
+  const pushRow = (d, acct, desc, amount, need, ts) => putRow(d, acct, freeRow(d, acct), desc, amount, need, ts);
+  // The newest row (the highest row number) first. (The real backend puts the "start" row first and the rest newest first; the
+  // screen tests take the first row of an account to be a spend, so this keeps "start" last. mock-behaviour.test.js ignores where "start" sits.)
+  const rev = (arr, acct, d) => arr.slice().sort((a, b) => a.row - b.row).reverse().map(r => ({ ...r, acct, clientTs: timesOf(d)[acct + '|' + r.row] || 0 }));
   function snapshot(d = db, name = MONTH) {
     const nCA = sum(d.checking), amex = sum(d.amex), barclays = sum(d.barclays);
     const budgetRem = sum(d.budgets);
@@ -88,29 +106,54 @@
       sheetUrl: '#', availableMonths: MONTH_LIST, activeMonth: name,
       checking: rev(d.checking, 'checking', d), marcus: rev(d.marcus, 'marcus', d),
       barclays: rev(d.barclays, 'barclays', d), amex: rev(d.amex, 'amex', d),
-      budgets: JSON.parse(JSON.stringify(d.budgets)),
+      budgets: JSON.parse(JSON.stringify(d.budgets.slice().sort((a, b) => a.row - b.row))),
       summary: { nCA, mSAV: sum(d.marcus), amex, barclays, budgetRem, checkingExpected: +(nCA + budgetRem).toFixed(2), eomSavingsJ: +(nCA + budgetRem + amex + barclays).toFixed(2) }
     };
   }
-  const nextRow = arr => Math.max(3, ...arr.map(r => r.row)) + 1;
   // Refusals carry a code, like the real server's (ERROR CODES in Code.js; tests/private/mock-contract.test.js checks the
   // list matches). MOCK.failWith and MOCK.authError are { code, error }, or just words, which are sent as ERROR.
   const ERROR_CODES = ['AUTH_REQUIRED', 'AUTH_EXPIRED', 'AUTH_FAILED', 'AUTH_THROTTLED', 'AUTH_PASSKEY_UNKNOWN', 'AUTH_PASSKEY_PENDING',
     'FORBIDDEN', 'AUTH_UNAVAILABLE', 'BUSY', 'STALE', 'SAVED_NO_STATE', 'EXISTS', 'REAUTH', 'SHARE_PAID_BACK'];
-  const coded = (code, error) => Object.assign(new Error(error), { code });
   const refusal = f => {
     const r = f && typeof f === 'object' ? { ok: false, code: f.code || 'ERROR', error: f.error || f.message } : { ok: false, code: 'ERROR', error: f };
     if (r.code !== 'ERROR' && !ERROR_CODES.includes(r.code)) throw new Error('The test server was given a code the backend never sends: ' + r.code);
     return r;
   };
 
-  // Like the real server: refuse a change to a row that no longer holds what the page expected. Bills are named by
-  // `name`, everything else by `desc`.
-  const checkExpect = (it, p, key = 'desc') => {
-    if (p.expect && (!it || it[key] !== p.expect[key] || Math.abs(it.amount - p.expect.amount) >= 0.005)) {
-      throw coded('STALE', 'This entry was changed on another device.');
-    }
+  // The limits the backend puts on what it is sent (MAX_AMOUNT, TX_MAX_ROW in Code.js).
+  const MAX_AMOUNT = 1000000, TX_MAX_ROW = 250;
+  const coded = (code, error) => Object.assign(new Error(error), { code });
+  // The backend's input checks (money_, pennies_, text_): what the page sends passes; anything else is refused before anything is written.
+  const money_ = (v, what) => {
+    const n = typeof v === 'string' ? Number(v.trim()) : Number(v);
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean' || !isFinite(n) || Math.abs(n) > MAX_AMOUNT) throw new Error('Invalid ' + (what || 'amount') + '.');
+    return +n.toFixed(2);
   };
+  const pennies_ = (v, what) => { const n = money_(v, what); if (n === 0 && Math.abs(Number(v)) >= 1e-9) throw new Error('Invalid ' + (what || 'amount') + ': less than a penny.'); return n; };
+  const text_ = (v, what) => { const s = String(v == null ? '' : v).trim(); if (!s || s.length > 200) throw new Error('Invalid ' + (what || 'description') + '.'); return s; };
+  // A share's person: one word, and never a name the sheet uses for its own rows.
+  const splitPerson_ = v => { const raw = String(v == null ? '' : v); if (/\s/.test(raw) || ['savings', 'marcus'].includes(raw.toLowerCase())) throw new Error('Invalid split name.'); return text_(raw, 'split name'); };
+  // Like the real server: refuse a change to a row that no longer holds what the page expected (STALE). The page always
+  // says what it expects, so a change that doesn't is refused the same way. Entries are named by desc, bills by name.
+  const STALE_ENTRY = 'This entry was changed on another device.';
+  const checkExpect = (it, p, key = 'desc') => {
+    const e = p.expect;
+    const same = !!e && !!it && String(it[key]).trim() === String(e[key] == null ? '' : e[key]).trim() && Math.abs(it.amount - Number(e.amount || (key === 'name' ? 0 : NaN))) < 0.005;
+    if (!same) throw coded('STALE', STALE_ENTRY);   // (the backend words a bill's as "This bill ..."; the page goes by the code)
+  };
+  // The account's rows and a row below the start row, as the backend checks them (acctCols_, txRowBelow_).
+  const acctRows = (d, acct) => { if (!ACCT_KEYS.includes(acct)) throw new Error('Unknown account.'); return d[acct]; };
+  const txRow = (d, row) => { const r = Number(row); if (!Number.isInteger(r) || r <= startRowOf(d) || r > TX_MAX_ROW) throw new Error('Invalid row.'); return r; };
+  // Bills sit in two blocks of rows (the sheet's Money Left box is in between).
+  const BILL_BLOCKS = [{ startRow: 4, endRow: 32 }, { startRow: 40, endRow: 80 }];
+  const billRow = row => { const r = Number(row); if (!Number.isInteger(r) || !BILL_BLOCKS.some(b => r >= b.startRow && r <= b.endRow)) throw new Error('Invalid bill row.'); return r; };
+  const freeBillRow = d => {
+    for (const b of BILL_BLOCKS) for (let r = b.startRow; r <= b.endRow; r++) if (!d.budgets.some(x => x.row === r)) return r;
+    throw new Error('There is no room for another bill this month. Delete an old one first.');
+  };
+  // The sheet a request names. A write to one that doesn't exist is refused; a read of one falls back to the newest month.
+  const SHEET_WRITES = ['addCardPayment', 'addTransactionBundle', 'addIOwe', 'editSpendSplit', 'editOrMoveTransaction', 'deleteTransactionRow',
+    'toggleNeedFlag', 'settleAllNeeds', 'updateBudgetRow', 'saveBudgetItem', 'deleteBudgetItem', 'startNewMonth'];
 
   const MOCK = window.MOCK = {
     latency: Number(q.get('latency') || 300),
@@ -131,7 +174,7 @@
     categoryChoices: {},  // the mock server's saved Spending category choices
     yearSummaries: {},    // month name -> the summary saved for the Year view (the real one keeps them on a hidden "_Year" tab)
     calls: [],            // log of { action, payload, start, end }
-    db, db2, dbs, snapshot, MONTH, MONTH2,
+    db, db2, dbs, snapshot, MONTH, MONTH2, newMonthLabels: NEW_MONTH_LABELS, spendCategories: SPEND_CATEGORIES,
     monthList: MONTH_LIST, // the tabs the server lists (a test can add months)
     makeToken,
     gsiCallback: null,
@@ -142,146 +185,200 @@
   const seenClientIds = new Set();
   // Like the server: true for a repeat of something already saved (same clientId); otherwise remembers the id.
   const repeatOfSaved = p => { if (!p.clientId) return false; if (seenClientIds.has(p.clientId)) return true; seenClientIds.add(p.clientId); return false; };
-  // A new spend (or card payment) saved as the server saves it.
-  function saveSpend(p, d, n) {
+  // A new spend (or card payment) saved as the server saves it. Everything is checked first; a card payment (addCardPayment)
+  // is only ever money in on Amex or Barclays, more than £0, out of another account, never split.
+  function saveSpend(p, d, n, isCardPayment) {
+    acctRows(d, p.account);
+    const merchant = text_(p.merchant, 'description'), gross = Math.abs(pennies_(p.grossAmount, 'amount'));
+    const shares = readShares(p);
+    const payFrom = isCardPayment ? String(p.payFrom || '') : null;
+    if (isCardPayment) {
+      if (!['amex', 'barclays'].includes(p.account)) throw new Error('Only a card can be paid off.');
+      if (!ACCT_KEYS.includes(payFrom) || payFrom === p.account) throw new Error('Unknown account to pay from.');
+      if (!p.isRefund || !(gross > 0) || shares.mAmt > 0 || shares.splits.length) throw new Error('A card payment is money in on the card, more than £0, with no split.');
+    } else if (p.payFrom != null && p.payFrom !== '') throw new Error('A card payment is sent as addCardPayment.');
     // `need` (Undo of a deleted owed row) ticks the spend's own row, on Nationwide only, never on a card payment.
-    if (p.need === true && (p.account !== 'checking' || p.payFrom)) throw new Error('Only a Nationwide spend can be marked as owed.');
+    if (p.need === true && (p.account !== 'checking' || isCardPayment)) throw new Error('Only a Nationwide spend can be marked as owed.');
+    if (p.iOwe != null && p.iOwe !== false) throw new Error('An I owe is sent as addIOwe.');
     // Like the server, a repeat of a spend already saved (same clientId) is ignored.
     if (repeatOfSaved(p)) return snapshot(d, n);
     // Like the server: the spend on its card (and a payment's other half out of payFrom); a savings share as a Marcus
     // row and a "savings" Nationwide row; each person's share as "<person> <shop>" (owed to you on a spend, by you on a refund).
-    const now = Date.now(), sign = p.isRefund ? -1 : 1;
-    const add = (...a) => pushRow(d, ...a);
-    add(p.account, p.merchant, -sign * money(p.grossAmount), p.need === true, now);
-    if (p.payFrom) add(p.payFrom, p.merchant, -money(p.grossAmount), false, now - 1);
-    shareRows(p.merchant, sign, p).forEach(s => add(s.acct, s.desc, s.amount, s.need, now - s.back));
+    // Every row is claimed first, from the rows as they were, then they are all written.
+    const now = Date.now(), sign = p.isRefund ? -1 : 1, claimed = new Set();
+    const rows = [{ acct: p.account, desc: merchant, amount: p.isRefund ? gross : -gross, need: p.need === true, ts: now }];
+    if (payFrom) rows.push({ acct: payFrom, desc: merchant, amount: -gross, need: false, ts: now - 1 });
+    shareRows(merchant, sign, shares).forEach(s => rows.push({ acct: s.acct, desc: s.desc, amount: s.amount, need: s.need, ts: now - s.back }));
+    rows.forEach(r => { r.row = freeRow(d, r.acct, claimed); });
+    rows.forEach(r => putRow(d, r.acct, r.row, r.desc, r.amount, r.need, r.ts));
     return snapshot(d, n);
   }
-  const money = x => +Math.abs(Number(x) || 0).toFixed(2);
-  // The share rows of a spend (sign 1 on money out, -1 on money in), and how far before the spend's time each is stamped.
-  function shareRows(merchant, sign, p) {
-    const out = [], mAmt = money(p.marcusShare);
-    if (mAmt > 0) {
-      out.push({ acct: 'marcus', desc: merchant, amount: -sign * mAmt, need: false, back: 1 });
-      out.push({ acct: 'checking', desc: 'savings ' + merchant, amount: sign * mAmt, need: !!p.markNeed, back: 2 });
+  // How far before the spend's time each share is stamped (SHARE_TS_BACK in Code.js: marcus 1, savings 2, person 3 + its place).
+  const SHARE_TS_BACK = { marcus: 1, savings: 2, person: 3 };
+  // The share rows of a spend (sign 1 on money out, -1 on money in): shares = { mAmt, splits: [{ person, amount, need }], markNeed }.
+  function shareRows(merchant, sign, shares) {
+    const out = [];
+    if (shares.mAmt > 0) {
+      out.push({ acct: 'marcus', desc: merchant, amount: -sign * shares.mAmt, need: false, back: SHARE_TS_BACK.marcus });
+      out.push({ acct: 'checking', desc: 'savings ' + merchant, amount: sign * shares.mAmt, need: !!shares.markNeed, back: SHARE_TS_BACK.savings });
     }
-    (p.splits || []).filter(sp => sp && Number(sp.amount) > 0)   // a share of 0 or less is left out
-      .forEach((sp, i) => out.push({ acct: 'checking', desc: String(sp.person).trim().toLowerCase() + ' ' + merchant, amount: +(sign * money(sp.amount)).toFixed(2), need: !!sp.need, back: 3 + i }));
+    shares.splits.forEach((sp, i) => out.push({ acct: 'checking', desc: sp.person.toLowerCase() + ' ' + merchant, amount: +(sign * sp.amount).toFixed(2), need: !!sp.need, back: SHARE_TS_BACK.person + i }));
     return out;
+  }
+  // The shares of a split as the page sends them (the backend's readShares_).
+  const readShares = p => ({
+    mAmt: p.marcusShare ? Math.abs(money_(p.marcusShare, 'savings share')) : 0,
+    splits: (Array.isArray(p.splits) ? p.splits : []).filter(sp => sp && Number(sp.amount) > 0).map(sp => ({ person: splitPerson_(sp.person), amount: money_(sp.amount, 'split amount'), need: !!sp.need })).filter(sp => sp.amount > 0),
+    markNeed: p.markNeed
+  });
+  // A saved spend's own edit or move, checked and planned (the backend's planEntryEdit_): the row it must still be, and on a move the new
+  // account's row, claimed before anything else is.
+  function planEdit(p, d, claimed) {
+    const oldRows = acctRows(d, p.oldAcct);
+    acctRows(d, p.newAcct);
+    const row = txRow(d, p.row), newDesc = text_(p.newDesc, 'description'), newAmt = pennies_(p.newAmount, 'amount');
+    const it = oldRows.find(r => r.row === row);
+    checkExpect(it, p);
+    const moved = p.oldAcct !== p.newAcct;
+    return { it, row, newDesc, newAmt, moved, targetRow: moved ? freeRow(d, p.newAcct, claimed) : row, oldKey: p.oldAcct + '|' + row };
+  }
+  // Writes the spend's own edit: in place (a Nationwide entry keeps its Owed tick), or moved to its new row without one.
+  function applyEdit(p, d, e) {
+    e.it.desc = e.newDesc; e.it.amount = e.newAmt;
+    if (!e.moved) return;
+    d[p.oldAcct].splice(d[p.oldAcct].indexOf(e.it), 1);
+    e.it.row = e.targetRow;
+    if (p.newAcct === 'checking') e.it.need = false; else delete e.it.need;
+    d[p.newAcct].push(e.it);
   }
   const handlers = {
     getCachedSheetState: (p, d, n) => snapshot(d, n),
-    // Like the server: a card payment is money in on Amex or Barclays and the same out of payFrom, more than £0, never
-    // split; anything else is refused, writing nothing. Otherwise it is saved like a spend.
-    addCardPayment: (p, d, n) => {
-      if (!['amex', 'barclays'].includes(p.account) || !['amex', 'barclays', 'checking', 'marcus'].includes(p.payFrom) || p.payFrom === p.account
-        || !p.isRefund || !(Number(p.grossAmount) > 0) || Number(p.marcusShare) > 0 || (p.splits || []).length)
-        throw new Error('A card payment is money in on the card, more than £0, with no split.');
-      return saveSpend(p, d, n);
-    },
-    addTransactionBundle: (p, d, n) => {
-      if (p.payFrom) throw new Error('A card payment is sent as addCardPayment.');
-      if (p.iOwe) throw new Error('An I owe is sent as addIOwe.');
-      return saveSpend(p, d, n);
-    },
+    addCardPayment: (p, d, n) => saveSpend(p, d, n, true),
+    addTransactionBundle: (p, d, n) => saveSpend(p, d, n, false),
     // Like the server: someone paid and you owe them your share (grossAmount): one Nationwide row "<person> <what>",
     // minus your share, in Owed; no card row. A repeat of one already saved is ignored.
     addIOwe: (p, d, n) => {
-      const person = String(p.person || '').trim().toLowerCase();
-      if (!/^\S+$/.test(person) || person === 'savings' || person === 'marcus' || !(money(p.grossAmount) > 0)) throw new Error('An I owe needs a person and your share.');
+      const merchant = text_(p.merchant, 'description'), person = splitPerson_(p.person), amount = money_(p.grossAmount, 'amount');
+      if (!(amount > 0)) throw new Error('Invalid amount.');
       if (repeatOfSaved(p)) return snapshot(d, n);
-      pushRow(d, 'checking', person + ' ' + p.merchant, -money(p.grossAmount), true, Date.now());   // its own time: never another spend's share
+      pushRow(d, 'checking', person.toLowerCase() + ' ' + merchant, -amount, true, Date.now());   // its own time: never another spend's share
       return snapshot(d, n);
     },
     // Like the server: the spend edited (or moved) with its shares. Every old share is checked first (what it holds,
     // and its Owed tick: STALE); unchanged shares are kept as they are; one paid back (not ticked) that would change
-    // refuses the lot (SHARE_PAID_BACK); the rest are re-written. Times: spend T, Marcus T-1, savings T-2, person i T-3-i.
+    // refuses the lot (SHARE_PAID_BACK); the rest are re-used in place, then new rows claimed (all from the rows as they
+    // were), then rows left over cleared. Times: spend T, Marcus T-1, savings T-2, person i T-3-i.
     editSpendSplit: (p, d, n) => {
-      const it = d[p.oldAcct].find(r => r.row === Number(p.row));
-      checkExpect(it, p);
-      if (!it) return snapshot(d, n);
-      const olds = (p.oldShares || []).map(o => {
-        const r = (d[o.acct] || []).find(x => x.row === Number(o.row));
-        checkExpect(r, o);
-        if (o.acct === 'checking' && !!r.need !== !!(o.expect && o.expect.need)) throw coded('STALE', 'This entry was changed on another device.');
-        return { ...o, r };
+      const claimed = new Set(), e = planEdit(p, d, claimed);
+      const sent = Array.isArray(p.oldShares) ? p.oldShares : [];
+      if (sent.length > 12) throw new Error('Too many shares.');
+      const seen = [e.oldKey];
+      const old = sent.map(sh => {
+        if (!sh || !['checking', 'marcus'].includes(sh.acct)) throw new Error('Unknown account.');
+        const r = txRow(d, sh.row), key = sh.acct + '|' + r;
+        if (seen.includes(key)) throw new Error('A row was sent twice.');
+        seen.push(key);
+        const it = d[sh.acct].find(x => x.row === r);
+        checkExpect(it, sh);
+        if (sh.acct === 'checking' && !!it.need !== (sh.expect.need === true)) throw coded('STALE', STALE_ENTRY);
+        return { acct: sh.acct, row: r, it, desc: String(it.desc).trim(), amount: it.amount, need: sh.acct === 'checking' && !!it.need, taken: false };
       });
       // keepShares: the shares stay as they are; only their times follow the spend's.
-      let person = 0;
-      const back = o => o.acct === 'marcus' ? 1 : /^savings\s/i.test(o.r.desc) ? 2 : 3 + person++;
-      const wanted = p.keepShares === true ? olds.map(o => ({ acct: o.acct, desc: o.r.desc, amount: o.r.amount, back: back(o) }))
-        : shareRows(p.newDesc, Number(p.newAmount) < 0 ? 1 : -1, p), left = olds.slice(), kept = [], fresh = [];
-      wanted.forEach(w => {
-        const i = left.findIndex(o => o.acct === w.acct && o.r.desc === w.desc && Math.abs(o.r.amount - w.amount) < 0.005);
-        if (i > -1) kept.push({ w, o: left.splice(i, 1)[0] }); else fresh.push(w);
-      });
-      if (left.some(o => o.acct === 'checking' && !o.r.need)) throw coded('SHARE_PAID_BACK', "A share of this spend has been paid back, so who's paying can't be changed. Untick it under Paid back in Owed first.");
-      const ts = timesOf(d), T = (p.newAcct === p.oldAcct && ts[p.oldAcct + '|' + it.row]) || Date.now();
-      left.forEach(o => { d[o.acct].splice(d[o.acct].indexOf(o.r), 1); delete ts[o.acct + '|' + o.r.row]; });
-      kept.forEach(({ w, o }) => { ts[o.acct + '|' + o.r.row] = T - w.back; });
-      fresh.forEach(w => pushRow(d, w.acct, w.desc, w.amount, w.need, T - w.back));
-      it.desc = p.newDesc; it.amount = p.newAmount;
-      if (p.newAcct && p.newAcct !== p.oldAcct) {
-        d[p.oldAcct].splice(d[p.oldAcct].indexOf(it), 1);
-        delete ts[p.oldAcct + '|' + it.row];
-        it.row = nextRow(d[p.newAcct]);
-        d[p.newAcct].push(it);
+      let wanted, person = 0;
+      if (p.keepShares === true) {
+        if ((Array.isArray(p.splits) && p.splits.length) || Number(p.marcusShare) > 0) throw new Error('Kept shares come with no new split.');
+        wanted = old.map(o => { o.taken = true; return { acct: o.acct, desc: o.desc, amount: o.amount, need: o.need, back: o.acct === 'marcus' ? SHARE_TS_BACK.marcus : /^savings\s/i.test(o.desc) ? SHARE_TS_BACK.savings : SHARE_TS_BACK.person + person++, from: o, keep: true }; });
+      } else {
+        wanted = shareRows(e.newDesc, e.newAmt > 0 ? -1 : 1, readShares(p));
+        if (wanted.length > 12) throw new Error('Too many shares.');
+        if (wanted.length && e.newAmt === 0) throw new Error("A spend of £0 can't be split.");
+        const take = (w, same) => {
+          const o = old.find(x => !x.taken && x.acct === w.acct && (!same || (x.desc === w.desc && Math.abs(x.amount - w.amount) < 0.005)));
+          if (o) { o.taken = true; w.from = o; w.keep = same; }
+        };
+        wanted.forEach(w => take(w, true));   // wanted again exactly as it is: kept untouched
+        if (old.some(o => !o.taken && o.acct === 'checking' && !o.need)) throw coded('SHARE_PAID_BACK', "A share of this spend has been paid back, so who's paying can't be changed. Untick it under Paid back in Owed first.");
+        wanted.forEach(w => { if (!w.from) take(w, false); });   // then re-used in place, same account, in order
       }
-      ts[(p.newAcct || p.oldAcct) + '|' + it.row] = T;
+      const cleared = old.filter(o => !o.taken);
+      const rows = wanted.map(w => ({ ...w, row: w.from ? w.from.row : freeRow(d, w.acct, claimed) }));
+      // Written: the spend itself, shares re-used in place, new rows, then the rows left over cleared.
+      applyEdit(p, d, e);
+      rows.forEach(w => {
+        if (w.from && !w.keep) { w.from.it.desc = w.desc; w.from.it.amount = w.amount; if (w.acct === 'checking') w.from.it.need = !!w.need; }
+        else if (!w.from) putRow(d, w.acct, w.row, w.desc, w.amount, w.need, 0);
+      });
+      const ts = timesOf(d), t = !e.moved && Number.isFinite(ts[e.oldKey]) ? ts[e.oldKey] : Date.now();
+      cleared.forEach(o => { d[o.acct].splice(d[o.acct].indexOf(o.it), 1); delete ts[o.acct + '|' + o.row]; });
+      delete ts[e.oldKey];
+      ts[p.newAcct + '|' + e.targetRow] = t;
+      rows.forEach(w => { ts[w.acct + '|' + w.row] = t - w.back; });
       return snapshot(d, n);
     },
     editOrMoveTransaction: (p, d, n) => {
-      const it = d[p.oldAcct].find(r => r.row === Number(p.row));
-      checkExpect(it, p);
-      if (it) { it.desc = p.newDesc; it.amount = p.newAmount; }
-      if (it && p.newAcct && p.newAcct !== p.oldAcct) {   // a move: to the new account's next row, with a new time
-        d[p.oldAcct].splice(d[p.oldAcct].indexOf(it), 1);
-        delete timesOf(d)[p.oldAcct + '|' + it.row];
-        it.row = nextRow(d[p.newAcct]);
-        d[p.newAcct].push(it);
-        timesOf(d)[p.newAcct + '|' + it.row] = Date.now();
-      }
+      const e = planEdit(p, d, new Set());
+      applyEdit(p, d, e);
+      if (e.moved) { delete timesOf(d)[e.oldKey]; timesOf(d)[p.newAcct + '|' + e.targetRow] = Date.now(); }   // a move: to the new account's free row, with a new time
       return snapshot(d, n);
     },
     deleteTransactionRow: (p, d, n) => {
-      const i = d[p.acct].findIndex(r => r.row === Number(p.row));
-      checkExpect(d[p.acct][i], p);
-      if (i > -1) { delete timesOf(d)[p.acct + '|' + d[p.acct][i].row]; d[p.acct].splice(i, 1); }
+      const rows = acctRows(d, p.acct), row = txRow(d, p.row), it = rows.find(r => r.row === row);
+      checkExpect(it, p);
+      delete timesOf(d)[p.acct + '|' + row];
+      rows.splice(rows.indexOf(it), 1);
       return snapshot(d, n);
     },
     signOutEverywhere: () => ({ signedOutAt: Date.now() }),   // the page only needs it to go through
-    toggleNeedFlag: (p, d, n) => { const it = d.checking.find(r => r.row === Number(p.row)); checkExpect(it, p); if (it) it.need = !!p.setNeed; return snapshot(d, n); },
+    toggleNeedFlag: (p, d, n) => { const row = txRow(d, p.row), it = d.checking.find(r => r.row === row); checkExpect(it, p); it.need = !!p.setNeed; return snapshot(d, n); },
     // Like the server: every row is checked before any is changed.
     settleAllNeeds: (p, d, n) => {
-      const rows = (p.rows || []).map(Number);
-      if (rows.length && (!Array.isArray(p.expect) || p.expect.length !== rows.length)) throw coded('STALE', 'This entry was changed on another device.');
+      const rows = (Array.isArray(p.rows) ? p.rows : []).map(r => txRow(d, r));
+      if (rows.length && (!Array.isArray(p.expect) || p.expect.length !== rows.length)) throw coded('STALE', STALE_ENTRY);
       const its = rows.map((row, i) => { const it = d.checking.find(r => r.row === row); checkExpect(it, { expect: p.expect[i] }); return it; });
       its.forEach(it => { it.need = p.setNeed === true; });   // setNeed: true = Undo of "All paid back"
       return snapshot(d, n);
     },
-    updateBudgetRow: (p, d, n) => { const it = d.budgets.find(b => b.row === Number(p.row)); checkExpect(it, p, 'name'); if (it) it.amount = Number(p.newAmount); return snapshot(d, n); },
-    saveBudgetItem: (p, d, n) => {
-      if (p.row) { const it = d.budgets.find(b => b.row === Number(p.row)); checkExpect(it, p, 'name'); if (it) Object.assign(it, { name: p.name, amount: p.paid === true ? 0 : p.amount, originalBudget: p.amount, isRecurring: !!p.isRecurring }); }
-      else {
-        // Like the server: a repeat of a new bill already saved (same clientId) is ignored.
-        if (repeatOfSaved(p)) return snapshot(d, n);
-        d.budgets.push({ row: nextRow(d.budgets), name: p.name, amount: p.paid === true ? 0 : p.amount, originalBudget: p.amount, isRecurring: !!p.isRecurring });
-      }
+    // Like the server: a bill's amount (0 = paid, keeping what to restore); a non-zero amount is also the amount to restore.
+    updateBudgetRow: (p, d, n) => {
+      const row = billRow(p.row), amt = pennies_(p.newAmount, 'amount');
+      const orig = p.originalBudget === undefined || p.originalBudget === null || p.originalBudget === '' ? 0 : money_(p.originalBudget, 'original amount');
+      const it = d.budgets.find(b => b.row === row);
+      checkExpect(it, p, 'name');
+      it.amount = amt;
+      if (amt !== 0) it.originalBudget = amt; else if (orig !== 0) it.originalBudget = orig;
       return snapshot(d, n);
     },
-    deleteBudgetItem: (p, d, n) => { const i = d.budgets.findIndex(b => b.row === Number(p.row)); checkExpect(d.budgets[i], p, 'name'); if (i > -1) d.budgets.splice(i, 1); return snapshot(d, n); },
+    saveBudgetItem: (p, d, n) => {
+      const name = text_(p.name, 'bill name'), amt = pennies_(p.amount, 'amount');
+      let it;
+      if (p.row) {
+        it = d.budgets.find(b => b.row === billRow(p.row));
+        checkExpect(it, p, 'name');
+      } else {
+        // Like the server: a repeat of a new bill already saved (same clientId) is ignored.
+        if (repeatOfSaved(p)) return snapshot(d, n);
+        it = { row: freeBillRow(d) };
+        d.budgets.push(it);
+      }
+      Object.assign(it, { name, amount: p.paid === true ? 0 : amt, originalBudget: amt });
+      // The monthly setting belongs to the NAME (the backend keeps it by name): every month's bill of that name shows it.
+      if (p.isRecurring !== undefined && p.isRecurring !== null) Object.values(dbs).forEach(m => m.budgets.forEach(b => { if (b.name.trim().toLowerCase() === name.toLowerCase()) b.isRecurring = !!p.isRecurring; }));
+      else if (!p.row) it.isRecurring = false;
+      return snapshot(d, n);
+    },
+    deleteBudgetItem: (p, d, n) => { const row = billRow(p.row), i = d.budgets.findIndex(b => b.row === row); checkExpect(d.budgets[i], p, 'name'); d.budgets.splice(i, 1); return snapshot(d, n); },
     // Like the real server: builds the new month from the one it starts from (closing balances as its start rows,
     // the pay, the savings transfer, what is still owed, and the bills asked for at their full amounts) and puts it
     // first in the month list. A month of that name is only replaced when the page says so. What this changes stays
     // for the rest of that test page (a replaced month keeps its new rows, new months stay at the front of the list),
     // so a step that makes a month opens the one it needs afterwards.
     startNewMonth: (p, d, n) => {
-      const name = String(p.newMonthName || '').trim();
-      if (!name || name.length > 85 || name.charAt(0) === '_' || name === n) throw new Error('Invalid month name.');
+      const name = text_(p.newMonthName, 'month name');
+      if (name.length > 85 || name.charAt(0) === '_' || name === n || n.charAt(0) === '_') throw new Error('Invalid month name.');
+      const pay = p.paycheck ? money_(p.paycheck, 'paycheck') : 0, sav = p.savingsAmount ? Math.abs(money_(p.savingsAmount, 'savings amount')) : 0;
       if (dbs[name] && p.replaceExisting !== true) throw coded('EXISTS', 'There is already a month called "' + name + '". Nothing was changed.');
       if (!Array.isArray(p.keepBudgetRows)) throw new Error('Say which bills to carry over (keepBudgetRows).');
       const was = snapshot(d, n).summary, now = Date.now();
-      const pay = Number(p.paycheck) || 0, sav = Math.abs(Number(p.savingsAmount) || 0);
       const owed = d.checking.filter(r => r.need);
       const m = {
         checking: [{ row: 4, desc: 'start', amount: +(was.nCA - sum(owed)).toFixed(2), need: false }],
@@ -290,11 +387,11 @@
       };
       times.set(m, {});
       const add = (...a) => pushRow(m, ...a);
-      if (pay > 0) add('checking', 'paycheck', pay, false, now - 2);
-      if (sav > 0) { add('checking', 'me to savings', -sav, false, now - 1); add('marcus', 'my savings', sav, false, now); }
+      if (pay > 0) add('checking', NEW_MONTH_LABELS.pay, pay, false, now - 2);
+      if (sav > 0) { add('checking', NEW_MONTH_LABELS.toSavings, -sav, false, now - 1); add('marcus', NEW_MONTH_LABELS.savings, sav, false, now); }
       owed.forEach((r, i) => add('checking', r.desc, r.amount, true, now - 100 + i));
       const keep = new Set(p.keepBudgetRows.map(Number));
-      d.budgets.filter(b => keep.has(Number(b.row))).forEach((b, i) => {
+      d.budgets.slice().sort((a, b) => a.row - b.row).filter(b => keep.has(Number(b.row))).forEach((b, i) => {
         const amount = b.originalBudget !== 0 && b.originalBudget != null ? b.originalBudget : b.amount;
         // Bills fill rows 4-32, then 40 on (the sheet's Money Left box sits in 33-39).
         m.budgets.push({ row: 4 + i + (i >= 29 ? 7 : 0), name: b.name, amount, originalBudget: amount, isRecurring: !!b.isRecurring });
@@ -324,7 +421,9 @@
     },
     getCategoryChoices: () => ({ choices: JSON.parse(JSON.stringify(MOCK.categoryChoices)) }),
     setCategoryChoice: p => {
-      const k = String(p.merchant || '').trim().toLowerCase();
+      const k = String(p.merchant == null ? '' : p.merchant).trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 60);
+      if (!k) throw new Error('Missing merchant.');
+      if (p.category && !SPEND_CATEGORIES.includes(p.category)) throw new Error('Unknown category.');
       delete MOCK.categoryChoices[k];
       if (p.category) MOCK.categoryChoices[k] = p.category;
       return { choices: JSON.parse(JSON.stringify(MOCK.categoryChoices)) };
@@ -354,7 +453,8 @@
     const call = { action: body.action, payload: body.payload, start: Date.now(), end: null };
     MOCK.calls.push(call);
     const wait = MOCK.nextLatencies.length ? MOCK.nextLatencies.shift() : MOCK.latency;
-    const isWrite = body.action !== 'getCachedSheetState';
+    // A read is what net.js lists as one (SHEET_READS, a global of the page's own scripts): the one list, not a copy.
+    const isWrite = !SHEET_READS.includes(body.action);
     const drop = MOCK.dropNext > 0 ? 'dropNext' : !isWrite && MOCK.dropReadsNext > 0 ? 'dropReadsNext' : null;
     // Waiting for the reply, which the page may give up on (its time limit, or a cancel), as a real fetch can be.
     const sleep = ms => new Promise((resolve, reject) => {
@@ -383,8 +483,13 @@
         reply = refusal('Unknown action ' + body.action);
       } else {
         const p = body.payload || {};
-        const name = dbs[p.sheetName || p.sourceSheetName] ? (p.sheetName || p.sourceSheetName) : MONTH;
-        try { reply = { ok: true, data: handlers[body.action](p, dbs[name], name) }; }
+        const asked = p.sheetName || p.sourceSheetName;
+        // A write to a month that doesn't exist is refused (never put in another); a read of one gets the newest month.
+        const name = Object.prototype.hasOwnProperty.call(dbs, asked) ? asked : MONTH_LIST[0];
+        try {
+          if (SHEET_WRITES.includes(body.action) && name !== asked) throw new Error('Sheet not found: "' + (asked || '') + '". Refresh the app and try again.');
+          reply = { ok: true, data: handlers[body.action](p, dbs[name], name) };
+        }
         catch (e) { reply = refusal(e); }
         if (isWrite && reply.ok && MOCK.failAfterWriteNext > 0) { MOCK.failAfterWriteNext--; reply = refusal(MOCK.failWith); }
         if (reply.ok && MOCK.summaryOff && reply.data && reply.data.summary) {
