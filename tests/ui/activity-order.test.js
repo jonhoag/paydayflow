@@ -101,10 +101,15 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await edit('barclays', 'Zed two edited');
     assert.ok(await page.evaluate(() => editShares !== null && !editHasShares()), 'this should be a spend with no shares');
     assert.strictEqual(await hidden(), false);
+    // A split chosen here first, then Marcus: reset to all mine, as in Add (no shares to keep).
+    await page.evaluate(() => selectSplit(QUICK_SPLIT ? 'half' : 'custom'));
+    assert.notStrictEqual(await page.evaluate(() => formSplit), '100_me');
     await page.click('#etx_marcus');
     assert.strictEqual(await hidden(), true, 'shown on Marcus (Edit, no shares)');
+    assert.strictEqual(await page.evaluate(() => formSplit), '100_me', 'a split chosen on a spend with no shares was kept on Marcus');
     await page.click('#etx_barclays');
     assert.strictEqual(await hidden(), false);
+    assert.strictEqual(await page.evaluate(() => formSplit), '100_me');
     await page.evaluate(() => closeEditTxModal());
   });
 

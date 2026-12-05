@@ -860,8 +860,10 @@ async function savesSettled() {
 let resendChain = Promise.resolve();
 function resendSetAside(id) {
   // Claim the ids now, not when this call's turn comes, so Remove can't take one that is queued behind another call.
-  // Counted per id, so one call finishing doesn't free an id another call still holds.
-  const claimed = loadOutbox().filter(x => x.setAside && (!id || x.id === id)).map(x => x.id);
+  // Counted per id, so one call finishing doesn't free an id another call still holds. Every matching spend is claimed,
+  // set aside or not: one an earlier call is sending now has no setAside yet, and may be set aside again before this
+  // call's turn (a claim on a spend that isn't set aside does nothing, as Remove only takes set-aside ones).
+  const claimed = loadOutbox().filter(x => !id || x.id === id).map(x => x.id);
   claimed.forEach(i => sendingAgainIds.set(i, (sendingAgainIds.get(i) || 0) + 1));
   const release = () => claimed.forEach(i => { const n = (sendingAgainIds.get(i) || 1) - 1; if (n) sendingAgainIds.set(i, n); else sendingAgainIds.delete(i); });
   const run = resendChain.then(() => resendSetAsideNow(id)).finally(release);

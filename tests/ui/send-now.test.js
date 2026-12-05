@@ -82,6 +82,29 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.deepStrictEqual(sent.sort(), ['sn7', 'sn8'], 'each spend sent exactly once: ' + sent);
   });
 
+  await own('Send now while a Send again of the same spend is under way: it holds its own claim, so Remove does nothing after the first one fails', async page => {
+    await seedAside(page, ['sn7']);
+    await page.evaluate(() => {
+      MOCK.nextLatencies = [600]; MOCK.failWith = 'Mock server failure'; MOCK.failNext = 1;
+      window.c1 = resendSetAside('sn7');
+    });
+    // The first call is sending sn7 now (no setAside on it meanwhile) ...
+    await settles(page, () => MOCK.calls.some(c => c.action === 'addTransactionBundle' && !c.end) && !loadOutbox()[0].setAside, 3000);
+    // ... when Send now starts, behind a slow read so it has to wait after the first call ends.
+    await page.evaluate(() => {
+      MOCK.nextLatencies = [1500];
+      window.slowRead = apiCall('getCachedSheetState', { sheetName: activeMonth, forceRefresh: true }).catch(() => {});
+      window.c2 = resendSetAside();
+    });
+    assert.strictEqual((await page.evaluate(() => window.c1)).refused, 1, 'the first try was meant to be refused');
+    assert.deepStrictEqual((await outboxState(page)).map(x => [x[0], x[1]]), [['sn7', true]], 'set aside again after the first try');
+    await page.evaluate(() => removeSetAside('sn7'));
+    assert.deepStrictEqual((await outboxState(page)).map(x => x[0]), ['sn7'], 'Remove took a spend Send now was waiting to send');
+    assert.strictEqual((await page.evaluate(() => window.c2)).putBack, 0);
+    assert.deepStrictEqual(await outboxState(page), [], 'Send now did not send it');
+    assert.strictEqual(await page.evaluate(() => sendingAgainIds.size), 0, 'the claims were not all released');
+  });
+
   await own('Send now counts a plain waiting spend the sheet refuses (it was not set aside before the round)', async page => {
     await page.evaluate(() => {
       saveOutbox([{ id: 'sn9', payload: { sheetName: activeMonth, account: 'amex', merchant: 'Shop sn9', grossAmount: 4.2, isRefund: false, splits: [], marcusShare: 0, markNeed: false, clientId: 'sn9' } }]);
