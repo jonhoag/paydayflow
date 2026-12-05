@@ -1233,6 +1233,10 @@ window.addEventListener('storage', e => {
     // Small two-way switches inside a sheet or box (the Owed tabs, Mine | Total).
     const SEG_ON = 'hit px-3 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white';
     const SEG_OFF = 'hit px-3 py-1 rounded-lg text-slate-500 dark:text-slate-400';
+    // The round tick that marks a bill paid (Bills) or a share paid back (Owed); .hit gives it a 44px tap area.
+    const TICK_BTN = 'hit w-8 h-8 shrink-0 rounded-full border inline-flex items-center justify-center border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950';
+    // The two switches on one row in the Spending sheet: the same, with less padding.
+    const SEG_ON_TIGHT = SEG_ON.replace('px-3', 'px-2'), SEG_OFF_TIGHT = SEG_OFF.replace('px-3', 'px-2');
     function markChoice(prefix, keys, chosen, on, off) {
       keys.forEach(k => {
         const el = document.getElementById(prefix + k);
@@ -1937,8 +1941,8 @@ window.addEventListener('storage', e => {
     function renderSpend() {
       const overrides = loadSpendOverrides();
       const k = spendField(), mine = k === 'share';
-      markChoice('sv_', ['mine', 'total'], spendView, SEG_ON, SEG_OFF);
-      markChoice('stab_', ['month', 'year'], spendTab, SEG_ON, SEG_OFF);
+      markChoice('sv_', ['mine', 'total'], spendView, SEG_ON_TIGHT, SEG_OFF_TIGHT);
+      markChoice('stab_', ['month', 'year'], spendTab, SEG_ON_TIGHT, SEG_OFF_TIGHT);
       document.querySelector('#spendModal [role="dialog"]').classList.toggle('yr-wide', spendTab === 'year');
       if (spendTab === 'year') {
         document.getElementById('spendBody').innerHTML = renderYear(k);
@@ -2528,7 +2532,7 @@ window.addEventListener('storage', e => {
 
       // Tap a bill's name to edit it (Delete lives inside the edit form, with Undo, so it can't be hit by accident).
       // On the left, the bill's kind (monthly or one-off); in What if mode, a switch that counts it in Money Left or not,
-      // with that icon in its knob. Paid is the only button on the right.
+      // with that icon in its knob. The round Paid tick is the only button on the right (none in What if: the switch is the control).
       const kindIcon = (b, cls) => icon(b.isRecurring ? 'repeat' : 'sparkle', cls);
       const kindTone = b => b.isRecurring ? 'text-indigo-400' : 'text-amber-400';
       const lead = (b, isSkipped) => !whatIfMode || b.pending
@@ -2555,11 +2559,7 @@ window.addEventListener('storage', e => {
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <span class="tabular-nums font-semibold whitespace-nowrap ${isSkipped ? 'line-through text-slate-400 dark:text-slate-500' : moneyTone(b.amount)}">${fmtSigned(b.amount)}</span>
-              ${b.pending ? SAVING_TAG : `
-              <button data-action="markBudgetPaid" data-row="${b.row}" aria-label="Mark ${esc(b.name)} paid"
-                      class="hit ${pill} border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950">
-                ${icon('check', 'w-3.5 h-3.5')} Paid
-              </button>`}
+              ${b.pending ? SAVING_TAG : whatIfMode ? '' : `<button data-action="markBudgetPaid" data-row="${b.row}" aria-label="Mark ${esc(b.name)} paid" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
             </div>
           </div>
         `;
@@ -2880,8 +2880,7 @@ window.addEventListener('storage', e => {
                 <span class="tabular-nums ${amtTone(r.amount)}">${fmtSigned(r.amount)}</span>
                 ${r.pending
                   ? SAVING_TAG
-                  : `<button data-action="markPaidBack" data-row="${r.row}" aria-label="Mark ${esc(g.name)} ${esc(r.what)} paid back"
-                            class="hit w-8 h-8 shrink-0 rounded-full border inline-flex items-center justify-center border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950">${icon('check', 'w-3.5 h-3.5')}</button>`}
+                  : `<button data-action="markPaidBack" data-row="${r.row}" aria-label="Mark ${esc(g.name)} ${esc(r.what)} paid back" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
               </div>`).join('')}
             ${g.total > 0 ? `<div class="pl-11"><button data-person="${esc(g.key)}" data-action="shareOwed" aria-label="Send ${esc(g.name)} what they owe"
                       class="h-9 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300">${icon('share', 'w-3.5 h-3.5')}Send ${esc(g.name)} what they owe</button></div>` : ''}
@@ -3029,6 +3028,19 @@ window.addEventListener('storage', e => {
         }).join('')}</div>` : '<p class="text-sm text-slate-500 dark:text-slate-400">' + (k === 'share' && sum.charged > 0.005 ? 'All of this month\'s card spending was paid back.' : 'No card spending recorded in this month yet.') + '</p>'}`;
     }
 
+    // The day a spend was saved, for the faint line under its name in Activity: "Today", "Yesterday", else "Wed 2 Dec" (and
+    // the year when it is not this year). Names are written out (not the browser's), so September is always "Sep". In
+    // the device's own time. No save time (typed straight into the sheet): no label, never a made-up day.
+    function dayLabel(ts, now) {
+      if (!ts || !isFinite(ts)) return '';
+      const d = new Date(ts), n = now || new Date();
+      const days = Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+      if (days === 0) return 'Today';
+      if (days === 1) return 'Yesterday';
+      return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]
+        + (d.getFullYear() === n.getFullYear() ? '' : ' ' + d.getFullYear());
+    }
+
     function renderTransactions() {
       const search = document.getElementById('txSearch');
       const onTab = onPhoneTab('activity');
@@ -3077,7 +3089,10 @@ window.addEventListener('storage', e => {
              class="tx-row w-[calc(100%+0.75rem)] text-left py-2.5 px-1.5 -mx-1.5 min-h-[48px] rounded-lg flex items-center justify-between gap-2 text-sm transition ${r.pending ? 'opacity-60' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer'}">
           <span class="flex items-center gap-3 min-w-0">
             ${getBankLogo(r.acct)}
-            <span class="font-medium text-slate-800 dark:text-slate-100 truncate">${esc(displayName(r.desc))}</span>
+            <span class="min-w-0 flex flex-col -my-px">
+              <span class="font-medium text-slate-800 dark:text-slate-100 truncate">${esc(displayName(r.desc))}</span>
+              ${dayLabel(r.clientTs) ? `<span class="tx-day text-[11px] leading-[14px] font-medium text-slate-500 dark:text-slate-400 truncate">${dayLabel(r.clientTs)}</span>` : ''}
+            </span>
           </span>
           <span class="flex items-center gap-2 shrink-0">
             <span class="tabular-nums font-semibold whitespace-nowrap ${moneyTone(r.amount)}">${fmtSigned(r.amount)}</span>
