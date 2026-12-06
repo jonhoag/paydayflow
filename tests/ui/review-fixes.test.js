@@ -250,7 +250,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   // The figures can refresh while a form is open (another save's reply, coming back to the app). If the row now holds
   // something else, the save must still be checked against what the form showed, so the server refuses it.
   await step('edit form left open while the row changes underneath: checked against what the form showed', async () => {
-    const before = await page.evaluate(() => { const r = state.amex.find(x => !x.pending); openEditTxForRow('amex', r.row); return { row: r.row, desc: r.desc, amount: r.amount }; });
+    const before = await page.evaluate(() => { const r = state.amex.find(x => !x.pending && x.desc.toLowerCase() !== 'start'); openEditTxForRow('amex', r.row); return { row: r.row, desc: r.desc, amount: r.amount }; });
     await page.evaluate(row => { MOCK.db.amex.find(r => r.row === row).desc = 'Someone else spend'; forceSyncSheet(); }, before.row);
     await page.waitForFunction(row => state.amex.some(r => r.row === row && r.desc === 'Someone else spend'), before.row);
     await page.fill('#editTxDesc', 'Mine edited');
@@ -263,7 +263,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   await step("a save refused as STALE says 'changed on another device' whatever the words; STALE words coded ERROR do not", async () => {
     const from = errors.length;
     const edit = async (failWith, desc) => {
-      await page.evaluate(f => { MOCK.failWith = f; MOCK.failNext = 1; const r = state.amex.find(x => !x.pending); openEditTxForRow('amex', r.row); }, failWith);
+      await page.evaluate(f => { MOCK.failWith = f; MOCK.failNext = 1; const r = state.amex.find(x => !x.pending && x.desc.toLowerCase() !== 'start'); openEditTxForRow('amex', r.row); }, failWith);
       await page.fill('#editTxDesc', desc);
       await page.click('#editTxModal button:has-text("Save")');
       await page.waitForFunction(() => MOCK.failNext === 0 && apiInflight === 0);
@@ -290,7 +290,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     dropExpectedStale();
   });
   await step('delete from an edit form whose row has since changed: refused, and no Undo that would add a copy', async () => {
-    const before = await page.evaluate(() => { const r = state.amex.find(x => !x.pending); openEditTxForRow('amex', r.row); return { row: r.row, desc: r.desc }; });
+    const before = await page.evaluate(() => { const r = state.amex.find(x => !x.pending && x.desc.toLowerCase() !== 'start'); openEditTxForRow('amex', r.row); return { row: r.row, desc: r.desc }; });
     await page.evaluate(row => { MOCK.db.amex.find(r => r.row === row).desc = 'Changed again'; forceSyncSheet(); }, before.row);
     await page.waitForFunction(row => state.amex.some(r => r.row === row && r.desc === 'Changed again'), before.row);
     await page.evaluate(() => { MOCK.nextLatencies = [800]; });   // the refusal arrives later, so the first toast is seen

@@ -103,19 +103,25 @@
     timesOf(d)[acct + '|' + row] = ts;
   };
   const pushRow = (d, acct, desc, amount, need, ts) => putRow(d, acct, freeRow(d, acct), desc, amount, need, ts);
-  // The newest row (the highest row number) first. (The real backend puts the "start" row first and the rest newest first; the
-  // screen tests take the first row of an account to be a spend, so this keeps "start" last. mock-behaviour.test.js ignores where "start" sits.)
-  const rev = (arr, acct, d) => arr.slice().sort((a, b) => a.row - b.row).reverse().map(r => ({ ...r, acct, clientTs: timesOf(d)[acct + '|' + r.row] || 0 }));
+  // Like the backend's lists: the "start" row first (when it is the first row and there is more), with relOrder 9999, then the rest newest
+  // first (the highest row number first). The backend also gives every other row a relOrder (its smart activity order); the pretend server
+  // leaves it out, so the page falls back to the list order (see mock-behaviour.test.js).
+  const rev = (arr, acct, d) => arr.slice().sort((a, b) => a.row - b.row).map(r => ({ ...r, acct, clientTs: timesOf(d)[acct + '|' + r.row] || 0 }));
+  const listOf = (arr, acct, d) => {
+    const items = rev(arr, acct, d);
+    if (items.length > 1 && items[0].desc.toLowerCase() === 'start') { items[0].relOrder = 9999; return [items[0], ...items.slice(1).reverse()]; }
+    return items.reverse();
+  };
   // What the backend reads as a bill's original amount: the amount while it is not paid, else its note.
   const effOrig = b => (b.amount !== 0 ? b.amount : (b.originalBudget || 0));
   function snapshot(d = db, name = MONTH) {
+    const lists = { checking: listOf(d.checking, 'checking', d), marcus: listOf(d.marcus, 'marcus', d), barclays: listOf(d.barclays, 'barclays', d), amex: listOf(d.amex, 'amex', d) };
     const nCA = sum(d.checking), amex = sum(d.amex), barclays = sum(d.barclays);
     const budgetRem = sum(d.budgets);
     return {
       ...(MOCK.config ? { config: JSON.parse(JSON.stringify(MOCK.config)) } : {}),
       sheetUrl: '#', availableMonths: MONTH_LIST, activeMonth: name,
-      checking: rev(d.checking, 'checking', d), marcus: rev(d.marcus, 'marcus', d),
-      barclays: rev(d.barclays, 'barclays', d), amex: rev(d.amex, 'amex', d),
+      ...lists,
       budgets: JSON.parse(JSON.stringify(d.budgets.slice().sort((a, b) => a.row - b.row).map(b => ({ ...b, originalBudget: effOrig(b), isRecurring: isRecurring(b) })))),
       summary: { nCA, mSAV: sum(d.marcus), amex, barclays, budgetRem, checkingExpected: +(nCA + budgetRem).toFixed(2), eomSavingsJ: +(nCA + budgetRem + amex + barclays).toFixed(2) }
     };
