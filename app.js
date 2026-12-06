@@ -1309,6 +1309,10 @@ window.addEventListener('storage', e => {
     // words that include "payment" are spends ("Holiday payment", "Parking payment").
     const SPEND_SKIP = /^(?:(?:amex|barclays|barclaycard|virgin|nationwide|marcus|card|credit card)(?: cc)? |cc )?payment$|^balance$|^start$/;
     function spendKey(desc) { return String(desc || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 60); }
+    // The sheet's fixed rows: "start" holds the opening balances, "paycheck" the pay. (The backend trims descriptions, so
+    // matching by spendKey, which trims and ignores case, is the same as the plain lower-case checks used before.)
+    function isStartRow(r) { return spendKey(r.desc) === 'start'; }
+    function isPayRow(r) { return spendKey(r.desc) === 'paycheck'; }
     function guessCategory(key) {
       for (const [cat, re] of SPEND_RULES) if (re.test(key) || (SPEND_EXTRA[cat] && SPEND_EXTRA[cat].test(key))) return cat;
       return 'Other';
@@ -1617,7 +1621,7 @@ window.addEventListener('storage', e => {
       const sum = summariseSpend(st, overrides, prev);
       const cats = {};
       sum.categories.forEach(c => { cats[c.cat] = [c.charged, c.share]; });
-      const marcus = (st.marcus || []).filter(r => spendKey(r.desc) !== 'start');
+      const marcus = (st.marcus || []).filter(r => !isStartRow(r));
       return {
         charged: sum.charged, share: sum.share, paidBack: sum.paidBack, cats,
         savedMine: MY_SAVINGS ? sumAmounts(marcus.filter(r => Number(r.amount) > 0 && MY_SAVINGS.test(spendKey(r.desc)))) : null,
@@ -2882,7 +2886,7 @@ window.addEventListener('storage', e => {
       const spends = ['amex', 'barclays', 'checking'].flatMap(acct => (state[acct] || []).filter(r => !r.pending).map(r => ({ ...r, acct })));
       const marcus = (state.marcus || []).filter(r => !r.pending).map(r => ({ ...r, acct: 'marcus' }));
       const reimb = state.checking.filter(r =>
-        (r.need || r.amount > 0 || (r.amount < 0 && isPassedOn(r, spends, marcus))) && !['start', 'paycheck'].includes(r.desc.toLowerCase())
+        (r.need || r.amount > 0 || (r.amount < 0 && isPassedOn(r, spends, marcus))) && !isStartRow(r) && !isPayRow(r)
       );
       const pending = reimb.filter(r => r.need);
       const settled = reimb.filter(r => !r.need && (r.amount > 0 || SETTLED_PREFIX.test(r.desc.trim())));
@@ -3104,7 +3108,7 @@ window.addEventListener('storage', e => {
       renderTxFilterUi(search.value.trim());
 
       const tagRows = (arr, acct) => {
-        const valid = (arr || []).filter(r => r.desc.toLowerCase() !== 'start');
+        const valid = (arr || []).filter(r => !isStartRow(r));
         const len = Math.max(valid.length, 1);
         return valid.map((r, i) => {
           const clientTs = r.clientTs || 0;
@@ -3233,13 +3237,10 @@ window.addEventListener('storage', e => {
     // ================= ADD TRANSACTION & DYNAMIC GROUP SPLIT =================
     function openAddModal() {
       if (!needMonth()) return;
-      placeWho('add');
+      startWho('add', null);
       setTxDirection('spend');
       const lastAcct = lsGet(LAST_ACCT_KEY);
       selectAcct(ACCTS.includes(lastAcct) ? lastAcct : 'amex');   // the card the last spend went on
-      customSplitEntries = [];
-      autoEqualActive = false;
-      iOwe = { person: '', share: 'half', amount: 0 };
       selectSplit('100_me');
       renderDynamicSplitRows();
       ['inpAmount', 'inpMerchant'].forEach(clearFieldError);
@@ -3277,6 +3278,16 @@ window.addEventListener('storage', e => {
       const block = document.getElementById('whoBlock');
       if (where === 'edit') document.getElementById('editWhoSlot').appendChild(block);
       else document.getElementById('addAcctBlock').after(block);
+    }
+    // Puts the Who's paying block in the sheet that is opening and clears everything it remembers from the last time:
+    // the one place to reset it, so a new piece of this state only needs adding here. `shares` is the edited spend's
+    // shares (sharesOf) for the Edit sheet, or null for Add. The caller then picks the sheet's own starting choice.
+    function startWho(sheet, shares) {
+      editShares = shares;
+      placeWho(sheet);
+      customSplitEntries = shares && shares.kind === 'custom' ? shares.entries.map(e => ({ ...e })) : [];
+      autoEqualActive = false;
+      iOwe = { person: '', share: 'half', amount: 0 };
     }
     // The open sheet's amount box and direction.
     const splitAmountId = () => whoSheet === 'edit' ? 'editTxAmt' : 'inpAmount';
@@ -3824,11 +3835,8 @@ window.addEventListener('storage', e => {
       selectEditTxAcct(acct);
       // Who's paying: the spend's shares as saved (none for an entry that is itself a share or an "I owe").
       const item = findEditedTx(acct, row, editTxExpect);
-      editShares = item ? sharesOf(state, { ...item, acct }) : null;
-      placeWho('edit');
+      startWho('edit', item ? sharesOf(state, { ...item, acct }) : null);
       syncWhoVisibility();
-      customSplitEntries = editShares && editShares.kind === 'custom' ? editShares.entries.map(e => ({ ...e })) : [];
-      autoEqualActive = false;
       setEditTxSign(num >= 0 ? 1 : -1);
       if (editShares) selectSplit(editShares.unknown ? '100_me' : editShares.kind);
       renderDynamicSplitRows();
@@ -3839,9 +3847,8 @@ window.addEventListener('storage', e => {
       closeWhoList();
       document.getElementById('editTxModal').classList.add('hidden');
       editTxExpect = null;
-      editShares = null;
       document.getElementById('whoBlock').classList.remove('hidden');
-      placeWho('add');
+      startWho('add', null);
     }
 
     function setEditTxSign(sign) {

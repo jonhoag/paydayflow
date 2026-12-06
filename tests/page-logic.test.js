@@ -10,7 +10,7 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow'];
 const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'paybacksByShop', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
@@ -433,6 +433,15 @@ test('a share is found by its time too: stamped just under a money-in spend', ()
   // as the Owed list passes it: the row as the sheet gave it, with no account on it
   const { acct, ...asListed } = spends.find(r => r.row === 14);
   assert.strictEqual(isShareOfRefund(spends, asListed), true);
+});
+
+// ---- isStartRow / isPayRow: the sheet's fixed rows, whatever the case or spacing ----
+test('isStartRow and isPayRow match only their own word', () => {
+  const { isStartRow, isPayRow } = sandbox.api;
+  assert.ok(isStartRow({ desc: 'start' }) && isStartRow({ desc: ' Start ' }) && isStartRow({ desc: 'START' }));
+  assert.ok(isPayRow({ desc: 'paycheck' }) && isPayRow({ desc: ' PayCheck ' }));
+  assert.ok(!isStartRow({ desc: 'paycheck' }) && !isPayRow({ desc: 'start' }));
+  assert.ok(!isStartRow({ desc: 'starting' }) && !isPayRow({ desc: 'paycheck bonus' }) && !isStartRow({ desc: '' }) && !isStartRow({}));
 });
 
 // ---- SPEND_SKIP through spendKey: odd spacing and capitals ----
