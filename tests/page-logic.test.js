@@ -10,16 +10,22 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow'];
 const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'paybacksByShop', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
-// One part of the page's scripts by its name, as written there: a function (from "function name(" to the closing
-// brace at the same indent) or a const (or let) on one line. There must be exactly one, so the test can't pick up the wrong one.
+// One part of the page's scripts by its name, as written there: a function on one line, a function over several lines
+// (from "function name(" to the closing brace at the same indent), or a const (or let) on one line. A one-line function
+// is taken as its one line (its braces balance there): the several-line pattern would run on to the next closing brace
+// and take what follows too. There must be exactly one, so the test can't pick up the wrong one.
 function appPart(name) {
-  const found = [...app.matchAll(new RegExp('^( *)(?:async )?function ' + name + '\\(.*\\n[\\s\\S]*?^\\1\\}$', 'gm')),
-    ...app.matchAll(new RegExp('^ *(?:const|let) ' + name + ' = .*;(?: *//.*)?$', 'gm'))];
+  const balanced = line => (line.match(/\{/g) || []).length === (line.match(/\}/g) || []).length;
+  const oneLine = [...app.matchAll(new RegExp('^ *(?:async )?function ' + name + '\\(.*\\) \\{.*\\}(?: *//.*)?$', 'gm'))]
+    .filter(m => balanced(m[0].replace(/ *\/\/[^'"]*$/, '')));
+  const several = [...app.matchAll(new RegExp('^( *)(?:async )?function ' + name + '\\(.*\\n[\\s\\S]*?^\\1\\}$', 'gm'))]
+    .filter(m => !oneLine.some(o => o.index === m.index));
+  const found = [...oneLine, ...several, ...app.matchAll(new RegExp('^ *(?:const|let) ' + name + ' = .*;(?: *//.*)?$', 'gm'))];
   if (found.length !== 1) throw new Error('found ' + name + ' ' + found.length + ' times in net.js + app.js (expected once)');
   return found[0][0];
 }
@@ -433,6 +439,15 @@ test('a share is found by its time too: stamped just under a money-in spend', ()
   // as the Owed list passes it: the row as the sheet gave it, with no account on it
   const { acct, ...asListed } = spends.find(r => r.row === 14);
   assert.strictEqual(isShareOfRefund(spends, asListed), true);
+});
+
+// ---- isStartRow / isPayRow: the sheet's fixed rows, whatever the case or spacing ----
+test('isStartRow and isPayRow match only their own word', () => {
+  const { isStartRow, isPayRow } = sandbox.api;
+  assert.ok(isStartRow({ desc: 'start' }) && isStartRow({ desc: ' Start ' }) && isStartRow({ desc: 'START' }));
+  assert.ok(isPayRow({ desc: 'paycheck' }) && isPayRow({ desc: ' PayCheck ' }));
+  assert.ok(!isStartRow({ desc: 'paycheck' }) && !isPayRow({ desc: 'start' }));
+  assert.ok(!isStartRow({ desc: 'starting' }) && !isPayRow({ desc: 'paycheck bonus' }) && !isStartRow({ desc: '' }) && !isStartRow({}));
 });
 
 // ---- SPEND_SKIP through spendKey: odd spacing and capitals ----
