@@ -1,5 +1,5 @@
 // Screen tests, real Chrome: four small look-and-feel changes (week-ui-polish).
-//   1. Home on an unfolded foldable (749x638, touch): Money Left is one row, label, amount and "a day" text on one baseline.
+//   1. Home on an unfolded foldable (touch; 749x638 in a tab, about 750x790 as the installed app): Money Left is one row, label, amount and "a day" text on one baseline.
 //   2. Spending sheet: both switches and Close on one row; one height for This month and Year.
 //   3. Bills: the round tick (as in Owed) instead of the "Paid" pill; none in What if.
 //   4. Activity: a faint day line under each spend's name, from its save time.
@@ -10,7 +10,13 @@
 const assert = require('assert');
 const { uiSuite, phone, settles, hitAreas } = require('../lib/ui');
 
-const fold = { viewport: { width: 749, height: 638 }, isMobile: true, hasTouch: true, colorScheme: 'dark' };   // Fold 7, unfolded
+const fold = { viewport: { width: 749, height: 638 }, isMobile: true, hasTouch: true, colorScheme: 'dark' };   // Fold 7, unfolded, in a Chrome tab
+const touch = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+const foldApp = touch(750, 800);       // the same, as the installed app (no address bar): taller
+const foldWhole = touch(750, 832);     // the whole unfolded screen: the tallest it can be
+const foldSideways = touch(832, 708);  // unfolded and turned sideways, installed app
+const tooTall = touch(750, 880);       // just taller than 7 wide to 8 tall: stacked (pins the line between 832 and 880)
+const tablets = [touch(768, 1024), touch(800, 1280)];   // tablets held upright
 const foldedPhone = { viewport: { width: 411, height: 847 }, isMobile: true, hasTouch: true, colorScheme: 'dark' };
 const narrow = { viewport: { width: 344, height: 847 }, isMobile: true, hasTouch: true, colorScheme: 'dark' };
 const stackedShort = w => ({ viewport: { width: w, height: 400 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });   // a short landscape phone
@@ -37,32 +43,34 @@ const heroMeasure = page => page.evaluate(() => {
 
 uiSuite(async ({ open, step }) => {
   // ---- 1. Home, one-row hero ----
-  await step('home unfolded (749x638): Money Left is one row, label, amount and "a day" text share a baseline, nothing overflows', async () => {
-    const { ctx, page } = await open(fold);
-    await idle(page);
-    const m = await heroMeasure(page);
-    console.log('    hero 749x638: height ' + m.hero.height.toFixed(1) + ', baselines ' + JSON.stringify(m.base) + ', centres ' + JSON.stringify(m.centre.map(c => +c.toFixed(1))));
-    assert.ok(m.hero.height < 70, 'the hero is ' + m.hero.height + 'px tall: not one row');
-    assert.strictEqual(m.note, 'none', 'the "After cards and bills" note should be gone');
-    assert.strictEqual(m.amountSize, 30);
-    const ys = Object.values(m.base);
-    assert.ok(Math.max(...ys) - Math.min(...ys) <= 2, 'text baselines differ: ' + JSON.stringify(m.base));
-    assert.ok(Math.max(...m.centre) - Math.min(...m.centre) < 8, 'text centres are far apart: ' + m.centre);
-    // one row: the label and amount are left of the daily text, none of it wraps or leaves the card
-    assert.ok(m.label.right <= m.left.left && m.amount.right <= m.left.left, 'the daily text is not to the right');
-    for (const k of ['label', 'amount', 'left', 'payday']) {
-      assert.ok(m[k].left >= m.hero.left && m[k].right <= m.hero.right && m[k].top >= m.hero.top && m[k].bottom <= m.hero.bottom, k + ' is outside the card');
+  await step('home unfolded (749x638 tab; 750x800, 750x832 and 832x708 installed app): Money Left is one row, label, amount and "a day" text share a baseline, nothing overflows', async () => {
+    for (const opts of [fold, foldApp, foldWhole, foldSideways]) {
+      const { ctx, page } = await open(opts);
+      await idle(page);
+      const m = await heroMeasure(page);
+      console.log('    hero ' + opts.viewport.width + 'x' + opts.viewport.height + ': height ' + m.hero.height.toFixed(1) + ', baselines ' + JSON.stringify(m.base) + ', centres ' + JSON.stringify(m.centre.map(c => +c.toFixed(1))));
+      assert.ok(m.hero.height < 70, 'the hero is ' + m.hero.height + 'px tall: not one row');
+      assert.strictEqual(m.note, 'none', 'the "After cards and bills" note should be gone');
+      assert.strictEqual(m.amountSize, 30);
+      const ys = Object.values(m.base);
+      assert.ok(Math.max(...ys) - Math.min(...ys) <= 2, 'text baselines differ: ' + JSON.stringify(m.base));
+      assert.ok(Math.max(...m.centre) - Math.min(...m.centre) < 8, 'text centres are far apart: ' + m.centre);
+      // one row: the label and amount are left of the daily text, none of it wraps or leaves the card
+      assert.ok(m.label.right <= m.left.left && m.amount.right <= m.left.left, 'the daily text is not to the right');
+      for (const k of ['label', 'amount', 'left', 'payday']) {
+        assert.ok(m[k].left >= m.hero.left && m[k].right <= m.hero.right && m[k].top >= m.hero.top && m[k].bottom <= m.hero.bottom, k + ' is outside the card');
+      }
+      assert.ok(m.left.height < 22 && m.payday.height < 22, 'the daily text wraps');
+      assert.ok(m.scrollW <= m.innerW, 'the page scrolls sideways');
+      // The dot between "a day" and "Payday ..." shows only when both have text.
+      const dot = () => page.evaluate(() => getComputedStyle(document.getElementById('dailyPayday'), '::before').content);
+      assert.ok(/00b7|·/i.test(await dot()), 'no dot between the two parts: ' + await dot());
+      await page.evaluate(() => { document.getElementById('dailyPayday').textContent = ''; });
+      assert.strictEqual(await dot(), 'none', 'a dot with nothing after it');
+      await page.evaluate(() => { document.getElementById('dailyLeft').innerHTML = '<span class="font-semibold">Payday today</span>'; document.getElementById('dailyPayday').textContent = ''; });
+      assert.strictEqual(await dot(), 'none');
+      await ctx.close();
     }
-    assert.ok(m.left.height < 22 && m.payday.height < 22, 'the daily text wraps');
-    assert.ok(m.scrollW <= m.innerW, 'the page scrolls sideways');
-    // The dot between "a day" and "Payday ..." shows only when both have text.
-    const dot = () => page.evaluate(() => getComputedStyle(document.getElementById('dailyPayday'), '::before').content);
-    assert.ok(/00b7|·/i.test(await dot()), 'no dot between the two parts: ' + await dot());
-    await page.evaluate(() => { document.getElementById('dailyPayday').textContent = ''; });
-    assert.strictEqual(await dot(), 'none', 'a dot with nothing after it');
-    await page.evaluate(() => { document.getElementById('dailyLeft').innerHTML = '<span class="font-semibold">Payday today</span>'; document.getElementById('dailyPayday').textContent = ''; });
-    assert.strictEqual(await dot(), 'none');
-    await ctx.close();
   });
 
   await step('home unfolded (749x638): a negative four-figure Money Left and a long payday text still sit on one row, nothing wraps or overflows', async () => {
@@ -92,8 +100,8 @@ uiSuite(async ({ open, step }) => {
     }
   });
 
-  await step('home folded (411x847) and a short desktop window (749x638, mouse): the hero is as it was', async () => {
-    for (const [name, opts] of [['folded', foldedPhone], ['desktop', deskShort]]) {
+  await step('home folded (411x847), tablets held upright (768x1024, 800x1280), just taller than 7:8 (750x880) and a short desktop window (749x638, mouse): the hero is as it was', async () => {
+    for (const [name, opts] of [['folded', foldedPhone], ['tablet 768', tablets[0]], ['tablet 800', tablets[1]], ['750x880', tooTall], ['desktop', deskShort]]) {
       const { ctx, page } = await open(opts);
       await idle(page);
       const m = await heroMeasure(page);
