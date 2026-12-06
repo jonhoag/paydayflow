@@ -1311,8 +1311,8 @@ window.addEventListener('storage', e => {
     function spendKey(desc) { return String(desc || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 60); }
     // The sheet's fixed rows: "start" holds the opening balances, "paycheck" the pay. (The backend trims descriptions, so
     // matching by spendKey, which trims and ignores case, is the same as the plain lower-case checks used before.)
-    function isStartRow(r) { return spendKey(r.desc) === 'start'; }
-    function isPayRow(r) { return spendKey(r.desc) === 'paycheck'; }
+    const isStartRow = r => spendKey(r.desc) === 'start';
+    const isPayRow = r => spendKey(r.desc) === 'paycheck';
     function guessCategory(key) {
       for (const [cat, re] of SPEND_RULES) if (re.test(key) || (SPEND_EXTRA[cat] && SPEND_EXTRA[cat].test(key))) return cat;
       return 'Other';
@@ -3281,10 +3281,13 @@ window.addEventListener('storage', e => {
     }
     // Puts the Who's paying block in the sheet that is opening and clears everything it remembers from the last time:
     // the one place to reset it, so a new piece of this state only needs adding here. `shares` is the edited spend's
-    // shares (sharesOf) for the Edit sheet, or null for Add. The caller then picks the sheet's own starting choice.
+    // shares (sharesOf) for the Edit sheet, or null for Add. The choice goes back to Just me, with the group box shut; the
+    // caller then picks the sheet's own starting choice with selectSplit, once its account and direction are in.
     function startWho(sheet, shares) {
       editShares = shares;
       placeWho(sheet);
+      formSplit = '100_me';
+      document.getElementById('customSplitBox').classList.add('hidden');
       customSplitEntries = shares && shares.kind === 'custom' ? shares.entries.map(e => ({ ...e })) : [];
       autoEqualActive = false;
       iOwe = { person: '', share: 'half', amount: 0 };
@@ -3848,7 +3851,7 @@ window.addEventListener('storage', e => {
       document.getElementById('editTxModal').classList.add('hidden');
       editTxExpect = null;
       document.getElementById('whoBlock').classList.remove('hidden');
-      startWho('add', null);
+      startWho('add', null);   // the block goes back to the Add sheet, empty, as it rests between sheets
     }
 
     function setEditTxSign(sign) {

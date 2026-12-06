@@ -350,6 +350,10 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
 
   await step('each sheet starts Who\'s paying clean: "Someone paid for me" or a group split left open never leaks into Edit or the next Add', async () => {
     const mem = () => page.evaluate(() => ({ iOwe, entries: customSplitEntries.length, auto: autoEqualActive, split: formSplit, sheet: whoSheet }));
+    await fillAdd('30', 'Halved');
+    await pick('half');
+    await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnSubmitTx'));
+    // Then an Add left with "Someone paid for me" chosen, closed, and straight into Edit (no Add opened in between to clear it).
     await fillAdd('40', 'Leaky');
     await page.click('#whoRow');
     await page.click('#whoListRows [data-arg="iowe"]');
@@ -357,14 +361,12 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.click('#btnIOweDone');
     assert.strictEqual((await mem()).iOwe.person, 'kim');
     await page.evaluate(() => closeAddModal());
-    await fillAdd('30', 'Halved');
-    await pick('half');
-    await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnSubmitTx'));
     await openEdit('amex', 'Halved');
     assert.deepStrictEqual(await mem(), { iOwe: { person: '', share: 'half', amount: 0 }, entries: 0, auto: false, split: 'half', sheet: 'edit' }, 'Edit opened with the Add sheet\'s "I owe" left in it');
     await pick('custom');
     assert.ok((await mem()).entries > 0, 'a group split should have entries to leave behind');
     await page.evaluate(() => closeEditTxModal());
+    assert.deepStrictEqual(await mem(), { iOwe: { person: '', share: 'half', amount: 0 }, entries: 0, auto: false, split: '100_me', sheet: 'add' }, 'closing Edit left its group split behind');
     await page.evaluate(() => { openAddModal(); document.activeElement.blur(); });
     assert.deepStrictEqual(await mem(), { iOwe: { person: '', share: 'half', amount: 0 }, entries: 0, auto: false, split: '100_me', sheet: 'add' }, 'Add opened with Edit\'s group split left in it');
     assert.deepStrictEqual((await row()).main, 'Just me');
