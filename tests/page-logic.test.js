@@ -10,8 +10,8 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'paybacksByShop', 'yearSum'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'paybacksByShop', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -23,18 +23,20 @@ function appPart(name) {
   if (found.length !== 1) throw new Error('found ' + name + ' ' + found.length + ' times in net.js + app.js (expected once)');
   return found[0][0];
 }
-const sandbox = { DOMException, window: { listeners: [], addEventListener(t, f) { this.listeners.push([t, f]); }, removeEventListener(t, f) { this.listeners = this.listeners.filter(l => l[0] !== t || l[1] !== f); }, fire(t) { this.listeners.filter(l => l[0] === t).forEach(l => l[1]()); } } };
+const sandbox = { setTimeout0: f => setImmediate(f),  DOMException, window: { listeners: [], addEventListener(t, f) { this.listeners.push([t, f]); }, removeEventListener(t, f) { this.listeners = this.listeners.filter(l => l[0] !== t || l[1] !== f); }, fire(t) { this.listeners.filter(l => l[0] === t).forEach(l => l[1]()); } } };
 vm.createContext(sandbox);
 // sharesOf reads the names the backend sent (applyConfig): here, the test page's.
 // monthBefore reads the page's month list (state); handleSaveError shows a toast and refreshes: stand-ins that count.
 const stubs = { toasts: [], refreshes: 0, laterRefreshes: [] };
 sandbox.stubs = stubs;
 vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; stubs.laterRefreshes.push(t); return t; } function clearTimeout(t) { if (t) t.cleared = true; } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
-// spendFor reads the device's saved months, the Year summaries and the page's live month: stand-ins (asked = the months it asked for).
-vm.runInContext("const asked = []; const saved = {}; let yearRows = null; const savedMonth = m => saved[m] || null; const askForMonth = m => asked.push(m); const categoryFor = () => 'Other'; this.spendWorld = { asked, saved, setYear(r) { yearRows = r; }, setLive(name, st) { activeMonth = name; state = { ...st, availableMonths: state.availableMonths }; } };", sandbox);
+// spendFor and askForMonth read the device's saved months, the Year summaries, the page's live month and the network:
+// stand-ins (asked = the months requested from the sheet; reply(i, s) answers the i-th request; token = signed in).
+vm.runInContext("const asked = [], pending = [], savedToDevice = []; const saved = {}; let yearRows = null, token = true; const savedMonth = m => saved[m] || null; const hasValidToken = () => token; const apiCall = (a, p) => { asked.push(p.sheetName); return new Promise(res => pending.push(res)); }; const savePhoneCache = (name) => savedToDevice.push(name); const document = { getElementById: () => ({ classList: { contains: () => true } }) }; const renderSpend = () => {}, renderActSpend = () => {}; const categoryFor = () => 'Other'; this.spendWorld = { asked, pending, saved, savedToDevice, reply(i, s) { pending[i](s); return new Promise(r => setTimeout0(r)); }, setToken(t) { token = t; }, setYear(r) { yearRows = r; }, setLive(name, st) { activeMonth = name; state = { ...st, availableMonths: state.availableMonths }; } };", sandbox);
 vm.runInContext("const MUTED = 'm', STRONG = 's'; const esc = x => String(x); const monthLabel = m => m; const catAmt = (r, c) => r.cats[c];", sandbox);
 vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
 const { spendFor, spendMonthTotals } = sandbox.api;
+vm.runInContext('this.spendWorld.resetAsked = () => { monthsAsked.clear(); fetchedMonths.clear(); };', sandbox);
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
 const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel } = sandbox.api;
 
@@ -307,56 +309,89 @@ const oct = spendRows([['tea shop', -10]], [['ann tea shop', 10, true]]);
 const nov = spendRows([['tea shop', -20]], [['ann tea shop', 10, true]]);
 const SEP_OCT_NOV = ['November Payday 2026', 'October Payday 2026', 'September Payday 2026'];
 const world = sandbox.spendWorld;
-const setWorld = ({ saved, year, live }) => {
+const OCT = 'October Payday 2026', NOV = 'November Payday 2026', SEP = 'September Payday 2026';
+const setWorld = ({ saved, year, live, on }) => {
   sandbox.setMonths(SEP_OCT_NOV);
   Object.keys(world.saved).forEach(k => delete world.saved[k]);
   Object.assign(world.saved, saved || {});
-  world.asked.length = 0;
+  world.asked.length = 0; world.pending.length = 0; world.savedToDevice.length = 0;
+  world.resetAsked();
+  world.setToken(true);
   world.setYear(year || null);
-  world.setLive('November Payday 2026', live || nov);
+  world.setLive(on || NOV, live || nov);
 };
+const whole = (st, name) => ({ budgets: [], checking: [], amex: [], barclays: [], marcus: [], ...st, activeMonth: name, availableMonths: SEP_OCT_NOV });   // a reply the page accepts
+const yearOf = (month, share, cats) => ({ month, summary: { charged: share, share, paidBack: 0, cats: cats || { Other: [share, share] } } });
 test('with last month on the device, the carried-over owed row is not counted twice', () => {
-  setWorld({ saved: { 'October Payday 2026': oct } });
-  const r = spendFor('November Payday 2026', {});
+  setWorld({ saved: { [OCT]: oct } });
+  const r = spendFor(NOV, {});
   assert.strictEqual(r.exact, true);
   assert.strictEqual(r.sum.share, 20);   // the £10 the friend owes was counted in October, so it comes off nothing here
 });
-test('without last month on the device the figure is marked not exact (and asked for when asked to)', () => {
+test('without last month the Mine figure is not given (a guess only if asked for, and asked for from the sheet)', () => {
   setWorld({});
-  const guess = spendFor('November Payday 2026', {});
+  assert.strictEqual(spendFor(NOV, {}), null);
+  const guess = spendFor(NOV, {}, { guess: true });
   assert.strictEqual(guess.exact, false);
   assert.strictEqual(guess.sum.share, 10);   // the owed £10 counted a second time: why it must not be shown as a figure
   same(world.asked, []);
-  spendFor('November Payday 2026', {}, true);
-  same(world.asked, ['October Payday 2026']);
+  spendFor(NOV, {}, { ask: true });
+  same(world.asked, [OCT]);
 });
-test('the Month by month bars leave out a month whose month before is missing, but keep the one on screen', () => {
-  // October's month before (September) isn't on the device; October has no Year summary either
-  setWorld({ saved: { 'October Payday 2026': oct } });
-  const names = spendMonthTotals({}, 'share').map(m => m.name);
-  same(names, ['November Payday 2026']);
+test('Total view: the month is exact without last month, and nothing is fetched for it', () => {
+  setWorld({});
+  const r = spendFor(NOV, {}, { ask: true, field: 'charged' });
+  assert.strictEqual(r.exact, true);
+  assert.strictEqual(r.sum.charged, 20);
+  same(world.asked, []);
+});
+test('the bars: a month known only from a Year row is a bar, with the summary\'s share', () => {
+  setWorld({ saved: { [OCT]: oct }, year: [yearOf(OCT, 7)] });   // October is saved here too, but its month before is not: the row stands in
+  const bars = spendMonthTotals({}, 'share');
+  same(bars.map(m => m.name), [NOV, OCT]);
+  assert.strictEqual(bars[1].total, 7);
+  setWorld({ year: [yearOf(OCT, 7)] });   // no device copy at all
+  same(spendMonthTotals({}, 'share').map(m => [m.name, m.total]).slice(1), [[OCT, 7]]);
   same(world.asked, []);   // bars never fetch
 });
-test('a finished month with a Year summary uses it when its month before is missing', () => {
-  const summary = { charged: 10, share: 0, paidBack: 10, cats: { Other: [10, 0] } };
-  setWorld({ saved: { 'October Payday 2026': oct }, year: [{ month: 'October Payday 2026', summary }] });
-  const r = spendFor('October Payday 2026', {});
+test('the bars leave out a month whose month before is missing (no Year row), and stop there', () => {
+  setWorld({ saved: { [OCT]: oct } });   // September is not here: October can't be shown, and nothing older follows it
+  same(spendMonthTotals({}, 'share').map(m => m.name), [NOV]);
+  setWorld({ saved: { [SEP]: oct } });   // October missing altogether: September, though showable, is not shown past the gap
+  same(spendMonthTotals({}, 'share').map(m => m.name), [NOV]);
+  setWorld({ saved: { [OCT]: oct, [SEP]: oct } });
+  same(spendMonthTotals({}, 'share').map(m => m.name), [NOV, OCT, SEP]);
+});
+test('the bars are anchored on the month on screen: newer months are not shown, and a gap ends the list', () => {
+  setWorld({ saved: { [NOV]: nov, [SEP]: oct }, live: oct, on: OCT });   // viewing October (live); November newer; September older
+  same(spendMonthTotals({}, 'share').map(m => m.name), [OCT, SEP]);
+  setWorld({ saved: { [NOV]: nov }, live: oct, on: OCT });   // viewing October, September missing: October alone
+  same(spendMonthTotals({}, 'share').map(m => m.name), [OCT]);
+});
+test('a Year row is not used for the previous month where categories are shown (prevSum)', () => {
+  // October's own figures are on the device, but September isn't; the Year row has other categories
+  setWorld({ saved: { [OCT]: oct }, year: [yearOf(OCT, 7, { Groceries: [7, 7] })] });
+  assert.strictEqual(spendFor(OCT, { 'tea shop': 'Eating out' }, { ask: true, field: 'share' }), null);
+  same(world.asked, [SEP]);
+});
+test('with its own month before on the device the previous month is exact, with its real categories', () => {
+  setWorld({ saved: { [OCT]: oct, [SEP]: oct } });
+  const r = spendFor(OCT, { 'tea shop': 'Eating out' }, { ask: true, field: 'share' });
   assert.strictEqual(r.exact, true);
-  assert.strictEqual(r.sum.share, 0);
-  same(r.sum.categories, [{ cat: 'Other', charged: 10, share: 0, merchants: [] }]);
+  same(r.sum.categories.map(c => c.cat), ['Other']);   // (categoryFor is a stand-in here: the point is the figures are the month's own)
 });
 test('the month on screen ignores a Year summary: its live figures win', () => {
-  setWorld({ saved: { 'October Payday 2026': oct }, year: [{ month: 'November Payday 2026', summary: { charged: 1, share: 1, paidBack: 0, cats: {} } }] });
-  assert.strictEqual(spendFor('November Payday 2026', {}).sum.charged, 20);
+  setWorld({ saved: { [OCT]: oct }, year: [yearOf(NOV, 1)] });
+  assert.strictEqual(spendFor(NOV, {}, { totalsOnly: true }).sum.charged, 20);
 });
 test('the oldest month, with no month before it, is exact on its own', () => {
-  setWorld({ saved: { 'September Payday 2026': oct } });
-  assert.strictEqual(spendFor('September Payday 2026', {}).exact, true);
+  setWorld({ saved: { [SEP]: oct } });
+  assert.strictEqual(spendFor(SEP, {}).exact, true);
 });
 test('a month with no figures at all gives nothing (and is asked for)', () => {
   setWorld({});
-  assert.strictEqual(spendFor('October Payday 2026', {}, true), null);
-  same(world.asked, ['October Payday 2026']);
+  assert.strictEqual(spendFor(OCT, {}, { ask: true }), null);
+  same(world.asked, [OCT]);
 });
 
 sandbox.setMonths([]); world.setLive('M1', {});   // the page as the next tests expect it
@@ -746,6 +781,31 @@ const waitTests = (async () => {
     w.at(5000 + w.DROP_OVERDUE_AFTER_MS); w.runDue();
     w.fetches[0].answer('{"ok":true}');
     assert.strictEqual((await answeredWith(p)).ok, true);
+  });
+  // ---- askForMonth: once a session, not before sign-in, and only the month asked for is kept ----
+  const { askForMonth } = sandbox.api;
+  await test('askForMonth asks once per month, and not at all before sign-in', async () => {
+    setWorld({});
+    world.setToken(false);
+    askForMonth(OCT);
+    same(world.asked, []);
+    world.setToken(true);
+    askForMonth(OCT); askForMonth(OCT);
+    same(world.asked, [OCT]);
+  });
+  await test('askForMonth keeps a reply for the month asked, in memory and on the device, so spendFor sees it', async () => {
+    setWorld({});
+    askForMonth(OCT);
+    await world.reply(0, whole(oct, OCT));
+    same(world.savedToDevice, [OCT]);
+    assert.strictEqual(spendFor(OCT, {}, { field: 'charged' }).sum.charged, 10);   // saved[] (the device) stays empty: the in-memory copy is read
+  });
+  await test('askForMonth drops a reply that is for another month', async () => {
+    setWorld({});
+    askForMonth(OCT);
+    await world.reply(0, whole(nov, NOV));
+    same(world.savedToDevice, []);
+    assert.strictEqual(spendFor(OCT, {}, { field: 'charged' }), null);
   });
   finish();
 })();
