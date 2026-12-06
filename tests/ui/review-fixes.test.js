@@ -45,8 +45,9 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   });
 
   // These tests make the server refuse a save on purpose: the refusal must have happened, and is not a page error.
-  const dropExpectedStale = () => {
-    const i = errors.findIndex(e => /This (entry|bill) was changed on another device/.test(e));
+  // `kind`: 'entry' or 'bill', as the backend words the refusal.
+  const dropExpectedStale = (kind = 'entry') => {
+    const i = errors.findIndex(e => e.includes('This ' + kind + ' was changed on another device'));
     assert.ok(i > -1, 'the server did not refuse the stale save');
     errors.splice(i, 1);
   };
@@ -287,7 +288,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     assert.deepStrictEqual(dl.expect, { name: b.name, amount: b.amount }, JSON.stringify(dl));
     assert.ok(await page.evaluate(row => state.budgets.some(r => r.row === row && r.name === 'Changed elsewhere'), b.row), 'the other bill was taken off the screen');
     assert.ok(await page.evaluate(row => MOCK.db.budgets.some(r => r.row === row && r.name === 'Changed elsewhere'), b.row), 'the other bill was deleted on the server');
-    dropExpectedStale();
+    dropExpectedStale('bill');
   });
   await step('delete from an edit form whose row has since changed: refused, and no Undo that would add a copy', async () => {
     const before = await page.evaluate(() => { const r = state.amex.find(x => !x.pending && x.desc.toLowerCase() !== 'start'); openEditTxForRow('amex', r.row); return { row: r.row, desc: r.desc }; });

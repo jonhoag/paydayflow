@@ -106,9 +106,9 @@
   // Like the backend's lists: the "start" row first (when it is the first row and there is more), with relOrder 9999, then the rest newest
   // first (the highest row number first). The backend also gives every other row a relOrder (its smart activity order); the pretend server
   // leaves it out, so the page falls back to the list order (see mock-behaviour.test.js).
-  const rev = (arr, acct, d) => arr.slice().sort((a, b) => a.row - b.row).map(r => ({ ...r, acct, clientTs: timesOf(d)[acct + '|' + r.row] || 0 }));
+  const oldestFirst = (arr, acct, d) => arr.slice().sort((a, b) => a.row - b.row).map(r => ({ ...r, acct, clientTs: timesOf(d)[acct + '|' + r.row] || 0 }));
   const listOf = (arr, acct, d) => {
-    const items = rev(arr, acct, d);
+    const items = oldestFirst(arr, acct, d);
     if (items.length > 1 && items[0].desc.toLowerCase() === 'start') { items[0].relOrder = 9999; return [items[0], ...items.slice(1).reverse()]; }
     return items.reverse();
   };
