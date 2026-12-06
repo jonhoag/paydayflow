@@ -10,8 +10,8 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'paybacksByShop', 'yearSum'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -30,8 +30,11 @@ vm.createContext(sandbox);
 const stubs = { toasts: [], refreshes: 0, laterRefreshes: [] };
 sandbox.stubs = stubs;
 vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; stubs.laterRefreshes.push(t); return t; } function clearTimeout(t) { if (t) t.cleared = true; } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
+// spendFor reads the device's saved months, the Year summaries and the page's live month: stand-ins (asked = the months it asked for).
+vm.runInContext("const asked = []; const saved = {}; let yearRows = null; const savedMonth = m => saved[m] || null; const askForMonth = m => asked.push(m); const categoryFor = () => 'Other'; this.spendWorld = { asked, saved, setYear(r) { yearRows = r; }, setLive(name, st) { activeMonth = name; state = { ...st, availableMonths: state.availableMonths }; } };", sandbox);
 vm.runInContext("const MUTED = 'm', STRONG = 's'; const esc = x => String(x); const monthLabel = m => m; const catAmt = (r, c) => r.cats[c];", sandbox);
 vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
+const { spendFor, spendMonthTotals } = sandbox.api;
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
 const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel } = sandbox.api;
 
@@ -295,6 +298,68 @@ test('a name with no date still goes by the tab order', () => {
   sandbox.setMonths(['Sheet2', 'Old sheet']);
   assert.strictEqual(monthBefore('Sheet2'), 'Old sheet');
 });
+
+// ---- spendFor: a month's Mine figure needs the month before it (an owed row Start New Month carried over was counted there) ----
+// Invented data: a £10 Amex spend "tea shop" in October, owed £10 by a friend; November carries the owed row over (the
+// friend's £10 shows as a positive Nationwide row) and has its own £20 spend in the same shop.
+const spendRows = (amex, checking) => ({ amex: amex.map(([desc, amount]) => ({ desc, amount })), barclays: [], checking: checking.map(([desc, amount, need]) => ({ desc, amount, need })) });
+const oct = spendRows([['tea shop', -10]], [['ann tea shop', 10, true]]);
+const nov = spendRows([['tea shop', -20]], [['ann tea shop', 10, true]]);
+const SEP_OCT_NOV = ['November Payday 2026', 'October Payday 2026', 'September Payday 2026'];
+const world = sandbox.spendWorld;
+const setWorld = ({ saved, year, live }) => {
+  sandbox.setMonths(SEP_OCT_NOV);
+  Object.keys(world.saved).forEach(k => delete world.saved[k]);
+  Object.assign(world.saved, saved || {});
+  world.asked.length = 0;
+  world.setYear(year || null);
+  world.setLive('November Payday 2026', live || nov);
+};
+test('with last month on the device, the carried-over owed row is not counted twice', () => {
+  setWorld({ saved: { 'October Payday 2026': oct } });
+  const r = spendFor('November Payday 2026', {});
+  assert.strictEqual(r.exact, true);
+  assert.strictEqual(r.sum.share, 20);   // the £10 the friend owes was counted in October, so it comes off nothing here
+});
+test('without last month on the device the figure is marked not exact (and asked for when asked to)', () => {
+  setWorld({});
+  const guess = spendFor('November Payday 2026', {});
+  assert.strictEqual(guess.exact, false);
+  assert.strictEqual(guess.sum.share, 10);   // the owed £10 counted a second time: why it must not be shown as a figure
+  same(world.asked, []);
+  spendFor('November Payday 2026', {}, true);
+  same(world.asked, ['October Payday 2026']);
+});
+test('the Month by month bars leave out a month whose month before is missing, but keep the one on screen', () => {
+  // October's month before (September) isn't on the device; October has no Year summary either
+  setWorld({ saved: { 'October Payday 2026': oct } });
+  const names = spendMonthTotals({}, 'share').map(m => m.name);
+  same(names, ['November Payday 2026']);
+  same(world.asked, []);   // bars never fetch
+});
+test('a finished month with a Year summary uses it when its month before is missing', () => {
+  const summary = { charged: 10, share: 0, paidBack: 10, cats: { Other: [10, 0] } };
+  setWorld({ saved: { 'October Payday 2026': oct }, year: [{ month: 'October Payday 2026', summary }] });
+  const r = spendFor('October Payday 2026', {});
+  assert.strictEqual(r.exact, true);
+  assert.strictEqual(r.sum.share, 0);
+  same(r.sum.categories, [{ cat: 'Other', charged: 10, share: 0, merchants: [] }]);
+});
+test('the month on screen ignores a Year summary: its live figures win', () => {
+  setWorld({ saved: { 'October Payday 2026': oct }, year: [{ month: 'November Payday 2026', summary: { charged: 1, share: 1, paidBack: 0, cats: {} } }] });
+  assert.strictEqual(spendFor('November Payday 2026', {}).sum.charged, 20);
+});
+test('the oldest month, with no month before it, is exact on its own', () => {
+  setWorld({ saved: { 'September Payday 2026': oct } });
+  assert.strictEqual(spendFor('September Payday 2026', {}).exact, true);
+});
+test('a month with no figures at all gives nothing (and is asked for)', () => {
+  setWorld({});
+  assert.strictEqual(spendFor('October Payday 2026', {}, true), null);
+  same(world.asked, ['October Payday 2026']);
+});
+
+sandbox.setMonths([]); world.setLive('M1', {});   // the page as the next tests expect it
 
 // ---- SPEND_SKIP (X4): the sheet's card payment rows are skipped, a spend that says "payment" is not ----
 ['Payment', 'Amex payment', 'Barclays CC Payment', 'Amex CC Payment', 'cc payment', 'balance', 'start'].forEach(w =>

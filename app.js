@@ -1514,14 +1514,14 @@ window.addEventListener('storage', e => {
     }
     // The newest month: by name, whatever order the sheet's tabs are in (without names that say, the first tab).
     const newestMonth = months => months.slice().sort(newestFirst)[0];
-    // Totals for every month this device has loaded before (the current one comes from live state), newest first.
+    // Totals for the months whose figures are exact (see spendFor), newest first. A month whose month before isn't known
+    // here is left out rather than shown too low; the one on screen is always shown.
     function spendMonthTotals(overrides, field) {
       const names = [...new Set((state.availableMonths || []).concat(activeMonth))].sort(newestFirst);
-      const stateOf = name => name === activeMonth ? state : savedMonth(name);
       const out = [];
-      names.forEach((name, i) => {
-        const st = stateOf(name);
-        if (st) out.push({ name, total: summariseSpend(st, overrides, names[i + 1] ? stateOf(names[i + 1]) : null)[field] });
+      names.forEach(name => {
+        const r = spendFor(name, overrides);
+        if (r && (r.exact || name === activeMonth)) out.push({ name, total: r.sum[field] });
       });
       return out;
     }
@@ -1540,23 +1540,40 @@ window.addEventListener('storage', e => {
       return i > -1 && i + 1 < months.length ? months[i + 1] : null;
     }
     function previousMonthName() { return monthBefore(activeMonth); }
-    // Last month's figures from this device's saved copy. Without one, they're fetched once, quietly, and the
-    // Spending details redrawn when they arrive.
-    let prevMonthAsked = null;
-    function previousMonthState(name) {
-      const st = savedMonth(name);
-      if (st) return st;
-      if (prevMonthAsked !== name && hasValidToken()) {   // not before sign-in, when it could only fail
-        prevMonthAsked = name;
-        apiCall('getCachedSheetState', { sheetName: name, forceRefresh: false })
-          .then(s => {
-            savePhoneCache(name, s, false);
-            if (!document.getElementById('spendModal').classList.contains('hidden')) renderSpend();
-            renderActSpend();   // its carried-over owed rows are now known there too
-          })
-          .catch(() => {});
-      }
-      return null;
+    // A month's figures from this device, quietly fetched (once a session) when they aren't here, and the Spending
+    // details redrawn when they arrive.
+    const monthsAsked = new Set();
+    function askForMonth(name) {
+      if (monthsAsked.has(name) || !hasValidToken()) return;   // not before sign-in, when it could only fail
+      monthsAsked.add(name);
+      apiCall('getCachedSheetState', { sheetName: name, forceRefresh: false })
+        .then(s => {
+          savePhoneCache(name, s, false);
+          if (!document.getElementById('spendModal').classList.contains('hidden')) renderSpend();
+          renderActSpend();   // its carried-over owed rows are now known there too
+        })
+        .catch(() => {});
+    }
+    // A finished month's saved Year summary as summariseSpend's reply (without the shops).
+    function yearSum(s) {
+      return {
+        charged: s.charged, share: s.share, paidBack: s.paidBack,
+        categories: Object.keys(s.cats).map(cat => ({ cat, charged: s.cats[cat][0], share: s.cats[cat][1], merchants: [] })).sort((a, b) => b.charged - a.charged),
+      };
+    }
+    // The one way to get a month's card spending ({ sum, exact }, or null with no figures for the month). A month's Mine
+    // figure needs the month before it (owed rows carried over were counted there), so it is exact when that is known:
+    // from the live month or this device's copy, or no month before. Otherwise a finished month's Year summary (made
+    // from fresh figures with its month before) stands in; with none, the sum is a guess (carried-over rows counted
+    // twice) with exact false. `ask`: fetch what is missing, quietly (the month on screen and the one before it).
+    function spendFor(name, overrides, ask) {
+      const copyOf = m => m === activeMonth ? state : savedMonth(m);
+      const st = copyOf(name), before = monthBefore(name), prev = before && copyOf(before);
+      if (st && (!before || prev)) return { sum: summariseSpend(st, overrides, prev), exact: true };
+      const row = name !== activeMonth && yearRows && yearRows.find(r => r.month === name);
+      if (row) return { sum: yearSum(row.summary), exact: true };
+      if (ask) askForMonth(st ? before : name);
+      return st ? { sum: summariseSpend(st, overrides, null), exact: false } : null;
     }
 
     // Against last month, in plain words (green is kept for the spending bars and what you've picked).
@@ -1950,10 +1967,9 @@ window.addEventListener('storage', e => {
         return;
       }
       const prevName = previousMonthName();
-      const prevState = prevName ? previousMonthState(prevName) : null;
-      const sum = summariseSpend(state, overrides, prevState);
-      const before = prevName && monthBefore(prevName);
-      const prevSum = prevState ? summariseSpend(prevState, overrides, before ? savedMonth(before) : null) : null;
+      const sum = spendFor(activeMonth, overrides, true).sum;
+      const prev = prevName && spendFor(prevName, overrides, true);
+      const prevSum = prev && prev.exact ? prev.sum : null;   // not shown while it would be too low
       const prevLabel = prevName && monthSortValue(prevName) ? monthLabel(prevName, true) : 'last month';
       // A category all paid back stays (at £0.00), so its shops can still be seen and moved.
       const catRows = sum.categories.filter(c => Math.abs(c.charged) >= 0.005).sort((a, b) => b[k] - a[k]);
@@ -3027,8 +3043,7 @@ window.addEventListener('storage', e => {
       const box = document.getElementById('actSpend');
       if (!box) return;
       const k = spendField();
-      const prevName = previousMonthName();
-      const sum = summariseSpend(state, loadSpendOverrides(), prevName ? previousMonthState(prevName) : null);
+      const sum = spendFor(activeMonth, loadSpendOverrides(), true).sum;
       const cats = sum.categories.filter(c => c[k] > 0.005).sort((a, b) => b[k] - a[k]);
       if (actCat && !cats.some(c => c.cat === actCat)) actCat = null;
       const sel = actCat && cats.find(c => c.cat === actCat);
