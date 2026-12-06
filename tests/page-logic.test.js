@@ -17,12 +17,15 @@ const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LIS
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
 // One part of the page's scripts by its name, as written there: a function on one line, a function over several lines
 // (from "function name(" to the closing brace at the same indent), or a const (or let) on one line. A one-line function
-// is taken as its one line: the several-line pattern would run on to the next closing brace and take what follows too.
-// There must be exactly one, so the test can't pick up the wrong one.
+// is taken as its one line (its braces balance there): the several-line pattern would run on to the next closing brace
+// and take what follows too. There must be exactly one, so the test can't pick up the wrong one.
 function appPart(name) {
-  const oneLine = [...app.matchAll(new RegExp('^ *(?:async )?function ' + name + '\\(.*\\) \\{.*\\}$', 'gm'))];
-  const found = [...(oneLine.length ? oneLine : app.matchAll(new RegExp('^( *)(?:async )?function ' + name + '\\(.*\\n[\\s\\S]*?^\\1\\}$', 'gm'))),
-    ...app.matchAll(new RegExp('^ *(?:const|let) ' + name + ' = .*;(?: *//.*)?$', 'gm'))];
+  const balanced = line => (line.match(/\{/g) || []).length === (line.match(/\}/g) || []).length;
+  const oneLine = [...app.matchAll(new RegExp('^ *(?:async )?function ' + name + '\\(.*\\) \\{.*\\}(?: *//.*)?$', 'gm'))]
+    .filter(m => balanced(m[0].replace(/ *\/\/[^'"]*$/, '')));
+  const several = [...app.matchAll(new RegExp('^( *)(?:async )?function ' + name + '\\(.*\\n[\\s\\S]*?^\\1\\}$', 'gm'))]
+    .filter(m => !oneLine.some(o => o.index === m.index));
+  const found = [...oneLine, ...several, ...app.matchAll(new RegExp('^ *(?:const|let) ' + name + ' = .*;(?: *//.*)?$', 'gm'))];
   if (found.length !== 1) throw new Error('found ' + name + ' ' + found.length + ' times in net.js + app.js (expected once)');
   return found[0][0];
 }
