@@ -386,7 +386,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.notStrictEqual(r[3], r[2], 'the first content reused the changed save id');
     assert.strictEqual(r[4], r[3], 'the retry that worked got a new id');
     assert.notStrictEqual(r[5], r[4], 'the same content after a success reused its id');
-    const spend = await page.evaluate(() => { const x = state.amex.find(y => !y.pending && y.amount < 0 && !/^(kim|savings)/i.test(y.desc)); return x.desc; });
+    const spend = await page.evaluate(() => { const x = state.amex.find(y => !y.pending && y.amount < 0 && y.desc.toLowerCase() !== 'start' && !/^(kim|savings)/i.test(y.desc)); return x.desc; });
     await openEdit('amex', spend);
     await pick('half');
     const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
@@ -394,7 +394,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
   });
   await step('editSpendSplit through the real Save button: a resend after a dropped reply reuses the clientId; a different edit gets a new one', async () => {
     const from = errors.length;
-    const spend = await page.evaluate(() => { const x = state.amex.find(y => !y.pending && y.amount < 0 && !/^(kim|savings)/i.test(y.desc)); return x.desc; });
+    const spend = await page.evaluate(() => { const x = state.amex.find(y => !y.pending && y.amount < 0 && y.desc.toLowerCase() !== 'start' && !/^(kim|savings)/i.test(y.desc)); return x.desc; });
     const saveHalf = async (amount, drop) => {
       await openEdit('amex', spend);
       await pick('half');

@@ -43,7 +43,7 @@ uiSuite(async ({ browser, errors, watch, open, step, PORT, dropExpectedSyncError
     } finally { await resetFailures(page); dropExpectedSyncErrors(from); }
   });
   const openTx = desc => page.click(`#txListContainer > .tx-row:has-text("${desc}")`);
-  const firstSavedTx = () => page.evaluate(() => state.amex.find(r => !r.pending).desc);
+  const firstSavedTx = () => page.evaluate(() => state.amex.find(r => !r.pending && r.desc.toLowerCase() !== 'start').desc);
 
   await page.evaluate(() => setView('home'));
   await rollbackStep('a transaction edit', async () => {

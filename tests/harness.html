@@ -103,18 +103,26 @@
     timesOf(d)[acct + '|' + row] = ts;
   };
   const pushRow = (d, acct, desc, amount, need, ts) => putRow(d, acct, freeRow(d, acct), desc, amount, need, ts);
-  // The newest row (the highest row number) first. (The real backend puts the "start" row first and the rest newest first; the
-  // screen tests take the first row of an account to be a spend, so this keeps "start" last. mock-behaviour.test.js ignores where "start" sits.)
-  const rev = (arr, acct, d) => arr.slice().sort((a, b) => a.row - b.row).reverse().map(r => ({ ...r, acct, clientTs: timesOf(d)[acct + '|' + r.row] || 0 }));
+  // Like the backend's lists: the "start" row first (when it is the first row and there is more), with relOrder 9999, then the rest newest
+  // first (the highest row number first). The backend also gives every other row a relOrder (its smart activity order); the pretend server
+  // leaves it out, so the page falls back to the list order (see mock-behaviour.test.js).
+  const oldestFirst = (arr, acct, d) => arr.slice().sort((a, b) => a.row - b.row).map(r => ({ ...r, acct, clientTs: timesOf(d)[acct + '|' + r.row] || 0 }));
+  const listOf = (arr, acct, d) => {
+    const items = oldestFirst(arr, acct, d);
+    if (items.length > 1 && items[0].desc.toLowerCase() === 'start') { items[0].relOrder = 9999; return [items[0], ...items.slice(1).reverse()]; }
+    return items.reverse();
+  };
+  // What the backend reads as a bill's original amount: the amount while it is not paid, else its note.
+  const effOrig = b => (b.amount !== 0 ? b.amount : (b.originalBudget || 0));
   function snapshot(d = db, name = MONTH) {
+    const lists = { checking: listOf(d.checking, 'checking', d), marcus: listOf(d.marcus, 'marcus', d), barclays: listOf(d.barclays, 'barclays', d), amex: listOf(d.amex, 'amex', d) };
     const nCA = sum(d.checking), amex = sum(d.amex), barclays = sum(d.barclays);
     const budgetRem = sum(d.budgets);
     return {
       ...(MOCK.config ? { config: JSON.parse(JSON.stringify(MOCK.config)) } : {}),
       sheetUrl: '#', availableMonths: MONTH_LIST, activeMonth: name,
-      checking: rev(d.checking, 'checking', d), marcus: rev(d.marcus, 'marcus', d),
-      barclays: rev(d.barclays, 'barclays', d), amex: rev(d.amex, 'amex', d),
-      budgets: JSON.parse(JSON.stringify(d.budgets.slice().sort((a, b) => a.row - b.row).map(b => ({ ...b, isRecurring: isRecurring(b) })))),
+      ...lists,
+      budgets: JSON.parse(JSON.stringify(d.budgets.slice().sort((a, b) => a.row - b.row).map(b => ({ ...b, originalBudget: effOrig(b), isRecurring: isRecurring(b) })))),
       summary: { nCA, mSAV: sum(d.marcus), amex, barclays, budgetRem, checkingExpected: +(nCA + budgetRem).toFixed(2), eomSavingsJ: +(nCA + budgetRem + amex + barclays).toFixed(2) }
     };
   }
@@ -144,14 +152,14 @@
   const splitPerson_ = v => { const raw = String(v == null ? '' : v); if (/\s/.test(raw) || ['savings', 'marcus'].includes(raw.toLowerCase())) throw new Error('Invalid split name.'); return text_(raw, 'split name'); };
   // Like the real server: refuse a change to a row that no longer holds what the page expected (STALE). The page always
   // says what it expects, so a change that doesn't is refused the same way. Entries are named by desc, bills by name.
-  const STALE_ENTRY = 'This entry was changed on another device.';
+  const STALE_ENTRY = 'This entry was changed on another device.', STALE_BILL = 'This bill was changed on another device.';
   const checkExpect = (it, p, key = 'desc') => {
     const e = p.expect;
     // As the backend reads the amount it expects: an entry's is Number(amount) (missing = NaN, never equal, so no match; £0 is a real amount);
     // a bill's is Number(amount || 0) (missing = 0, which matches a paid bill).
     const expectedAmount = !e ? NaN : key === 'name' ? Number(e.amount || 0) : Number(e.amount);
     const same = !!e && !!it && String(it[key]).trim() === String(e[key] == null ? '' : e[key]).trim() && Math.abs(it.amount - expectedAmount) < 0.005;
-    if (!same) throw coded('STALE', STALE_ENTRY);   // (the backend words a bill's as "This bill ..."; the page goes by the code)
+    if (!same) throw coded('STALE', key === 'name' ? STALE_BILL : STALE_ENTRY);   // the backend words a bill's as "This bill ..."
   };
   // The account's rows and a row below the start row, as the backend checks them (acctCols_, txRowBelow_).
   const acctRows = (d, acct) => { if (!ACCT_KEYS.includes(acct)) throw new Error('Unknown account.'); return d[acct]; };
@@ -378,14 +386,15 @@
       its.forEach(it => { it.need = p.setNeed === true; });   // setNeed: true = Undo of "All paid back"
       return snapshot(d, n);
     },
-    // Like the server: a bill's amount (0 = paid, keeping what to restore); a non-zero amount is also the amount to restore.
+    // Like the server: a bill's amount (0 = paid, keeping what to restore in the cell's note). A bill's originalBudget here IS that note: a
+    // non-zero amount is also shown as the amount to restore (effOrig), but leaves an older note as it was (a stale note comes back on the next pay-off).
     updateBudgetRow: (p, d, n) => {
       const row = billRow(p.row), amt = pennies_(p.newAmount, 'amount');
       const orig = p.originalBudget === undefined || p.originalBudget === null || p.originalBudget === '' ? 0 : money_(p.originalBudget, 'original amount');
       const it = d.budgets.find(b => b.row === row);
       checkExpect(it, p, 'name');
       it.amount = amt;
-      if (amt !== 0) it.originalBudget = amt; else if (orig !== 0) it.originalBudget = orig;
+      if (amt === 0 && orig !== 0) it.originalBudget = orig;   // the note is written only when paying off with an amount to keep
       return snapshot(d, n);
     },
     saveBudgetItem: (p, d, n) => {
@@ -433,7 +442,7 @@
       owed.forEach((r, i) => add('checking', r.desc, r.amount, true, now - 100 + i));
       const keep = new Set(p.keepBudgetRows.map(Number));
       d.budgets.slice().sort((a, b) => a.row - b.row).filter(b => keep.has(Number(b.row))).forEach((b, i) => {
-        const amount = b.originalBudget !== 0 && b.originalBudget != null ? b.originalBudget : b.amount;
+        const amount = effOrig(b) !== 0 ? effOrig(b) : b.amount;
         // Bills fill the bill blocks in order (the sheet's Money Left box sits between them).
         m.budgets.push({ row: BILL_ROWS[i], name: b.name, amount, originalBudget: amount, isRecurring: isRecurring(b) });
       });
