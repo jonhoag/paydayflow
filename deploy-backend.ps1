@@ -126,6 +126,27 @@ if (($testSettings -contains $true) -and ($testSettings -contains $false)) {
 $isLive = -not $ScriptId
 $commit = ''   # the website commit the inlined page comes from (a live deploy only; read below)
 
+# A live deploy runs this checkout's tests and build with the clasp sign-in, then puts its page inside the backend. So
+# it only goes ahead from a commit already pushed to a branch of this repository (which needs the owner's GitHub
+# sign-in), never from someone else's code checked out here, such as a pull request from a fork (security B12). Pull
+# request refs (origin/pr/* or origin/pull/*, if this checkout ever fetches them) don't count: anyone can make one. And
+# with nothing uncommitted or new outside .gitignore (the tests run every file in tests/ui), so that what runs is
+# exactly that commit. (This guards against mistakes: code checked out from elsewhere could change this script too.)
+if ($isLive -and -not $StageOnly) {
+  $ErrorActionPreference = 'Continue'   # git may write notices to stderr; judge it by exit code instead
+  $onOrigin = @(git -C $root for-each-ref --contains HEAD --format='%(refname)' refs/remotes/origin)
+  $refsOk = ($LASTEXITCODE -eq 0)
+  $changed = @(git -C $root status --porcelain --untracked-files=normal)
+  $changedOk = ($LASTEXITCODE -eq 0)
+  $ErrorActionPreference = 'Stop'
+  if (-not $refsOk) { throw 'Could not ask Git which branches hold this commit. Nothing was pushed.' }
+  if (-not ($onOrigin | Where-Object { $_ -and $_ -ne 'refs/remotes/origin/HEAD' -and -not $_.StartsWith('refs/remotes/origin/pr/') -and -not $_.StartsWith('refs/remotes/origin/pull/') })) {
+    throw 'This commit is not on any branch of this repository on GitHub. Push your branch first (git push -u origin <branch>), and never deploy code from a fork. Nothing was pushed.'
+  }
+  if (-not $changedOk) { throw 'Could not ask Git which files are uncommitted. Nothing was pushed.' }
+  if ($changed.Count) { throw ('Uncommitted changes: ' + (($changed | ForEach-Object { $_.Substring(3) }) -join ', ') + '. Commit and push them (or put them aside) first. Nothing was pushed.') }
+}
+
 # Fail early if the pre-built stylesheet doesn't match the classes in index.html and app.js.
 $ErrorActionPreference = 'Continue'   # native tools write notices to stderr; judge them by exit code instead
 node "$root\build-css.js" --check

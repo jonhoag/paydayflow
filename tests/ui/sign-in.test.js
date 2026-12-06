@@ -429,6 +429,64 @@ uiSuite(async ({ browser, errors, watch, open, step, PORT }) => {
         } finally { await p8.evaluate(() => { window.fetch = window.__realFetch; }); }
       });
 
+      await step('a refused fingerprint session also clears a Google sign-in kept on the device (security G2-1)', async () => {
+        await p8.evaluate(() => unlockWithPasskey(false));
+        await p8.waitForFunction(() => !lockScreenShowing() && apiInflight === 0 && !!localStorage.getItem('pf_session'), null, { timeout: 6000 });
+        try {
+          await p8.evaluate(() => {
+            localStorage.setItem('pf_google_id_token', MOCK.makeToken('owner@example.com'));
+            // "Sign out everywhere" on another device: from now on every request is turned down.
+            window.__realFetch = window.fetch;
+            window.fetch = () => Promise.resolve({ text: async () => JSON.stringify({ ok: false, code: 'AUTH_EXPIRED', error: 'AUTH_EXPIRED: Signed out everywhere. Please sign in again.', authError: true }) });
+            apiCall('getCachedSheetState', { sheetName: activeMonth, forceRefresh: true }).catch(() => {});   // (forceSyncSheet would log the refusal)
+          });
+          await p8.waitForFunction(() => lockScreenShowing(), null, { timeout: 6000 });
+          const left = await p8.evaluate(() => ({ session: localStorage.getItem('pf_session'), google: localStorage.getItem('pf_google_id_token') }));
+          assert.deepStrictEqual(left, { session: null, google: null });
+        } finally { await p8.evaluate(() => { window.fetch = window.__realFetch; }); }
+      });
+
+      await step('a refusal that arrives after a new sign-in keeps the new one and leaves the app unlocked (it answers the older request)', async () => {
+        // Signed in again both ways while the request was on its way; then only Google's sign-in renewed (the session
+        // it refused goes, the newer Google one stays and keeps the app open).
+        for (const [both, want] of [[true, { session: true, google: true, locked: false }], [false, { session: false, google: true, locked: false }]]) {
+          await p8.evaluate(() => unlockWithPasskey(false));
+          await p8.waitForFunction(() => !lockScreenShowing() && apiInflight === 0 && !!localStorage.getItem('pf_session'), null, { timeout: 6000 });
+          try {
+            const left = await p8.evaluate(async (both) => {
+              localStorage.removeItem('pf_google_id_token');   // (a token made in the same second would be the same one)
+              window.__realFetch = window.fetch;
+              let answer = null;
+              window.fetch = () => new Promise(resolve => { answer = resolve; });
+              const req = apiCall('getCachedSheetState', { sheetName: activeMonth, forceRefresh: true }).catch(() => {});
+              while (!answer) await new Promise(r => setTimeout(r, 10));
+              const newer = JSON.stringify({ token: 'newer-session', exp: Date.now() + 3600e3 });
+              if (both) localStorage.setItem('pf_session', newer);
+              localStorage.setItem('pf_google_id_token', MOCK.makeToken('owner@example.com'));
+              answer({ text: async () => JSON.stringify({ ok: false, code: 'AUTH_EXPIRED', error: 'AUTH_EXPIRED: Session expired. Please sign in again.', authError: true }) });
+              await req;
+              return { session: localStorage.getItem('pf_session') === newer, google: !!localStorage.getItem('pf_google_id_token'), locked: lockScreenShowing() };
+            }, both);
+            assert.deepStrictEqual(left, want, both ? 'both renewed' : 'only Google renewed');
+          } finally { await p8.evaluate(() => { window.fetch = window.__realFetch; }); }
+        }
+      });
+
+      await step('a refused Google-only request (setting up a fingerprint device) keeps the fingerprint session it never used', async () => {
+        await p8.evaluate(() => unlockWithPasskey(false));
+        await p8.waitForFunction(() => !lockScreenShowing() && apiInflight === 0 && !!localStorage.getItem('pf_session'), null, { timeout: 6000 });
+        try {
+          const left = await p8.evaluate(async () => {
+            localStorage.setItem('pf_google_id_token', MOCK.makeToken('owner@example.com'));
+            window.__realFetch = window.fetch;
+            window.fetch = () => Promise.resolve({ text: async () => JSON.stringify({ ok: false, code: 'AUTH_EXPIRED', error: 'AUTH_EXPIRED: Invalid or expired Google token.', authError: true }) });
+            await apiCall('passkeyRegisterBegin', {}, { needGoogle: true }).catch(() => {});
+            return { session: !!localStorage.getItem('pf_session'), google: localStorage.getItem('pf_google_id_token') };
+          });
+          assert.deepStrictEqual(left, { session: true, google: null });
+        } finally { await p8.evaluate(() => { window.fetch = window.__realFetch; }); }   // (left on the lock screen, as the next step expects)
+      });
+
       await step('a device still waiting for approval: the lock screen says to tap Approve in the email (not red), keeps the device, no prompt', async () => {
         try {
           await countPrompts();

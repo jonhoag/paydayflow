@@ -102,6 +102,7 @@ async function apiCallNow(action, payload = {}, opts = {}) {
   }
 
   const auth = needGoogle ? { idToken: lsGet(TOKEN_STORAGE_KEY) } : getAuthFields();
+  const heldAtSend = { [SESSION_STORAGE_KEY]: lsGet(SESSION_STORAGE_KEY), [TOKEN_STORAGE_KEY]: lsGet(TOKEN_STORAGE_KEY) };   // see authError below
   const body = { action, payload, ...auth };
   const sent = opts.resendOnNoReply ? { save: true } : undefined;   // (a read has none) sent.resent: the second try was made (see postResendingToServer)
   const json = await (SHEET_READS.includes(action) || opts.resendOnNoReply ? postResendingToServer(body, sent) : postToServer(body));
@@ -114,9 +115,19 @@ async function apiCallNow(action, payload = {}, opts = {}) {
     }
     if (json.authError) {
       const usedSession = !!auth.session;
-      if (usedSession) clearSession(); else { lsDel(TOKEN_STORAGE_KEY); stopGoogleAutoSignIn(); }
-      // An expired fingerprint session is normal: go straight back to the fingerprint prompt.
-      showLockScreen(usedSession ? 'Session ended. Unlock to continue.' : 'Access Denied: ' + String(json.error || 'Unauthorised account.').replace(/^[A-Z_]+: /, ''), usedSession ? undefined : { noAuto: true });
+      // Both kinds of sign-in go: after "Sign out everywhere" the other one is refused too, and one left behind would
+      // let this device open its saved figures offline until it runs out (security G2-1, 2026-12-06). Not when only a
+      // Google sign-in could be used (setting up a fingerprint device): the session wasn't tried, so it is kept. Nor
+      // one made while this request was on its way: the refusal is older than it, so it also leaves the app unlocked.
+      const unchanged = k => lsGet(k) === heldAtSend[k];
+      const signedInSince = [SESSION_STORAGE_KEY, TOKEN_STORAGE_KEY].some(k => lsGet(k) && !unchanged(k));
+      if (!needGoogle && unchanged(SESSION_STORAGE_KEY)) clearSession();
+      if (unchanged(TOKEN_STORAGE_KEY)) lsDel(TOKEN_STORAGE_KEY);
+      if (!signedInSince) {
+        if (!usedSession) stopGoogleAutoSignIn();
+        // An expired fingerprint session is normal: go straight back to the fingerprint prompt.
+        showLockScreen(usedSession ? 'Session ended. Unlock to continue.' : 'Access Denied: ' + String(json.error || 'Unauthorised account.').replace(/^[A-Z_]+: /, ''), usedSession ? undefined : { noAuto: true });
+      }
     }
     apiErr.auth = !!json.authError;
     // A reply to the second try says nothing about the first, which may have run: unsure, whatever the reply was.
