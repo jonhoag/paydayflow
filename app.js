@@ -578,7 +578,7 @@ function cancelPasskeyAttempt() {
 async function unlockWithPasskey(auto) {
   if (!passkeyEnrolledHere()) return;
   // A Google sign-in is waiting for the server: a fingerprint now would be undone by the lock screen if that one fails.
-  if (signInInFlight) return;
+  if (signInInFlight) { if (!auto) setLockMsg('Finishing your Google sign-in…', false); return; }
   // Asking again in this page can't work: reload instead.
   if (passkeyNeedsReload) {
     if (!reloadForStuckPrompt(!auto) && !auto) setLockMsg('Finishing a save first. Try again in a moment.', false);
@@ -1247,7 +1247,8 @@ window.addEventListener('storage', e => {
         const el = document.getElementById(prefix + k);
         if (!el) return;
         el.className = k === chosen ? (typeof on === 'function' ? on(k) : on) : off;
-        el.setAttribute('aria-pressed', String(k === chosen));   // for screen readers, which can't see the colour
+        // For screen readers, which can't see the colour: a radio is checked, a toggle button pressed.
+        el.setAttribute(el.getAttribute('role') === 'radio' ? 'aria-checked' : 'aria-pressed', String(k === chosen));
       });
     }
     // The sheets' buttons, 44px tall everywhere: two-way toggles (TOGGLE_IN for a chosen "money in" side) and the card
@@ -1714,6 +1715,8 @@ window.addEventListener('storage', e => {
     let yearRows = null;                       // [{ month, summary }] from the backend (or this device's copy); null: none yet
     let yearAsked = false, yearLoading = false, yearLoaded = false, yearFilling = false, yearFailed = false;
     const yearSavedHere = new Map();           // month -> summary saved from this device this session (newer than any read on its way)
+    let yearRetries = 0;                       // opens of Year that started a second try at failed months this session
+    const YEAR_RETRIES_MAX = 2;                // ...and no more than this, so a month that can never be filled isn't sent for on every open
     const yearFillTried = new Set();           // months the fill has tried this session (one that fails isn't tried again till the next)
     let yearPeriod = 'last';                   // 'last' (the last 12 finished months) or a year, like '2026'
     let yearPickMonth = null, yearPickCat = null, yearTable = false;
@@ -1786,7 +1789,7 @@ window.addEventListener('storage', e => {
     function loadYear() {
       if (yearAsked) {
         // The read worked but a fill of a missing month failed: opening Year again is the promised retry.
-        if (yearLoaded && !yearFilling) { yearFillTried.clear(); fillYear(); }
+        if (yearLoaded && !yearFilling && yearRetries < YEAR_RETRIES_MAX) { yearFillTried.clear(); if (fillYear()) yearRetries++; }
         return;
       }
       yearAsked = yearLoading = true;
@@ -1808,16 +1811,19 @@ window.addEventListener('storage', e => {
     // Finished months the backend has no summary for (from before summaries were kept, or one that didn't arrive):
     // worked out and sent one at a time, oldest first (each lands in the view as it is saved). Once the summaries have
     // been read; tried again when the month list changes (applyServerState), but each month once a session.
+    // True if a fill was started.
     function fillYear() {
-      if (yearFilling || !yearLoaded || !yearRows) return;
+      if (yearFilling || !yearLoaded || !yearRows) return false;
       const have = new Set(yearRows.map(r => r.month));
       const missing = finishedMonths().filter(m => !have.has(m) && !yearFillTried.has(m)).slice(0, YEAR_FILL_MAX).reverse();
       missing.forEach(m => yearFillTried.add(m));
-      if (!missing.length) return;
+      if (!missing.length) return false;
       yearFilling = true;
       freshCategoryChoices()
         .then(ov => missing.reduce((p, m) => p.then(() => sendMonthSummary(m, ov)), Promise.resolve()))
+        .catch(() => {})   // (whatever failed is tried again by a later open of Year, within the cap)
         .then(() => { yearFilling = false; if (spendTab === 'year') renderSpend(); });
+      return true;
     }
     // A finished month opened with fresh figures: if its summary differs (it was edited since), send it again, once a
     // session. Needs last month on this device; without it the comparison isn't fair, so it waits.
@@ -3532,11 +3538,10 @@ window.addEventListener('storage', e => {
       const seg = document.getElementById('whoSeg'), half = !!QUICK_SPLIT;
       seg.classList.toggle('grid-cols-[auto_1fr_auto]', half);
       seg.classList.toggle('grid-cols-2', !half);
-      document.getElementById('whoSeg_half').classList.toggle('hidden', !half);
       document.getElementById('whoSeg_me').textContent = whoWords('100_me', isRefund, 0).main;
       const on = formSplit === '100_me' ? 'me' : formSplit === 'half' ? 'half' : 'other';
       markChoice('whoSeg_', ['me', 'half', 'other'], on, WHO_SEG_ON, WHO_SEG_OFF);
-      ['me', 'half', 'other'].forEach(k => document.getElementById('whoSeg_' + k).setAttribute('aria-checked', String(k === on)));
+      document.getElementById('whoSeg_half').classList.toggle('hidden', !half);   // (after markChoice, which sets the whole class)
       fitWhoSeg();
 
       // The line: the way back to the list, or Personal items; and the tick with what it adds.
@@ -4436,7 +4441,7 @@ window.addEventListener('storage', e => {
         const opened = nmOpened;
         setNewMonthBusy(true);
         try { await savesSettled(); } finally { setNewMonthBusy(false); }
-        if (opened !== nmOpened || document.getElementById('newMonthModal').classList.contains('hidden')) return;
+        if (opened !== nmOpened || document.getElementById('newMonthModal').classList.contains('hidden') || newMonthNotReady()) return;   // (the screen may have gone back to loading meanwhile)
       }
       // Read only now: the boxes may have changed while waiting.
       const newMonthName = document.getElementById('nmName').value.trim();

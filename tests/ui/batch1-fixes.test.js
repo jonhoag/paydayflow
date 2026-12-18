@@ -22,6 +22,21 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => { state = window.__saved; closeNewMonthModal(); });
   });
 
+  await step('C2: loading again while Create waits for saves to settle: nothing is sent', async () => {
+    const before = (await calls(page, 'startNewMonth')).length;
+    await page.evaluate(async () => {
+      window.__saved = state; openNewMonthModal();
+      let release; const realQueue = apiQueue; apiQueue = new Promise(r => { release = r; }); apiInflight = 1;
+      const p = confirmStartNewMonth();
+      state = loadingState();           // the sheet went back to loading while it waited
+      release(); await p;
+      apiQueue = realQueue; apiInflight = 0;
+      state = window.__saved; closeNewMonthModal();
+    });
+    await page.waitForTimeout(300);
+    assert.strictEqual((await calls(page, 'startNewMonth')).length, before, 'a new month was sent after the wait');
+  });
+
   await step('C5: a fingerprint tap does nothing while a Google sign-in is waiting', async () => {
     const r = await page.evaluate(async () => {
       localStorage.setItem('pf_passkey_cid', 'cid-test');
@@ -34,6 +49,16 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       return { during, tried };
     });
     assert.deepStrictEqual(r, { during: 0, tried: false });
+    // A tap says why nothing happened on the lock screen; the automatic try stays silent.
+    const says = await page.evaluate(async () => {
+      localStorage.setItem('pf_passkey_cid', 'cid-test'); signInInFlight = true;
+      const el = document.getElementById('authLockMsg'), was = el.textContent;
+      await unlockWithPasskey(true); const auto = el.textContent;
+      await unlockWithPasskey(false); const tap = el.textContent;
+      signInInFlight = false; localStorage.removeItem('pf_passkey_cid'); el.textContent = was;
+      return { auto: auto === was, tap };
+    });
+    assert.deepStrictEqual(says, { auto: true, tap: 'Finishing your Google sign-in…' });
   });
 
   await step('C6: opening Year again retries a month whose fill failed', async () => {
@@ -51,6 +76,27 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await idle();
     assert.strictEqual((await calls(page, 'saveMonthSummary')).length, sent + 1, 'the failed month was not tried again');
     await page.evaluate(() => closeSpendModal());
+  });
+
+  await step('C6: a month that never fills is retried on at most two later opens; a failed fill never leaves Year stuck "getting your months"', async () => {
+    const r = await page.evaluate(async () => {
+      const real = window.sendMonthSummary, tries = [];
+      let mode = 'resolve';
+      window.sendMonthSummary = m => { tries.push(m); return mode === 'reject' ? Promise.reject(new Error('refused')) : Promise.resolve(); };
+      const missing = 'August Payday 2026';
+      yearRows = yearRows.filter(x => x.month !== missing); yearFillTried.clear(); yearRetries = 0;
+      const settle = () => new Promise(res => setTimeout(res, 60));
+      const counts = [];
+      for (let i = 0; i < 4; i++) { closeSpendModal(); openSpendModal(); await settle(); counts.push(tries.length); }
+      // A rejected fill (e.g. the category read failing) clears the flag whatever happened.
+      mode = 'reject'; yearRetries = 0; yearFillTried.clear();
+      closeSpendModal(); openSpendModal(); await settle();
+      const stuck = yearFilling;
+      window.sendMonthSummary = real; closeSpendModal();
+      return { counts, stuck };
+    });
+    assert.deepStrictEqual(r.counts, [1, 2, 2, 2], 'the retries were not capped at two: ' + JSON.stringify(r));
+    assert.strictEqual(r.stuck, false, 'a failed fill left yearFilling on');
   });
 
   await step('C7: a set-aside "I owe" says I owe, not Marcus', async () => {

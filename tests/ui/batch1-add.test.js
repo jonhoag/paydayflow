@@ -212,6 +212,15 @@ uiSuite(async ({ open, step }) => {
     await page.fill('#personalMine', '');
   });
 
+  await step('No quick-split person: only Just me | Other… show (no blank button), and the radios use aria-checked only', async () => {
+    await page.evaluate(() => { window.__q = QUICK_SPLIT; QUICK_SPLIT = ''; closeAddModal(); openAddModal(); document.activeElement.blur(); });
+    const r = await seg(page);
+    assert.deepStrictEqual([r.labels, r.fits, r.oneLine], [['Just me', 'Other…'], true, true], JSON.stringify(r));
+    const aria = await page.evaluate(() => ['me', 'half', 'other'].map(k => { const b = document.getElementById('whoSeg_' + k); return [b.hasAttribute('aria-pressed'), b.getAttribute('aria-checked')]; }));
+    assert.deepStrictEqual(aria, [[false, 'true'], [false, 'false'], [false, 'false']]);
+    await page.evaluate(() => { QUICK_SPLIT = window.__q; closeAddModal(); });
+  });
+
   await step('C1: an unticked "Add to Owed" and "Include me" do not stay unticked for the next spend', async () => {
     await page.evaluate(() => { openAddModal(); selectSplit('custom'); });
     await page.uncheck('#chkNeed');
