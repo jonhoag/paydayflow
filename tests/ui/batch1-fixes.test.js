@@ -64,25 +64,40 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
   });
 
   const from = errors.length;
-  await step('C8: a save that fails after another month is on screen puts right that month\'s saved copy', async () => {
-    const r = await page.evaluate(async () => {
-      const month = activeMonth, key = CACHE_PREFIX + month, b = state.budgets[0], was = b.amount;
-      window.refreshFromSheet = () => {};   // (the real one would fetch the figures and hide what is being checked)
-      let reject;
-      const p = mutate('test', () => { const undo = keepFields(b, ['amount']); b.amount = 777; return undo; }, () => new Promise((_, rej) => { reject = rej; }));
-      const inCopy = () => (JSON.parse(localStorage.getItem(key)).budgets[0] || {}).amount;
-      const during = inCopy();
-      window.__shown = state; activeMonth = 'Elsewhere Payday 2031'; state = { ...emptyState(), activeMonth };   // another month comes on screen
-      reject(new Error('Invalid amount.'));
-      await p;
-      const out = { was, during, after: inCopy(), unchangedScreen: state.activeMonth === 'Elsewhere Payday 2031' };
-      activeMonth = month; state = window.__shown;
-      return out;
-    });
-    assert.strictEqual(r.during, 777, 'the copy should hold the change while saving');
-    assert.strictEqual(r.after, r.was, JSON.stringify(r));
-    assert.ok(r.unchangedScreen);
-    dropExpectedSyncErrors(from);   // the refused save is logged on purpose
+  // C8: a real caller (deleting a bill) whose save is refused after the screen has moved on. The send is held so the
+  // switch can happen first; the page's own refresh is stubbed (the real one would fetch the figures and hide the check).
+  const c8 = (away) => page.evaluate(async (away) => {
+    const month = activeMonth, key = CACHE_PREFIX + month, b = state.budgets[0], row = b.row, name = b.name;
+    const realApi = window.apiCall, realRefresh = window.refreshFromSheet;
+    let reject; window.refreshFromSheet = () => {};
+    window.apiCall = () => new Promise((_, rej) => { reject = rej; });
+    const inCopy = () => (JSON.parse(localStorage.getItem(key)).budgets || []).some(x => x.row === row && x.name === name);
+    removeBudgetRow(row);
+    const during = inCopy();
+    const savedState = state;
+    // Another month comes on screen. Its own bill list has a bill in the same slot: undo() must not touch it.
+    activeMonth = 'Elsewhere Payday 2031'; state = { ...emptyState(), activeMonth, budgets: [{ row, name: 'Other', amount: 5 }] };
+    if (away === 'back') { activeMonth = month; loadPhoneCache(month); }   // away and back: rebuilt from the copy
+    const other = state;
+    reject(new Error('Invalid amount.'));
+    await new Promise(r => setTimeout(r, 50));
+    const out = { during, after: inCopy(), otherBills: JSON.stringify(other.budgets), onScreen: state.budgets.some(x => x.row === row && x.name === name) };
+    window.apiCall = realApi; window.refreshFromSheet = realRefresh;
+    activeMonth = month; state = savedState; loadPhoneCache(month);
+    return out;
+  }, away);
+  await step('C8: a bill deleted, save refused after another month is on screen: that month\'s copy is put right, the other month untouched', async () => {
+    const r = await c8('away');
+    assert.strictEqual(r.during, false, 'the copy should not hold the bill while the delete is pending');
+    assert.strictEqual(r.after, true, JSON.stringify(r));
+    assert.ok(r.otherBills.includes('"Other"') && r.otherBills.length < 60, 'the other month was changed: ' + r.otherBills);
+    dropExpectedSyncErrors(from);
+  });
+  await step('C8: away and back before the refusal: the bill is back on screen and in the copy', async () => {
+    const r = await c8('back');
+    assert.strictEqual(r.after, true, JSON.stringify(r));
+    assert.strictEqual(r.onScreen, true, JSON.stringify(r));
+    dropExpectedSyncErrors(from);
   });
 
   await step('C11: the test page refuses "1e3" and "0x10" as amounts, as the backend does, and takes a plain one', async () => {
