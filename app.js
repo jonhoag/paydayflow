@@ -973,7 +973,7 @@ function notSentReason(x) {
   return capFirst(String(x.setAside || '').replace(/\.$/, ''));
 }
 function notSentCard(x) {
-  const p = x.payload, gross = Number(p.grossAmount || 0), sending = nsSending.has(x.id), armed = nsArmed === x.id;
+  const p = spendFields(x.payload), gross = Number(p.grossAmount || 0), sending = nsSending.has(x.id), armed = nsArmed === x.id;
   const btn = 'flex-1 min-w-0 h-11 rounded-xl text-sm font-bold whitespace-nowrap disabled:opacity-60';
   return '<div class="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3">'
     + '<div class="flex items-center justify-between gap-3"><span class="font-semibold text-sm text-slate-900 dark:text-white truncate">' + esc(capFirst(spendName(p))) + '</span>'
@@ -1308,6 +1308,7 @@ window.addEventListener('storage', e => {
       if (sheetOpen('addModal') || sheetOpen('editTxModal')) updateSplitSummary();
       if (sheetOpen('whoListModal')) { if (document.getElementById('iOweStep').classList.contains('hidden')) showWhoStep(false); else renderIOweStep(); }
       if (sheetOpen('payModal')) renderPaySheet();
+      if (sheetOpen('refundModal')) renderRefundSheet();
       // A plain note written while figures were hidden has no real figures to show again: it goes. One with an action
       // (Undo) or an error stays, still masked, so nothing the user can act on is lost by looking.
       if (toastShown && !on && toastShown.msg.includes(PUB_MASK) && toastShown.opts.kind === 'info' && !toastShown.opts.actionLabel) closeToast();
@@ -2149,7 +2150,7 @@ window.addEventListener('storage', e => {
     // The Who's paying list opens over the Add or Edit sheet, so it comes first: Back closes it before them. Each open
     // sheet is a step of its own, so Back from the stacked pair closes the list and leaves the other step in place (a
     // step pushed from inside popstate, with no tap behind it, can be skipped by the browser).
-    const SHEETS = [['whoListModal', closeWhoList], ['spendModal', closeSpendModal], ['addModal', closeAddModal], ['editTxModal', closeEditTxModal],
+    const SHEETS = [['whoListModal', closeWhoList], ['deleteAskModal', closeDeleteAsk], ['refundModal', closeRefundModal], ['spendModal', closeSpendModal], ['addModal', closeAddModal], ['editTxModal', closeEditTxModal],
       ['newMonthModal', closeNewMonthModal], ['passkeyModal', closePasskeyModal], ['signOutModal', closeSignOutModal], ['notSentModal', closeNotSentModal],
       ['budgetModal', closeBudgetForm], ['payModal', closePayModal]];
     const sheetOpen = id => !document.getElementById(id).classList.contains('hidden');
@@ -3550,17 +3551,22 @@ window.addEventListener('storage', e => {
       const isRefund = splitIsRefund(), gross = amountIn(splitAmountId()) || 0;
       const locked = whoSheet === 'edit' && editShares && (editShares.locked || editShares.unknown);
       const w = whoWords(formSplit, isRefund, gross);
+      const held = whoSheet === 'edit' ? heldShare() : null;   // the amount changed, the share stays (or has half of the change added)
+      if (held) w.sub = nameOf(held.person) + ' owes ' + fmtGBP(held.amount);
       document.getElementById('lblWho').textContent = isRefund ? 'Whose money is it?' : "Who's paying?";
       document.getElementById('customSplitBox').classList.toggle('hidden', formSplit !== 'custom' || !!locked);
       const row = document.getElementById('whoRow');
       row.disabled = !!locked;
       row.setAttribute('aria-label', (isRefund ? 'Whose money is it: ' : "Who's paying: ") + w.main + ', ' + w.sub + (locked ? '' : '. Change'));
       document.getElementById('whoMain').textContent = locked && editShares.unknown ? 'Not sure' : w.main;
-      document.getElementById('whoSub').textContent = locked ? (editShares.unknown ? "its shares can't be matched" : 'paid back') : w.sub;
+      document.getElementById('whoSub').textContent = locked ? (editShares.unknown ? "its shares can't be matched" : '') : w.sub;
+      // A share paid back is plain grey words ("Paid back" / "Part paid back"); only shares that can't be told apart show the lock.
       document.getElementById('whoRight').innerHTML = locked
-        ? `<span class="inline-flex items-center gap-1 font-medium text-slate-500 dark:text-slate-400">${icon('lock', 'w-3.5 h-3.5')}Locked</span>`
+        ? (editShares.unknown ? `<span class="inline-flex items-center gap-1 font-medium text-slate-500 dark:text-slate-400">${icon('lock', 'w-3.5 h-3.5')}Locked</span>`
+          : `<span class="font-medium text-slate-500 dark:text-slate-400">${sharesPartPaid(editShares) ? 'Part paid back' : 'Paid back'}</span>`)
         : `<span class="inline-flex items-center text-emerald-600 dark:text-emerald-400">Change${icon('chevron_right', 'w-4 h-4')}</span>`;
       renderWhoNote(isRefund);
+      renderHalfCard();
       if (whoSheet === 'add') { renderWhoAdd(isRefund, gross); renderIOweLook(gross); }
     }
 
@@ -3714,6 +3720,7 @@ window.addEventListener('storage', e => {
     }
     function pickWho(kind) {
       if (kind === 'iowe') return openIOweStep();
+      editWhoPicked = true;
       selectSplit(kind);
       closeWhoList();
     }
@@ -3911,6 +3918,9 @@ window.addEventListener('storage', e => {
           }
         });
       }
+      // Edit: the amount changed but her share stays what it was (or has half of the change added): not half of the new amount.
+      const held = whoSheet === 'edit' ? heldShare() : null;
+      if (held) { splits.length = 0; if (held.amount > 0) splits.push({ person: held.person, amount: held.amount, need }); }
       return { gross, isRefund, need, splits, marcusShare };
     }
 
@@ -4115,16 +4125,18 @@ window.addEventListener('storage', e => {
     // works. An id is never reused for a different edit, or the server would take that edit for one it already saved.
     let lastEditSplit = null;   // { key: the payload as text, id, at: when the id was made }
     const EDIT_SPLIT_ID_MS = 10 * 60 * 1000;   // an id older than this is not reused (a retry comes within minutes)
-    function sendEditSplit(payload) {
-      const key = JSON.stringify(payload);
+    function sendEditSplit(payload, action = 'editSpendSplit') {
+      const key = action + JSON.stringify(payload);
       if (!lastEditSplit || lastEditSplit.key !== key || Date.now() - lastEditSplit.at > EDIT_SPLIT_ID_MS) lastEditSplit = { key, id: newClientId(), at: Date.now() };
       const mine = lastEditSplit;
-      return apiCall('editSpendSplit', { ...payload, clientId: mine.id }).then(res => { if (lastEditSplit === mine && !(res && res.ok === false)) lastEditSplit = null; return res; });
+      return apiCall(action, { ...payload, clientId: mine.id }).then(res => { if (lastEditSplit === mine && !(res && res.ok === false)) lastEditSplit = null; return res; });
     }
     function openEditTxModal(acct, row, desc, amount) {
       clearFieldError('editTxAmt');
       clearFieldError('editTxDesc');
       editTxExpect = { desc, amount: Number(amount) };
+      halfTapped = false;
+      editWhoPicked = false;
       document.getElementById('editTxOldAcct').value = acct;
       document.getElementById('editTxRow').value = row;
       document.getElementById('editTxDesc').value = desc;
@@ -4138,6 +4150,8 @@ window.addEventListener('storage', e => {
       setEditTxSign(num >= 0 ? 1 : -1);
       if (editShares) selectSplit(editShares.unknown ? '100_me' : editShares.kind);
       renderDynamicSplitRows();
+      // Refund is offered on this month's money-out spends only (an older month's card balance was carried forward already).
+      document.getElementById('btnEditRefund').classList.toggle('hidden', !canRefund(item, acct));
       document.getElementById('editTxModal').classList.remove('hidden');
     }
 
@@ -4145,6 +4159,7 @@ window.addEventListener('storage', e => {
       closeWhoList();
       document.getElementById('editTxModal').classList.add('hidden');
       editTxExpect = null;
+      halfTapped = false;
       document.getElementById('whoBlock').classList.remove('hidden');
       startWho('add', null);   // the block goes back to the Add sheet, empty, as it rests between sheets
     }
@@ -4239,6 +4254,269 @@ window.addEventListener('storage', e => {
       return { olds, kind, entries, locked };
     }
 
+    // ---- Edit: the amount changed on a spend shared with one person ----
+    // Her share stays what it was; this card offers half of the change as a button. Before she has paid, the tap makes her
+    // share bigger (or smaller) and Save sends it as an ordinary split edit. After she has paid (or part paid), her line is
+    // never touched: the tap adds a separate line in Owed ("<person> <spend> extra" / "less"; editSpendLines).
+    let halfTapped = false;   // the button is on (reset whenever the Edit sheet opens or closes)
+    let editWhoPicked = false;   // a choice was made in the Who's paying list since the Edit sheet opened: the shares follow the choice, not the card
+    // Whether this spend's shares have anything paid or part paid yet.
+    const sharesPartPaid = sh => !!sh && sh.olds.some(o => o.acct === 'checking' && o.need);
+    // The card's figures, or null when it isn't shown: exactly one person's share and none for Marcus (the saved spend), the
+    // direction as saved, an amount that is a real change, and who's paying still as saved (changing that is its own edit).
+    function halfCardState() {
+      const sh = whoSheet === 'edit' ? editShares : null;
+      if (!sh || sh.unknown || !editTxExpect || editTxNewAcct === 'marcus' || editWhoPicked) return null;
+      if (sh.olds.length !== 1 || sh.olds[0].acct !== 'checking' || sh.entries.length !== 1 || sh.entries[0].person === 'marcus') return null;
+      const was = editTxExpect.amount, e = sh.entries[0];
+      if (editTxSign !== (was < 0 ? -1 : 1) || formSplit !== sh.kind) return null;
+      if (sh.kind === 'custom' && !(customSplitEntries.length === 1 && splitPersonKey(customSplitEntries[0].person) === e.person && Math.abs((customSplitEntries[0].amount || 0) - e.amount) < 0.005)) return null;
+      const gross = amountIn('editTxAmt');
+      if (!(gross > 0)) return null;
+      const delta = money2(gross - Math.abs(was)), half = halfOf(Math.abs(delta));
+      if (Math.abs(delta) < 0.005 || !(half > 0)) return null;
+      const paid = partPaid(sh.olds[0].desc).paid;
+      return { person: e.person, share: e.amount, up: delta > 0, delta: Math.abs(delta), half, locked: sh.locked, paid, left: money2(e.amount - paid), settled: !sh.olds[0].need };
+    }
+    // Her share as it will be saved while the card is up and her line can still change (before any payback), or null.
+    function heldShare() {
+      const hc = halfCardState();
+      if (!hc || hc.locked) return null;
+      return { person: hc.person, amount: Math.max(0, money2(hc.share + (halfTapped ? (hc.up ? hc.half : -hc.half) : 0))) };
+    }
+    function renderHalfCard() {
+      const box = document.getElementById('halfCard'), hc = halfCardState();
+      box.classList.toggle('hidden', !hc);
+      if (!hc) return;
+      const name = nameOf(hc.person), line2 = document.getElementById('halfLine2'), desc = document.getElementById('editTxDesc').value.trim() || editTxExpect.desc;
+      document.getElementById('halfHead').textContent = 'Amount went ' + (hc.up ? 'up ' : 'down ') + fmtGBP(hc.delta);
+      let l1, l2 = '';
+      if (!hc.locked) l1 = name + (halfTapped ? "'s share becomes " + fmtGBP(heldShare().amount) : "'s share stays " + fmtGBP(hc.share));
+      else if (hc.paid > 0 && !hc.settled) { l1 = name + "'s share stays " + fmtGBP(hc.share); l2 = 'A separate line: the ' + fmtGBP(hc.left) + ' left is not touched'; }
+      else { l1 = name + "'s " + fmtGBP(hc.share) + ' is paid back'; l2 = 'Adds a new line in Owed: ' + desc + (hc.up ? ' extra' : ' less'); }
+      document.getElementById('halfLine1').textContent = l1;
+      line2.textContent = l2;
+      line2.classList.toggle('hidden', !l2);
+      const btn = document.getElementById('btnHalf'), money = (hc.up ? '+' : '−') + fmtGBP(hc.half);
+      btn.textContent = halfTapped ? 'Added ' + money + ' · Undo' : (hc.up ? 'Add half ' : 'Take off half ') + money;
+      btn.setAttribute('aria-pressed', String(halfTapped));
+    }
+    function toggleHalf() {
+      halfTapped = !halfTapped;
+      updateSplitSummary();
+    }
+
+    // ---- Delete a split spend with its shares ----
+    // What deleting does to each share row sharesOf found: 'clear' (owed, nothing paid: it goes), 'trim' (part paid: it stays as
+    // what has arrived, settled) or 'keep' (settled: stays; so does the Marcus row of a savings share that stays). Returns null
+    // when this path doesn't apply (no shares, or a Marcus row with no savings row to go with): then Delete works as it always has.
+    // Everything the delete, its toast, its "Delete anyway?" question and its Undo need is worked out here, from the sheet as it is now.
+    function planDelete(st, item, sh) {
+      if (!sh || sh.unknown || !sh.olds.length) return null;
+      const savings = o => o.acct === 'checking' && /^savings /i.test(partPaid(o.desc).base);
+      const sav = sh.olds.find(savings);
+      if (sh.olds.some(o => o.acct === 'marcus') && !sav) return null;
+      const howOf = o => o.acct === 'marcus' ? null : !o.need ? 'keep' : partPaid(o.desc).paid > 0 ? 'trim' : 'clear';
+      const savHow = sav ? howOf(sav) : null;
+      let person = 0;
+      const entries = sh.olds.map(o => {
+        const how = o.acct === 'marcus' ? (savHow === 'clear' ? 'clear' : 'keep') : howOf(o);
+        const row = (st[o.acct] || []).find(r => r.row === o.row && !r.pending), T = Number(item.clientTs) || 0, gap = T && row && row.clientTs ? T - row.clientTs : 0;
+        // How far below the spend's time the row was stamped (so Undo puts it back where it was); else where the server would.
+        const back = o.acct === 'marcus' ? 1 : savings(o) ? 2 : 3 + person++;
+        return { ...o, how, tsBack: Number.isInteger(gap) && gap >= 1 && gap <= 2 + SHARE_ROWS_MAX ? gap : back, key: savings(o) ? 'savings' : o.acct === 'marcus' ? 'marcus' : owedPerson(o.desc).key };
+      });
+      const clearedShares = entries.filter(e => e.how === 'clear' && e.acct === 'checking');
+      const goes = clearedShares.filter(e => e.key !== 'savings').map(e => nameOf(e.key) + "'s share").concat(clearedShares.some(e => e.key === 'savings') ? ['the savings share'] : []);
+      const toast = 'Deleted ' + item.desc + (goes.length === 1 ? ' and ' + goes[0] : goes.length ? ' and ' + goes.length + ' shares' : '');
+      const stays = entries.filter(e => e.acct === 'checking' && e.how !== 'clear');
+      const keepTs = Number.isInteger(item.clientTs) && item.clientTs > 0 ? item.clientTs : 0;
+      return {
+        entries, toast, stays,
+        shares: entries.filter(e => e.how !== 'keep').map(e => ({ acct: e.acct, row: e.row, expect: { desc: e.desc, amount: e.amount, need: e.need }, how: e.how })),
+        undo: {
+          keepTs, spend: { acct: item.acct, desc: item.desc, amount: item.amount },
+          rows: entries.filter(e => e.how === 'clear').map(e => ({ acct: e.acct, desc: e.desc, amount: e.amount, need: e.need, tsBack: e.tsBack })),
+          untrim: entries.filter(e => e.how === 'trim').map(e => ({ row: e.row, expect: { desc: partPaid(e.desc).base, amount: partPaid(e.desc).paid, need: false }, back: { desc: e.desc, amount: e.amount } }))
+        }
+      };
+    }
+    // The question when a share has been paid back or part paid: who, and that their payback stays in Paid back.
+    function deleteAskText(st, item, plan) {
+      const names = [...new Set(plan.stays.map(e => e.key === 'savings' ? 'Savings' : nameOf(e.key)))];
+      const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0], many = names.length > 1;
+      const full = plan.stays.some(e => e.how === 'keep'), part = plan.stays.some(e => e.how === 'trim');
+      const k = spendKey(item.desc), mine = new Set(plan.stays.map(e => e.key));
+      const topUps = (st.checking || []).some(r => !r.pending && mine.has(owedPerson(r.desc).key) && new RegExp('^(?:' + escRe(k) + ' (?:extra|less)|refund ' + escRe(k) + ')$').test(spendKey(partPaid(owedPerson(r.desc).what).base)));
+      return list + (many ? ' have' : ' has') + ' paid ' + (full ? 'this' : 'part of this') + ' back'
+        + (full && part ? ' (some of it only in part)' : '') + '. Delete anyway? '
+        + (many ? 'Their paybacks stay' : (names[0] === 'Savings' ? 'The payback stays' : nameOf(plan.stays[0].key) + "'s payback stays")) + ' in Paid back.'
+        + (topUps ? ' Its extra and refund lines stay in Owed.' : '');
+    }
+    let pendingDelete = null;   // the delete the open "Delete anyway?" question is about
+    function openDeleteAsk(job) {
+      pendingDelete = job;
+      document.getElementById('deleteAskTitle').textContent = 'Delete ' + job.item.desc + '?';
+      document.getElementById('deleteAskText').textContent = deleteAskText(state, job.item, job.plan);
+      document.getElementById('deleteAskModal').classList.remove('hidden');
+      document.getElementById('btnDeleteAnyway').focus();
+    }
+    function closeDeleteAsk() {
+      document.getElementById('deleteAskModal').classList.add('hidden');
+      pendingDelete = null;
+    }
+    function confirmDeleteAnyway() {
+      const job = pendingDelete;
+      closeDeleteAsk();
+      if (job) deleteSplitSpend(job);
+    }
+    // The spend and its shares go in one save (deleteSpend); on screen at once, put back if the server refuses. A share part
+    // paid stays as what has arrived. Undo is one save too (restoreSpend, through the outbox like a new spend).
+    function deleteSplitSpend({ item, plan, acct, row, expect }) {
+      const month = activeMonth;
+      closeEditTxModal();
+      const deleted = mutate('the deletion', () => {
+        const undos = [removeItem(state[acct] || [], item)];
+        plan.entries.forEach(e => {
+          const r = (state[e.acct] || []).find(x => x.row === e.row && !x.pending && x.desc === e.desc && Number(x.amount) === e.amount);
+          if (!r) return;
+          if (e.how === 'clear') undos.push(removeItem(state[e.acct], r));
+          else if (e.how === 'trim') { undos.push(keepFields(r, ['desc', 'amount', 'need'])); r.desc = partPaid(e.desc).base; r.amount = partPaid(e.desc).paid; r.need = false; }
+        });
+        return () => undos.reverse().forEach(u => u());
+      }, () => apiCall('deleteSpend', { sheetName: month, acct, row, expect, shares: plan.shares }));
+      offerUndo(plan.toast, deleted, () => undoDeleteSpend(plan.undo, month));
+    }
+    // Undo of deleteSpend: the spend and its cleared shares come back as new rows with the times they had; a trimmed share gets its
+    // part-payment words back. Shown at once if that month is still on screen.
+    function undoDeleteSpend(u, month) {
+      const payload = { sheetName: month, clientId: newClientId(), restore: true, ...(u.keepTs ? { keepTs: u.keepTs } : {}), spend: u.spend, rows: u.rows, untrim: u.untrim };
+      if (month === activeMonth) {
+        const at = u.keepTs || Date.now();
+        addPendingTx(u.spend.acct, 99, u.spend.desc, u.spend.amount, false, at);
+        u.rows.forEach((r, i) => addPendingTx(r.acct, 100 + i, r.desc, r.amount, r.need, at - r.tsBack));
+        u.untrim.forEach(t => {
+          const r = (state.checking || []).find(x => x.row === t.row && !x.pending && x.desc === t.expect.desc && Number(x.amount) === t.expect.amount);
+          if (r) { r.desc = t.back.desc; r.amount = t.back.amount; r.need = true; }
+        });
+        savePhoneCache(activeMonth, state);
+        renderAll();
+      }
+      sendNewSpend(payload);
+    }
+
+    // ---- Refund ----
+    // The Refund button: a saved, money-out spend on this month's tab (not a Marcus row, a share, an I owe or a card payment).
+    function canRefund(item, acct) {
+      const months = state.availableMonths || [];
+      return !!item && Number(item.amount) < 0 && acct !== 'marcus' && !!editShares && !!months.length && activeMonth === newestMonth(months);
+    }
+    let refundCtx = null;   // the spend the open Refund sheet is for: { acct, desc, amount, ts, month, people, card, whose }
+    const refundWords = key => spendKey('refund ' + key);
+    function openRefund() {
+      const expect = editTxExpect;
+      if (!expect) return;
+      const acct = document.getElementById('editTxOldAcct').value, row = Number(document.getElementById('editTxRow').value);
+      const item = findEditedTx(acct, row, expect);
+      if (!canRefund(item, acct)) return;
+      const sh = sharesOf(state, { ...item, acct });
+      const people = sh && !sh.unknown ? [...new Set(sh.olds.filter(o => o.acct === 'checking' && !/^savings /i.test(o.desc)).map(o => owedPerson(o.desc).key))] : [];
+      refundCtx = { acct, desc: item.desc, amount: Number(item.amount), ts: item.clientTs, month: activeMonth, people, card: acct, whose: people.length ? 'shared' : 'mine' };
+      closeEditTxModal();
+      ['refundAmt', 'refundDesc'].forEach(clearFieldError);
+      document.getElementById('refundAmt').value = '';
+      document.getElementById('refundDesc').value = 'Refund ' + item.desc;
+      renderRefundSheet();
+      document.getElementById('refundModal').classList.remove('hidden');
+      document.getElementById('refundAmt').focus();
+    }
+    function closeRefundModal() {
+      document.getElementById('refundModal').classList.add('hidden');
+      refundCtx = null;
+    }
+    function pickRefundAcct(a) { if (refundCtx) { refundCtx.card = a; renderRefundSheet(); } }
+    function pickRefundWhose(w) { if (refundCtx) { refundCtx.whose = w; renderRefundSheet(); } }
+    // What the refund would do: the amount, how it splits, what Owed does, and what stops it (a red line, Save dimmed).
+    function refundPlan() {
+      const c = refundCtx, amt = amountIn('refundAmt'), one = c.people.length === 1;
+      const spend = { acct: c.acct, desc: c.desc, amount: c.amount }, left = refundLeft(state, spend);
+      const out = { amt, splits: [], text: '', problem: '' };
+      if (Number.isNaN(amt) || !(amt > 0)) return out;
+      if (amt - left.left > 0.005) {
+        out.problem = left.refunded > 0 ? 'Only ' + fmtGBP(left.left) + ' of this spend is left to refund.' : 'That is more than the ' + fmtGBP(left.total) + ' ' + c.desc + ' spend';
+        return out;
+      }
+      const pence = Math.round(amt * 100);
+      if (c.whose === 'shared') {
+        const each = one ? [Math.round(halfOf(amt) * 100)] : equalShares(pence, c.people.length, true);
+        c.people.forEach((p, i) => { if (each[i] > 0) out.splits.push({ person: p, amount: each[i] / 100, need: true }); });
+      } else if (c.whose === 'theirs') {
+        const cap = personShareOfSpend(c.people[0], c.desc);
+        if (amt - cap > 0.005) { out.problem = 'That is more than ' + nameOf(c.people[0]) + "'s " + fmtGBP(cap) + ' share'; return out; }
+        out.splits.push({ person: c.people[0], amount: amt, need: true });
+      }
+      const owedLeft = p => { const g = owedLines(state).find(x => x.key === p); return g ? money2(g.lines.filter(l => spendLine(l.what, c.desc)).reduce((t, l) => t + l.owed, 0)) : 0; };
+      const parts = out.splits.map(sp => ({ sp, now: owedLeft(sp.person) }));
+      if (parts.length === 1) {
+        const { sp, now } = parts[0], n = nameOf(sp.person), after = money2(now - sp.amount);
+        out.text = now < 0.005 ? '<b>You owe ' + esc(n) + ' ' + esc(fmtGBP(sp.amount)) + '</b> (they had paid this back)'
+          : after >= 0 ? 'Takes <b>' + esc(fmtGBP(sp.amount)) + '</b> off ' + esc(n) + "'s Owed (<b>" + esc(fmtGBP(after)) + '</b> left)'
+          : 'Takes <b>' + esc(fmtGBP(now)) + '</b> off ' + esc(n) + "'s Owed, and you owe them <b>" + esc(fmtGBP(-after)) + '</b>';
+      } else if (parts.length) {
+        out.text = 'Takes ' + parts.map(x => '<b>' + esc(fmtGBP(x.sp.amount)) + '</b> off ' + esc(nameOf(x.sp.person)) + "'s").join(', ') + ' Owed';
+      }
+      return out;
+    }
+    // The Owed lines that belong to a spend, by its words: the share, its extra and less lines, and refund shares.
+    const spendLine = (what, desc) => { const k = spendKey(desc), w = spendKey(partPaid(what).base); return w === k || w === k + ' extra' || w === k + ' less' || w === refundWords(k); };
+    // What one person's share of a spend comes to now (settled or not): the share, plus extras, less the less lines and what was
+    // refunded to them earlier. The most a "Just <name>'s" refund may be.
+    function personShareOfSpend(person, desc) {
+      const sum = (state.checking || []).filter(r => !r.pending && owedPerson(r.desc).key === person && spendLine(owedPerson(r.desc).what, desc)).reduce((t, r) => t + Number(r.amount || 0), 0);
+      return Math.max(0, money2(sum));
+    }
+    function renderRefundSheet() {
+      const c = refundCtx;
+      if (!c) return;
+      const plan = refundPlan(), many = c.people.length > 1, one = c.people.length === 1;
+      const day = c.ts ? dayLabel(c.ts, null, true) : '';
+      document.getElementById('refundLinked').innerHTML = 'Linked to <strong class="text-slate-900 dark:text-white">' + esc(c.desc) + '</strong>' + (day ? ' · <strong class="text-slate-900 dark:text-white">' + esc(day) + '</strong>' : '')
+        + ' · <strong class="text-slate-900 dark:text-white">' + esc(fmtGBP(Math.abs(c.amount))) + '</strong> on ' + esc(accountCard(c.acct).name);
+      document.getElementById('lblRefundDesc').textContent = 'Description · dated ' + dayLabel(Date.now(), null, true);
+      markChoice('rfx_', ACCTS, c.card, CARD_ON, CARD_OFF);
+      document.getElementById('refundWhoseBox').classList.toggle('hidden', !c.people.length);
+      const seg = document.getElementById('refundWhose'), theirs = document.getElementById('rfw_theirs');
+      seg.classList.toggle('grid-cols-[1fr_1fr_1.5fr]', one);
+      seg.classList.toggle('grid-cols-2', !one);
+      theirs.textContent = one ? 'Just ' + nameOf(c.people[0]) + "'s" : '';
+      markChoice('rfw_', ['shared', 'mine', 'theirs'], c.whose, TOGGLE_ON, TOGGLE_OFF);
+      theirs.classList.toggle('hidden', !one);   // (markChoice sets the whole class)
+      const res = document.getElementById('refundResult');
+      res.innerHTML = plan.problem ? esc(plan.problem) : plan.text;
+      res.className = 'min-h-[1.25rem] text-[13px] leading-snug ' + (plan.problem ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400 [&_b]:text-slate-900 dark:[&_b]:text-white');
+      document.getElementById('btnRefund').disabled = !!plan.problem;
+    }
+    // Saved like any money-in with a split (Add > Money in): the card row "Refund <words>" and, for a shared refund, each person's
+    // share of it as a minus line in Owed; sent through the outbox so it is kept if the signal is gone.
+    function submitRefund() {
+      const c = refundCtx;
+      if (!c) return;
+      if (checkedAmount('refundAmt', true) === null) return;
+      const desc = document.getElementById('refundDesc').value.trim();
+      if (!desc) return showFieldError('refundDesc', 'Add what it was');
+      const plan = refundPlan();
+      if (plan.problem) return;
+      const now = Date.now(), month = c.month, card = c.card, splits = plan.splits;
+      if (month === activeMonth) {
+        addPendingTx(card, 99, desc, plan.amt, false, now);
+        addPendingShares(desc, { isRefund: true, need: true, splits, marcusShare: 0 }, 100, now);
+        savePhoneCache(activeMonth, state);
+      }
+      closeRefundModal();
+      renderAll();
+      sendNewSpend({ sheetName: month, merchant: desc, grossAmount: plan.amt, isRefund: true, account: card, splits, marcusShare: 0, markNeed: splits.length > 0, clientId: newClientId() });
+    }
+
     // Under the row in the Edit sheet: why it can't be changed, or what saving will do to Owed.
     function renderWhoNote(isRefund) {
       const note = document.getElementById('whoNote'), sh = whoSheet === 'edit' ? editShares : null;
@@ -4246,8 +4524,11 @@ window.addEventListener('storage', e => {
       if (sh && sh.unknown) {
         text = "Another spend this month has the same name, so its shares can't be told apart. Change them in Owed.";
       } else if (sh && sh.locked) {
-        const paid = owedPerson(sh.olds.find(r => r.acct === 'checking' && !r.need).desc);
-        text = (paid.key === 'savings' ? 'The savings' : paid.name + "'s") + " share has been paid back. To change who's paying, untick it under Paid back in Owed first.";
+        // Nothing to say under the row when the "Amount went up/down" card is up: it says what happens.
+        const settled = sh.olds.find(r => r.acct === 'checking' && !r.need), paid = owedPerson((settled || sh.olds.find(r => r.acct === 'checking')).desc);
+        text = halfCardState() ? '' : settled
+          ? (paid.key === 'savings' ? 'The savings' : paid.name + "'s") + " share has been paid back. To change who's paying, untick it under Paid back in Owed first."
+          : (paid.key === 'savings' ? 'The savings' : paid.name) + " has paid part of this back, so who's paying can't be changed.";
       } else if (sh) {
         const was = new Map(sh.entries.map(e => [e.person, e.amount]));
         const { splits, marcusShare } = buildSplitData();
@@ -4302,9 +4583,12 @@ window.addEventListener('storage', e => {
       // as they are (keepShares: only their save times follow the spend's), so they are found again next time.
       // Otherwise only the spend's own row changes, as before.
       const sh = editShares && !editShares.unknown ? editShares : null;
-      let split = null;
+      let split = null, lines = null;
+      const hc = halfCardState();
       if (sh && sh.locked) {
-        if (newAcct !== oldAcct && sh.olds.length) split = { keep: true };
+        // After a payback her line is never touched: half of the change goes on a line of its own (editSpendLines).
+        if (hc && halfTapped) lines = [{ person: hc.person, kind: hc.up ? 'extra' : 'less', amount: hc.half }];
+        if (lines || (newAcct !== oldAcct && sh.olds.length)) split = { keep: true };
       } else if (sh && (sh.olds.length > 0 || formSplit !== '100_me')) {
         if (showSplitProblem()) return;
         split = buildSplitData();
@@ -4336,13 +4620,15 @@ window.addEventListener('storage', e => {
           });
           addPendingShares(newDesc, split, 100, oldItem.clientTs || now).forEach(r => undos.push(takeOut(state[r.acct], r)));
         }
+        if (lines) lines.forEach(l => undos.push(takeOut(state.checking, addPendingTx('checking', 110, `${l.person} ${newDesc} ${l.kind}`, l.kind === 'less' ? -l.amount : l.amount, true, now))));
         return () => undos.reverse().forEach(u => u());
       }, () => split
         ? sendEditSplit({
           sheetName: activeMonth, oldAcct, newAcct, row, newDesc, newAmount, expect,
           oldShares: sh.olds.map(o => ({ acct: o.acct, row: o.row, expect: { desc: o.desc, amount: o.amount, need: o.need } })),
-          ...(split.keep ? { keepShares: true } : { splits: split.splits, marcusShare: split.marcusShare, markNeed: true })
-        })
+          ...(split.keep ? { keepShares: true } : { splits: split.splits, marcusShare: split.marcusShare, markNeed: true }),
+          ...(lines ? { lines } : {})
+        }, lines ? 'editSpendLines' : 'editSpendSplit')
         : apiCall('editOrMoveTransaction', { sheetName: activeMonth, oldAcct, newAcct, row, newDesc, newAmount, expect }));
     }
 
@@ -4355,6 +4641,13 @@ window.addEventListener('storage', e => {
       const oldArr = state[oldAcct] || [];
       const item = findEditedTx(oldAcct, row, expect);
       const month = activeMonth;
+
+      // A spend with shares goes with them, in one save; the question first if one has been paid (or part paid).
+      const plan = item ? planDelete(state, item, sharesOf(state, { ...item, acct: oldAcct })) : null;
+      if (plan) {
+        const job = { item, plan, acct: oldAcct, row, expect };
+        return plan.stays.length ? openDeleteAsk(job) : deleteSplitSpend(job);
+      }
 
       closeEditTxModal();
       // `deleted` settles true once the sheet has lost the row (also when only its new figures couldn't be read
@@ -4818,6 +5111,16 @@ window.addEventListener('storage', e => {
       selectEditTxAcct: el => selectEditTxAcct(el.dataset.arg),
       deleteCurrentTx: () => deleteCurrentTx(),
       saveEditedTx: () => saveEditedTx(),
+      renderHalfCard: () => renderHalfCard(),
+      toggleHalf: () => toggleHalf(),
+      closeDeleteAsk: () => closeDeleteAsk(),
+      confirmDeleteAnyway: () => confirmDeleteAnyway(),
+      openRefund: () => openRefund(),
+      closeRefundModal: () => closeRefundModal(),
+      pickRefundAcct: el => pickRefundAcct(el.dataset.arg),
+      pickRefundWhose: el => pickRefundWhose(el.dataset.arg),
+      renderRefundSheet: () => renderRefundSheet(),
+      submitRefund: () => submitRefund(),
       // Start new month
       closeNewMonthModal: () => closeNewMonthModal(),
       updateNewMonthName: () => updateNewMonthName(),

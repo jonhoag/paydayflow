@@ -658,7 +658,7 @@
           <button type="button" id="whoRow" data-action="openWhoList" aria-haspopup="dialog" aria-describedby="lblWho"
                   class="w-full min-h-[52px] flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-left">
             <span id="whoMain" class="text-sm font-semibold whitespace-nowrap text-slate-900 dark:text-white">Just me</span>
-            <span id="whoSub" class="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400"></span>
+            <span id="whoSub" class="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400 max-[359px]:hidden"></span>
             <span id="whoRight" class="shrink-0 ml-auto inline-flex items-center text-xs font-semibold"></span>
           </button>
           <!-- The Add sheet's own look (placeWho): Just me | Half with <name> | Other... Other opens the same list. The
@@ -811,7 +811,7 @@
         </div>
         <div>
           <label for="editTxDesc" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Where / Description</label>
-          <input id="editTxDesc" type="text" autocapitalize="words" enterkeyhint="done" data-enter="btnSaveEditTx"
+          <input id="editTxDesc" type="text" autocapitalize="words" enterkeyhint="done" data-enter="btnSaveEditTx" data-input="renderHalfCard"
                  class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="editTxDescErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
@@ -830,13 +830,85 @@
       <!-- Who's paying: the Add sheet's block is moved in here while this sheet is open (placeWho) -->
       <div id="editWhoSlot"></div>
 
+      <!-- The amount changed on a spend shared with one person: her share stays, and this card offers half of the change
+           (renderHalfCard). -->
+      <div id="halfCard" class="hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3.5 space-y-2.5">
+        <div class="space-y-0.5 text-[13px] leading-snug text-slate-500 dark:text-slate-400">
+          <p id="halfHead" class="text-sm font-bold text-slate-900 dark:text-white"></p>
+          <p id="halfLine1"></p>
+          <p id="halfLine2" class="hidden"></p>
+        </div>
+        <button type="button" id="btnHalf" data-action="toggleHalf" aria-pressed="false" class="w-full min-h-[44px] rounded-xl border border-emerald-500/60 text-emerald-600 dark:text-emerald-400 font-bold text-sm whitespace-nowrap"></button>
+      </div>
+
       <div class="sheet-foot flex gap-2">
         <button type="button" data-action="deleteCurrentTx" class="min-h-[44px] px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-400 font-bold text-xs transition">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="trash" data-class="w-3.5 h-3.5"></span>Delete</span>
         </button>
+        <button type="button" id="btnEditRefund" data-action="openRefund" class="hidden min-h-[44px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs whitespace-nowrap transition">Refund</button>
         <button type="button" id="btnSaveEditTx" data-action="saveEditedTx" class="min-h-[44px] flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
           Save changes
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- REFUND (the Refund button in Edit): money in on the same card, "Refund <words>", linked to the spend by those words; the
+       shared choices also put a share of it back in Owed (renderRefundSheet / submitRefund). -->
+  <div id="refundModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="refundTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between">
+        <h3 id="refundTitle" class="text-sm font-bold text-slate-900 dark:text-white">Refund</h3>
+        <button data-action="closeRefundModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+      </div>
+
+      <p id="refundLinked" class="text-[13px] leading-snug text-slate-500 dark:text-slate-400"></p>
+
+      <div>
+        <label for="refundAmt" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Amount (£)</label>
+        <input id="refundAmt" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" data-enter="refundDesc" data-input="renderRefundSheet"
+               class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-[28px] leading-9 tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
+        <p id="refundAmtErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
+      </div>
+      <div>
+        <label for="refundDesc" id="lblRefundDesc" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Description</label>
+        <input id="refundDesc" type="text" autocapitalize="words" enterkeyhint="done" data-enter="btnRefund"
+               class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
+        <p id="refundDescErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
+      </div>
+      <div>
+        <p id="lblRefundAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card / Account</p>
+        <div role="group" aria-labelledby="lblRefundAcct" class="grid grid-cols-4 gap-1.5 text-xs font-semibold">
+          <button type="button" data-action="pickRefundAcct" data-arg="amex" id="rfx_amex" class="min-h-[44px] rounded-xl">Amex</button>
+          <button type="button" data-action="pickRefundAcct" data-arg="barclays" id="rfx_barclays" class="min-h-[44px] rounded-xl">Barclays</button>
+          <button type="button" data-action="pickRefundAcct" data-arg="checking" id="rfx_checking" class="min-h-[44px] rounded-xl">Nationwide</button>
+          <button type="button" data-action="pickRefundAcct" data-arg="marcus" id="rfx_marcus" class="min-h-[44px] rounded-xl">Marcus</button>
+        </div>
+      </div>
+      <div id="refundWhoseBox">
+        <p id="lblRefundWhose" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Whose was it?</p>
+        <div id="refundWhose" role="radiogroup" aria-labelledby="lblRefundWhose" class="grid gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+          <button type="button" role="radio" data-action="pickRefundWhose" data-arg="shared" id="rfw_shared" class="px-1 whitespace-nowrap">Shared</button>
+          <button type="button" role="radio" data-action="pickRefundWhose" data-arg="mine" id="rfw_mine" class="px-1 whitespace-nowrap">Just mine</button>
+          <button type="button" role="radio" data-action="pickRefundWhose" data-arg="theirs" id="rfw_theirs" class="px-1 whitespace-nowrap"></button>
+        </div>
+      </div>
+      <p id="refundResult" class="min-h-[1.25rem] text-[13px] leading-snug text-slate-500 dark:text-slate-400"></p>
+
+      <div class="sheet-foot">
+        <button type="button" id="btnRefund" data-action="submitRefund" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-bold text-sm transition">Save refund</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DELETE ANYWAY? Over the Edit sheet, only when a share of the spend has been paid back or part paid (deleteCurrentTx). -->
+  <div id="deleteAskModal" class="kb-sheet hidden fixed inset-0 z-[60] bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="deleteAskTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <h3 id="deleteAskTitle" class="text-base font-bold text-slate-900 dark:text-white break-words">Delete this spend?</h3>
+      <p id="deleteAskText" class="text-sm leading-snug text-slate-600 dark:text-slate-300"></p>
+      <div class="sheet-foot flex gap-2">
+        <button type="button" data-action="closeDeleteAsk" class="min-h-[44px] px-5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm">Cancel</button>
+        <button type="button" id="btnDeleteAnyway" data-action="confirmDeleteAnyway" class="min-h-[44px] flex-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm">Delete anyway</button>
       </div>
     </div>
   </div>

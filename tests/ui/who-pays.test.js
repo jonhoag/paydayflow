@@ -237,6 +237,9 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.deepStrictEqual(await rowOf('checking', 'kim Grocer'), { row: (await rowOf('checking', 'kim Grocer')).row, amount: 30, need: true });
     await openEdit('amex', 'Grocer');
     await page.fill('#editTxAmt', '50');
+    // The amount changed on a spend shared with one person: her share stays (the "Amount went down" card offers half of the change).
+    assert.deepStrictEqual([(await row()).main, (await row()).note], ['Half with Kim', '']);
+    await page.click('#btnHalf');
     assert.deepStrictEqual([(await row()).main, (await row()).note], ['Half with Kim', "Saving makes Kim's share £25.00."]);
     await page.evaluate(() => closeEditTxModal());
   });
@@ -307,7 +310,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.waitForFunction(() => apiInflight === 0);
     await openEdit('amex', 'Grocer');
     const r = await row();
-    assert.deepStrictEqual([r.main, r.sub, r.right, r.disabled], ['Half with Kim', 'paid back', 'Locked', true]);
+    assert.deepStrictEqual([r.main, r.sub, r.right, r.disabled], ['Half with Kim', '', 'Paid back', true]);
     assert.strictEqual(r.note, "Kim's share has been paid back. To change who's paying, untick it under Paid back in Owed first.");
     await page.click(WHO_OPEN, { force: true });
     assert.strictEqual((await list()).open, false);
@@ -321,7 +324,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
   await step('locked: a group split\'s box stays shut; moved (and renamed), the shares go with it just as they are', async () => {
     await openEdit('amex', 'Grocer');
     assert.deepStrictEqual([(await row()).main, (await row()).right, await page.evaluate(() => document.getElementById('customSplitBox').classList.contains('hidden'))],
-      ['Split with others', 'Locked', true], 'the group box of a locked split is open');
+      ['Split with others', 'Paid back', true], 'the group box of a locked split is open');
     await page.click('#etx_barclays');
     await page.fill('#editTxDesc', 'Grocers');   // renamed too: the shares keep their own words
     const kim = await rowOf('checking', 'kim Grocer');
@@ -330,7 +333,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       ['amex', 'barclays', 'Grocers', [{ acct: 'checking', row: kim.row, expect: { desc: 'kim Grocer', amount: 30, need: false } }], true, undefined]);
     assert.deepStrictEqual(await rowOf('checking', 'kim Grocer'), { row: kim.row, amount: 30, need: false }, 'the paid-back share changed');
     await openEdit('barclays', 'Grocers');   // found again by the new time
-    assert.deepStrictEqual([(await row()).main, (await row()).right], ['Split with others', 'Locked']);
+    assert.deepStrictEqual([(await row()).main, (await row()).right], ['Split with others', 'Paid back']);
     await page.evaluate(() => closeEditTxModal());
   });
 
