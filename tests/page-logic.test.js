@@ -10,8 +10,8 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'paybacksByShop', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'paybacksByShop', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -44,7 +44,7 @@ vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|
 const { spendFor, spendMonthTotals } = sandbox.api;
 vm.runInContext('this.spendWorld.resetAsked = () => { monthsAsked.clear(); fetchedMonths.clear(); };', sandbox);
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
-const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel } = sandbox.api;
+const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
@@ -822,5 +822,43 @@ const waitTests = (async () => {
     same(world.savedToDevice, []);
     assert.strictEqual(spendFor(OCT, {}, { field: 'charged' }), null);
   });
+// ---- Owed dates, the message you send, and Pub mode's formatters ----
+test('dayLabel with absolute set gives the date even for today and yesterday; with none it gives no day', () => {
+  assert.strictEqual(dayLabel(at(2026, 12, 3, 9), NOW, true), 'Thu 3 Dec');
+  assert.strictEqual(dayLabel(at(2026, 12, 2, 9), NOW, true), 'Wed 2 Dec');
+  assert.strictEqual(dayLabel(at(2026, 12, 11), NOW, true), 'Fri 11 Dec');
+  assert.strictEqual(dayLabel(0, NOW, true), '');
+  assert.strictEqual(dayLabel(undefined, NOW, true), '');
+  assert.strictEqual(dayLabel(at(2026, 12, 3, 9), NOW), 'Today');   // Activity's wording is unchanged
+});
+const owedGroup = items => ({ name: 'Kim', items: items.map(([what, amount, ts]) => ({ what, amount, clientTs: ts })), total: +items.reduce((a, i) => a + i[1], 0).toFixed(2) });
+test('the message gives each line its date when known, and none for a line typed into the sheet', () => {
+  const g = owedGroup([['tesco', 23.4, at(2026, 12, 5)], ['Pret', 6.85, at(2026, 12, 7)], ['Cinema', 17.95, 0]]);
+  assert.strictEqual(owedMessage(g, NOW), "Hi Kim, here's what you owe me:\n\nTesco, Sat 5 Dec  £23.40\nPret, Mon 7 Dec  £6.85\nCinema  £17.95\n\nTotal  £48.20\n\nThanks!");
+});
+test('with a line you owe them, the message says where you stand and who owes whom', () => {
+  const g = owedGroup([['Cinema', 7.5, at(2026, 12, 11)], ['Pizza', -5, at(2026, 12, 9)]]);
+  assert.strictEqual(owedMessage(g, NOW), "Hi Kim, here's where we stand:\n\nCinema, Fri 11 Dec  £7.50\nPizza, Wed 9 Dec  I owe you £5.00\n\nNet  you owe me £2.50\n\nThanks!");
+  assert.ok(/Net  I owe you £2.50\n/.test(owedMessage(owedGroup([['Cinema', 7.5, 0], ['Pizza', -10, 0]]), NOW)));
+  assert.ok(/Net  all square\n/.test(owedMessage(owedGroup([['Cinema', 5, 0], ['Pizza', -5, 0]]), NOW)));
+  assert.ok(!/here's what you owe me/.test(owedMessage(owedGroup([['Pizza', -5, 0]]), NOW)));
+});
+test('Pub mode: fmtGBP and fmtGBP0 show £••• (keeping the minus), the message and fmtGBPReal keep the real figure, and it goes back', () => {
+  vm.runInContext('pubOn = true', sandbox);
+  try {
+    assert.strictEqual(fmtGBP(1234.5), '£•••');
+    assert.strictEqual(fmtGBP(-45), '−£•••');
+    assert.strictEqual(fmtGBP0(-1234567), '−£•••');
+    assert.strictEqual(newWhole(1234), '•••');
+    assert.strictEqual(fmtGBPReal(-1234.5), '−£1,234.50');
+    assert.ok(/Total  £23\.40/.test(owedMessage(owedGroup([['Tesco', 23.4, 0]]), NOW)), 'the message must carry the real figure');
+  } finally { vm.runInContext('pubOn = false', sandbox); }
+  assert.strictEqual(fmtGBP(1234.5), '£1,234.50');
+});
+test('maskMoney hides every £ figure in a sentence and leaves the rest', () => {
+  assert.strictEqual(maskMoney("Moved £1,234.56 to Robin's and £5 back, £ 7.5 too. 10 items"), "Moved £••• to Robin's and £••• back, £••• too. 10 items");
+  assert.strictEqual(maskMoney('Nothing owed'), 'Nothing owed');
+});
+
   finish();
 })();

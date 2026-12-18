@@ -55,6 +55,8 @@ const ICON_PATHS = {
   'arrow-down-left': '<path d="M17 7 7 17M16 17H7V8"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
+  eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+  eye_off: '<path d="M10.73 5.08a10.74 10.74 0 0 1 11.21 6.57 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.44 2.49"/><path d="M14.08 14.16a3 3 0 0 1-4.24-4.24"/><path d="M17.48 17.5a10.75 10.75 0 0 1-15.42-5.15 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14"/><path d="m2 2 20 20"/>',
   contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>',
@@ -1271,6 +1273,42 @@ window.addEventListener('storage', e => {
       const btn = document.getElementById('menuBtn');
       if (btn) btn.setAttribute('aria-expanded', 'false');
     }
+    // ---- Pub mode: hides every £ figure on screen, for looking at the app with other people about ----
+    // Only in memory: never saved, so a reload or a fresh open starts with it off, and it switches itself off if the page
+    // has been hidden for over an hour (an installed app can be kept alive for hours). Every figure the page draws comes
+    // through fmtGBP / fmtGBP0 (and Year's table, `whole`), which show PUB_MASK while it is on; toasts are masked as they
+    // are drawn. Not hidden: the amount box you type in (your own input) and what the Send message carries.
+    const PUB_AWAY_MS = 60 * 60 * 1000;
+    let pubHiddenAt = 0;
+    const maskMoney = text => String(text).replace(/£\s?\d[\d,]*(?:\.\d+)?/g, PUB_MASK);
+    function renderPubMenu() {
+      // The menu item (phone) and the sidebar button (desktop) say what a tap will do.
+      const label = pubOn ? 'Show figures' : 'Hide figures', ic = icon(pubOn ? 'eye' : 'eye_off', 'w-4 h-4');
+      [['pubMenuIcon', 'pubMenuLabel'], ['pubSideIcon', 'pubSideLabel']].forEach(([i, l]) => {
+        const iEl = document.getElementById(i), lEl = document.getElementById(l);
+        if (iEl) iEl.innerHTML = ic;
+        if (lEl) lEl.textContent = label;
+      });
+    }
+    // Everything drawn from state is drawn again; sheets that are open too (only a switch-off while one is open gets here).
+    function setPub(on) {
+      if (pubOn === on) return;
+      pubOn = on;
+      pubHiddenAt = 0;
+      renderPubMenu();
+      renderAll();
+      if (!document.getElementById('spendModal').classList.contains('hidden')) renderSpend();
+      renderNotSent();
+      if (!document.getElementById('newMonthModal').classList.contains('hidden')) renderRollover();
+      if (toastShown) drawToast(toastShown, Math.max(toastShown.ends - Date.now(), 3000));
+    }
+    function togglePub() { closeMenu(); setPub(!pubOn); }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { if (pubOn && !pubHiddenAt) pubHiddenAt = Date.now(); return; }
+      const away = pubHiddenAt ? Date.now() - pubHiddenAt : 0;
+      pubHiddenAt = 0;
+      if (pubOn && away > PUB_AWAY_MS) setPub(false);
+    });
     document.addEventListener('click', e => { if (!e.target.closest('#menuPanel')) closeMenu(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
 
@@ -1675,7 +1713,11 @@ window.addEventListener('storage', e => {
     // One shared formatter each: building one per call (toLocaleString with options) was most of a big redraw's time.
     const NUM_WHOLE = new Intl.NumberFormat('en-GB');
     const NUM_PENCE = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + NUM_WHOLE.format(Math.abs(v)); };
+    // Pub mode (see togglePub): while it is on, every £ figure the page draws is this instead. Both formatters below are the
+    // one place a £ figure is made for the screen (the sign stays, so a bill still reads as money going out).
+    let pubOn = false;
+    const PUB_MASK = '£•••';
+    const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + (pubOn ? PUB_MASK : '£' + NUM_WHOLE.format(Math.abs(v))); };
     const monthYear = name => monthSortValue(name) ? Math.floor(monthSortValue(name) / 12) : 0;
     // "November 2026" from "November Payday 2026" (or the name as it is).
     const monthTitle = name => monthYear(name) ? monthLabel(name) + ' ' + monthYear(name) : String(name);
@@ -1942,7 +1984,7 @@ window.addEventListener('storage', e => {
     // shaded. "Saved" counts only months where it is known.
     function yearTableHtml(rows, totals, mine) {
       const cell = 'text-right px-1.5 py-1 whitespace-nowrap tabular-nums text-xs';
-      const whole = v => NUM_WHOLE.format(Math.round(v));
+      const whole = v => pubOn ? '•••' : NUM_WHOLE.format(Math.round(v));
       let html = '<div class="overflow-x-auto"><table class="w-full"><thead><tr><th></th>' + rows.map(r => '<th class="' + cell + ' font-medium ' + MUTED + '">' + esc(monthLabel(r.month, true)) + '</th>').join('')
         + '<th class="' + cell + ' font-medium ' + MUTED + '">In all</th><th class="' + cell + ' font-medium ' + MUTED + '">A month</th></tr></thead><tbody>';
       totals.forEach(x => {
@@ -2200,6 +2242,11 @@ window.addEventListener('storage', e => {
     // Display only: a real minus sign (−), which lines up with + and digits better than a hyphen.
     function fmtGBP(val) {
       const n = Number(val || 0);
+      return (n < 0 ? '−' : '') + (pubOn ? PUB_MASK : '£' + NUM_PENCE.format(Math.abs(n)));
+    }
+    // The real figure, for the one thing that leaves the screen: the message you send about what you are owed.
+    function fmtGBPReal(val) {
+      const n = Number(val || 0);
       return (n < 0 ? '−' : '') + '£' + NUM_PENCE.format(Math.abs(n));
     }
     // With a + for money in: "+£12.00", "−£12.00".
@@ -2348,7 +2395,7 @@ window.addEventListener('storage', e => {
         + (opts.kind === 'info' ? 'bg-slate-800 border border-slate-600' : 'bg-rose-600');
       el.innerHTML = '<span class="flex-1 text-left"></span>'
         + (opts.actionLabel ? '<button id="toastAction" class="hit font-bold text-emerald-300 px-2.5 h-9 -my-1.5 -mr-2 rounded-lg inline-flex items-center gap-1">' + icon(opts.actionIcon || 'undo', 'w-3.5 h-3.5') + esc(opts.actionLabel) + '</button>' : '');
-      el.firstChild.textContent = msg;
+      el.firstChild.textContent = pubOn ? maskMoney(msg) : msg;   // a safety net: a figure written into a message by hand
       clearTimeout(toastTimer);
       if (opts.actionLabel) {
         document.getElementById('toastAction').onclick = () => { closeToast(); opts.onAction(); };
@@ -2858,9 +2905,18 @@ window.addEventListener('storage', e => {
     }
     // ---- "Send them what they owe": a plain message for the phone's own share sheet (copied, on a computer) ----
     let owedGroupsShown = [];
-    function owedMessage(g) {
-      const lines = g.items.map(r => (displayName(r.what) || 'Shared') + '  ' + fmtGBP(r.amount));
-      return 'Hi ' + g.name + ", here's what you owe me:\n\n" + lines.join('\n') + '\n\nTotal  ' + fmtGBP(g.total) + '\n\nThanks!';
+    // Each line carries its date when it is known ("Tesco, Sat 5 Dec  £23.40"). All lines owed to you: "here's what you owe me"
+    // and a Total. With a line you owe them (a minus), or a total that isn't owed to you, it says where you stand instead,
+    // and the last line says who owes whom. Real figures (fmtGBPReal): this is the text that leaves the app, Pub mode or not.
+    function owedMessage(g, now) {
+      const mixed = g.items.some(r => r.amount < 0) || g.total <= 0.004;
+      const lines = g.items.map(r => {
+        const day = dayLabel(r.clientTs, now, true), what = (displayName(r.what) || 'Shared') + (day ? ', ' + day : '');
+        return what + '  ' + (r.amount < 0 ? 'I owe you ' + fmtGBPReal(-r.amount) : fmtGBPReal(r.amount));
+      });
+      const net = g.total > 0.004 ? 'you owe me ' + fmtGBPReal(g.total) : g.total < -0.004 ? 'I owe you ' + fmtGBPReal(-g.total) : 'all square';
+      return 'Hi ' + g.name + (mixed ? ", here's where we stand:" : ", here's what you owe me:") + '\n\n' + lines.join('\n')
+        + '\n\n' + (mixed ? 'Net  ' + net : 'Total  ' + fmtGBPReal(g.total)) + '\n\nThanks!';
     }
     async function shareOwed(personKey) {
       const g = owedGroupsShown.find(x => x.key === personKey);
@@ -2892,7 +2948,7 @@ window.addEventListener('storage', e => {
       const settled = reimb.filter(r => !r.need && (r.amount > 0 || SETTLED_PREFIX.test(r.desc.trim())));
       // Owed to you and what you owe (an "I owe", or a share of money in to pass on) are shown apart, not netted.
       const owedToYou = pending.reduce((a, b) => a + Math.max(0, b.amount), 0), youOwe = -pending.reduce((a, b) => a + Math.min(0, b.amount), 0);
-      document.getElementById('sumPending').innerHTML = !(youOwe >= 0.005) ? esc(fmtGBP(owedToYou))
+      document.getElementById('sumPending').innerHTML = !(youOwe >= 0.005) ? esc(fmtGBP(owedToYou)) + ' owed to you'
         : (owedToYou >= 0.005 ? `<span class="block">${esc(fmtGBP(owedToYou))} owed to you</span>` : '')
           + `<span class="block text-rose-600 dark:text-rose-400">You owe ${esc(fmtGBP(youOwe))}</span>`;
 
@@ -2901,6 +2957,9 @@ window.addEventListener('storage', e => {
       // With one person, their own "All paid back" (or the item's tick) does the same job, so the header has none.
       document.getElementById('btnSettleAll').classList.toggle('hidden', groups.length < 2);
       const avatar = g => `<span class="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center text-sm font-bold" style="background:${personColour(g.key)}26;color:${personColour(g.key)}">${esc(g.name.charAt(0) || '?')}</span>`;
+      const now = new Date();
+      // The faint date line under an item's name, from when it was saved; a row typed into the sheet has none (no made-up day).
+      const dateLine = r => { const d = dayLabel(r.clientTs, now, true); return d ? '<span class="block text-xs text-slate-500 dark:text-slate-400 truncate">' + d + '</span>' : ''; };
       const count = g => g.items.length + (g.items.length === 1 ? ' item' : ' items');
       const pill = 'h-8 px-3 rounded-full border text-xs font-semibold whitespace-nowrap border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950';
 
@@ -2927,7 +2986,7 @@ window.addEventListener('storage', e => {
             </div>
             ${g.items.map(r => `
               <div class="pl-11 py-1.5 flex items-center gap-2 text-sm">
-                <span class="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">${esc(r.what)}</span>
+                <span class="min-w-0 flex-1"><span class="block truncate text-slate-700 dark:text-slate-200">${esc(r.what)}</span>${dateLine(r)}</span>
                 <span class="tabular-nums ${amtTone(r.amount)}">${fmtSigned(r.amount)}</span>
                 ${r.pending
                   ? SAVING_TAG
@@ -2943,7 +3002,7 @@ window.addEventListener('storage', e => {
       const settledShown = showAll.settled ? settled : settled.slice(0, SETTLED_PREVIEW);
       document.getElementById('panel_settled').innerHTML = '<div class="divide-y divide-slate-100 dark:divide-slate-800/70">' + settledShown.map(r => `
           <div class="py-1.5 flex items-center justify-between gap-2 text-sm text-slate-500 dark:text-slate-400">
-            <span class="min-w-0 truncate inline-flex items-center gap-1.5">${icon('check', 'w-3.5 h-3.5 text-emerald-500')} ${esc(displayName(r.desc))}</span>
+            <span class="min-w-0 flex items-start gap-1.5">${icon('check', 'w-3.5 h-3.5 mt-0.5 text-emerald-500')} <span class="min-w-0"><span class="block truncate">${esc(displayName(r.desc))}</span>${dateLine(r)}</span></span>
             <div class="flex items-center gap-2 shrink-0">
               <span class="tabular-nums ${amtTone(r.amount)}">${fmtSigned(r.amount)}</span>
               ${r.pending ? SAVING_TAG
@@ -3082,15 +3141,16 @@ window.addEventListener('storage', e => {
     // The day a spend was saved, for the faint line under its name in Activity: "Today", "Yesterday", else "Wed 2 Dec" (and
     // the year when it is not this year). Names are written out (not the browser's), so September is always "Sep". In
     // the device's own time. No (or no usable) save time, as typed straight into the sheet: no label, never a made-up day.
-    function dayLabel(ts, now) {
+    // `absolute`: always the date ("Fri 11 Dec"), never Today / Yesterday (Owed and the message you send keep their dates).
+    function dayLabel(ts, now, absolute) {
       // A save time is a positive number of milliseconds (or digits of one); anything else shows no day.
       const ms = typeof ts === 'string' && /^\d+$/.test(ts) ? Number(ts) : ts;
       if (typeof ms !== 'number' || !isFinite(ms) || ms <= 0) return '';
       const d = new Date(ms), n = now || new Date();
       if (isNaN(d.getTime())) return '';
       const days = Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
-      if (days === 0) return 'Today';
-      if (days === 1) return 'Yesterday';
+      if (!absolute && days === 0) return 'Today';
+      if (!absolute && days === 1) return 'Yesterday';
       return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]
         + (d.getFullYear() === n.getFullYear() ? '' : ' ' + d.getFullYear());
     }
@@ -4405,6 +4465,7 @@ window.addEventListener('storage', e => {
       switchMonth: el => switchMonth(el.value),
       toggleMenu: () => toggleMenu(),
       closeMenu: () => closeMenu(),
+      togglePub: () => togglePub(),
       menuNewMonth: () => { closeMenu(); openNewMonthModal(); },
       jumpToSection: el => jumpToSection(el.dataset.arg),
       setView: el => setView(el.dataset.arg),
