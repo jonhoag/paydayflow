@@ -660,7 +660,7 @@
             <span id="whoRight" class="shrink-0 ml-auto inline-flex items-center text-xs font-semibold"></span>
           </button>
           <!-- The Add sheet's own look (placeWho): Just me | Half with <name> | Other... Other opens the same list. The
-               buttons are drawn by renderWhoSeg; the grid is auto / 1fr / auto so each takes the room its words need. -->
+               buttons are drawn by renderWhoAdd; the grid is auto / 1fr / auto so each takes the room its words need. -->
           <div id="whoSeg" role="radiogroup" aria-labelledby="lblWho" class="hidden grid gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
             <button type="button" role="radio" id="whoSeg_me" data-action="pickWho" data-arg="100_me" class="px-2.5 whitespace-nowrap"></button>
             <button type="button" role="radio" id="whoSeg_half" data-action="pickWho" data-arg="half" class="px-2.5 whitespace-nowrap"></button>
@@ -1007,6 +1007,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=2a8b975456"></script>
-  <script src="app.js?v=4967317c2b"></script>
+  <script src="app.js?v=392ba9e22f"></script>
 </body>
 </html>

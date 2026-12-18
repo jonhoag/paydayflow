@@ -1729,6 +1729,8 @@ window.addEventListener('storage', e => {
     // one place a £ figure is made for the screen (the sign stays, so a bill still reads as money going out).
     let pubOn = false;
     const PUB_MASK = '£•••';
+    // A whole number for a table cell (no £ sign): dots in Pub mode.
+    const fmtWhole = v => pubOn ? '•••' : NUM_WHOLE.format(Math.round(v));
     const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + (pubOn ? PUB_MASK : '£' + NUM_WHOLE.format(Math.abs(v))); };
     const monthYear = name => monthSortValue(name) ? Math.floor(monthSortValue(name) / 12) : 0;
     // "November 2026" from "November Payday 2026" (or the name as it is).
@@ -2003,19 +2005,18 @@ window.addEventListener('storage', e => {
     // shaded. "Saved" counts only months where it is known.
     function yearTableHtml(rows, totals, mine) {
       const cell = 'text-right px-1.5 py-1 whitespace-nowrap tabular-nums text-xs';
-      const whole = v => pubOn ? '•••' : NUM_WHOLE.format(Math.round(v));
       let html = '<div class="overflow-x-auto"><table class="w-full"><thead><tr><th></th>' + rows.map(r => '<th class="' + cell + ' font-medium ' + MUTED + '">' + esc(monthLabel(r.month, true)) + '</th>').join('')
         + '<th class="' + cell + ' font-medium ' + MUTED + '">In all</th><th class="' + cell + ' font-medium ' + MUTED + '">A month</th></tr></thead><tbody>';
       totals.forEach(x => {
         const avg = x.v / rows.length;
         html += '<tr><td class="text-xs font-semibold ' + STRONG + ' pr-2 py-1 whitespace-nowrap">' + esc(x.c) + '</td>'
-          + rows.map(r => { const v = catAmt(r, x.c, mine); return '<td class="' + cell + ' ' + (v ? STRONG : MUTED) + (v > avg * 1.25 && v - avg >= 15 ? ' font-bold bg-slate-200/70 dark:bg-slate-700/60 rounded' : '') + '">' + (v ? whole(v) : '–') + '</td>'; }).join('')
+          + rows.map(r => { const v = catAmt(r, x.c, mine); return '<td class="' + cell + ' ' + (v ? STRONG : MUTED) + (v > avg * 1.25 && v - avg >= 15 ? ' font-bold bg-slate-200/70 dark:bg-slate-700/60 rounded' : '') + '">' + (v ? fmtWhole(v) : '–') + '</td>'; }).join('')
           + '<td class="' + cell + ' font-semibold ' + STRONG + '">' + fmtGBP0(x.v) + '</td><td class="' + cell + ' ' + MUTED + '">' + fmtGBP0(avg) + '</td></tr>';
       });
       const line = (label, f, noTotal) => {
         const vals = rows.map(f), known = vals.filter(v => v !== null), total = known.reduce((a, b) => a + b, 0);
         return '<tr class="border-t border-slate-200 dark:border-slate-700"><td class="text-xs font-semibold ' + MUTED + ' pr-2 py-1">' + label + '</td>'
-          + vals.map(v => '<td class="' + cell + ' font-semibold ' + STRONG + '">' + (v === null ? '—' : whole(v)) + '</td>').join('')
+          + vals.map(v => '<td class="' + cell + ' font-semibold ' + STRONG + '">' + (v === null ? '—' : fmtWhole(v)) + '</td>').join('')
           + '<td class="' + cell + ' font-semibold ' + STRONG + '">' + (noTotal || !known.length ? '–' : fmtGBP0(total)) + '</td><td class="' + cell + ' ' + MUTED + '">' + (known.length ? fmtGBP0(total / known.length) : '—') + '</td></tr>';
       };
       html += line(mine ? 'You spent' : 'Charged', r => r.summary[mine ? 'share' : 'charged'])
@@ -2259,15 +2260,13 @@ window.addEventListener('storage', e => {
     }
 
     // Display only: a real minus sign (−), which lines up with + and digits better than a hyphen.
-    function fmtGBP(val) {
-      const n = Number(val || 0);
-      return (n < 0 ? '−' : '') + (pubOn ? PUB_MASK : '£' + NUM_PENCE.format(Math.abs(n)));
-    }
     // The real figure, for the one thing that leaves the screen: the message you send about what you are owed.
     function fmtGBPReal(val) {
       const n = Number(val || 0);
       return (n < 0 ? '−' : '') + '£' + NUM_PENCE.format(Math.abs(n));
     }
+    // What the screen shows: the same, or the mask (with the sign) in Pub mode.
+    const fmtGBP = val => pubOn ? (Number(val || 0) < 0 ? '−' : '') + PUB_MASK : fmtGBPReal(val);
     // With a + for money in: "+£12.00", "−£12.00".
     function fmtSigned(val) { return (val > 0 ? '+' : '') + fmtGBP(val); }
     // Colour of a bill or spend amount: plain when money goes out, green when it comes in (Owed uses amtTone instead).

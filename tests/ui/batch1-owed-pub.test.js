@@ -419,11 +419,11 @@ uiSuite(async ({ open, step, errors }) => {
     assert.ok((await p.evaluate(() => [...document.querySelectorAll('#spendBody td')].some(td => /^\d[\d,]*$/.test(td.textContent.trim())))), 'real numbers come back when Pub mode goes off');
   });
 
-  await step('nothing in the source builds a £ figure by hand (only the three formatters do)', async () => {
+  await step('nothing in the source builds a £ figure by hand (only fmtGBP0 and fmtGBPReal do; fmtGBP is a layer over fmtGBPReal)', async () => {
     const src = appSource();
     // "'£' + number" or "`£${...}`": a figure for the screen made outside fmtGBP / fmtGBP0 / fmtGBPReal.
     const hits = src.split('\n').filter(l => /'£'\s*\+|`£\$\{|"£"\s*\+/.test(l));
-    assert.strictEqual(hits.length, 3, 'expected only fmtGBP, fmtGBP0 and fmtGBPReal (each with its own £): ' + JSON.stringify(hits.map(h => h.trim().slice(0, 90))));
+    assert.strictEqual(hits.length, 2, 'expected only fmtGBP0 and fmtGBPReal (each with its own £; fmtGBP is built on fmtGBPReal): ' + JSON.stringify(hits.map(h => h.trim().slice(0, 90))));
     assert.ok(hits.every(h => /fmtGBP|PUB_MASK|NUM_PENCE|NUM_WHOLE/.test(h)), JSON.stringify(hits));
     assert.strictEqual(errors.length, 0, JSON.stringify(errors));
   });
