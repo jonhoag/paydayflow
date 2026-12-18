@@ -1371,6 +1371,17 @@ window.addEventListener('storage', e => {
       const own = overrides && overrides[key];
       return own && SPEND_CATEGORIES.indexOf(own) !== -1 ? own : guessCategory(key);
     }
+    // A part-paid owed row keeps its amount and carries what has arrived in its words: "amelia Waitrose (paid 20.00)"
+    // (also typed by hand: "(paid 20)", "(paid £20.50)", any case). Returns the words without the marker and the amount paid
+    // so far (0 for none). Only a marker at the very end counts.
+    const PAID_MARKER = /\s*\(paid\s*£?\s*(\d+(?:\.\d{1,2})?|\.\d{1,2})\)\s*$/i;
+    function partPaid(desc) {
+      const text = String(desc == null ? '' : desc), m = PAID_MARKER.exec(text);
+      return m ? { base: text.slice(0, m.index).trim(), paid: Number(m[1]) } : { base: text.trim(), paid: 0 };
+    }
+    // " extra" / " less": a top-up or reduction written after a payback ("amelia Waitrose extra"). Its own row, never a share.
+    const EXTRA_LESS = /\s(extra|less)$/i;
+    const extraLess = desc => { const m = EXTRA_LESS.exec(partPaid(desc).base); return m ? m[1].toLowerCase() : ''; };
     const SHARE_ROWS_MAX = 12;   // as many person shares as the server writes for one spend
     // The spend a timed row (a share) was saved with: the backend stamps the spend T and its shares just under it (SHARE_TS_BACK
     // in Code.js), within 2 + SHARE_ROWS_MAX ms, whatever either says now. `rows` are the month's rows with their `acct`
@@ -1400,20 +1411,22 @@ window.addEventListener('storage', e => {
     function paybacksByShop(st, cardShops, prev) {
       const out = Object.create(null);
       const checking = st && st.checking || [];
-      const own = checking.filter(r => Number(r.amount || 0) < 0).map(r => spendKey(r.desc)).filter(Boolean);
+      // Words without a part-paid marker; shop matching also drops an " extra" / " less" ending (those rows top a payback up or down).
+      const keyOf = r => spendKey(partPaid(r.desc).base), shopKey = r => keyOf(r).replace(EXTRA_LESS, '');
+      const own = checking.filter(r => Number(r.amount || 0) < 0 && !extraLess(r.desc)).map(keyOf).filter(Boolean);
       const shops = [...new Set(cardShops.concat(own))].sort((a, b) => b.length - a.length);
       const carried = Object.create(null);   // "words|amount" -> how many owed rows last month
       (prev && prev.checking || []).filter(r => r.need).forEach(r => {
-        const k = spendKey(r.desc) + '|' + Number(r.amount || 0).toFixed(2);
+        const k = keyOf(r) + '|' + Number(r.amount || 0).toFixed(2);
         carried[k] = (carried[k] || 0) + 1;
       });
       const timed = ['amex', 'barclays', 'checking', 'marcus'].flatMap(a => (st && st[a] || []).filter(x => !x.pending && x.clientTs).map(x => ({ ...x, acct: a })));
       checking.forEach(r => {
         const amt = Number(r.amount || 0);
         if (!amt) return;
-        const key = spendKey(r.desc);
-        if (amt > 0) {
-          const ck = key + '|' + amt.toFixed(2);
+        const key = shopKey(r), less = extraLess(r.desc) === 'less';
+        if (amt > 0 || less) {
+          const ck = keyOf(r) + '|' + amt.toFixed(2);
           if (carried[ck]) { carried[ck]--; return; }   // owed or paid back since: counted last month either way
         }
         const parent = parentSpendOf(timed, { ...r, acct: 'checking' });
@@ -1427,7 +1440,7 @@ window.addEventListener('storage', e => {
           return;
         }
         // No time, or no spend in reach (older rows, times trimmed): the words, as before.
-        if (!(amt > 0)) return;
+        if (!(amt > 0 || less)) return;   // a "less" line takes money off a payback
         const shop = shops.find(sh => key.endsWith(' ' + sh));
         if (shop) out[shop] = (out[shop] || 0) + amt;   // only card shops are ever read back
       });
@@ -2909,8 +2922,71 @@ window.addEventListener('storage', e => {
     // A name a share can go under: one word, and not one the sheet uses for itself (the "savings" row of a Marcus share).
     const validSplitName = key => /^\S+$/.test(key) && key !== 'savings' && key !== 'marcus';
     function owedPerson(desc) {
-      const parts = String(desc || '').trim().split(/\s+/);
+      const parts = partPaid(desc).base.split(/\s+/);
       return { key: (parts[0] || '').toLowerCase(), name: displayName(parts[0] || '').replace(/-([a-z])/g, (m, c) => '-' + c.toUpperCase()), what: displayName(parts.slice(1).join(' ')) || displayName(desc) };
+    }
+    // ---- The Owed model: one place that turns the Nationwide rows still owed into people, lines and nets ----
+    // Per person (largest net first): { key, name, lines, toYou (sum of the plus lines' owed), youOwe (sum of the minus lines,
+    // as a positive number), net (toYou - youOwe, the usual 0.005 threshold: |net| < 0.005 is 0), side: 'owed' | 'owe' | 'square' }.
+    // A line: { row, desc (the sheet's words), what (words without the person and any marker), ts (clientTs or 0), amount (the
+    // sheet's), paid (part paid so far, plus lines only), owed (what is still owed on it, signed like amount: 0 when settled),
+    // kind: 'extra' | 'less' | 'refund' (a share of a refund) | 'iowe' (any other minus) | 'share' (has a save time) | 'typed' }.
+    // Only rows still ticked as owed count; the "start" and "paycheck" rows never do.
+    const money2 = n => Math.round(Number(n) * 100) / 100;
+    function owedLines(st) {
+      const groups = Object.create(null);
+      ((st && st.checking) || []).filter(r => r.need && !r.pending && !isStartRow(r) && !isPayRow(r)).forEach(r => {
+        const amount = Number(r.amount || 0), p = owedPerson(r.desc), pp = partPaid(r.desc), plus = amount > 0;
+        const paid = plus ? Math.min(pp.paid, amount) : 0, el = extraLess(r.desc);
+        const kind = el || (!plus ? (/^refund /i.test(p.what) ? 'refund' : 'iowe') : r.clientTs ? 'share' : 'typed');
+        const g = groups[p.key] || (groups[p.key] = { key: p.key, name: p.name, lines: [], toYou: 0, youOwe: 0, net: 0, side: 'square' });
+        const owed = money2(amount - paid);
+        g.lines.push({ row: r.row, desc: r.desc, what: p.what, ts: Number(r.clientTs) || 0, amount, paid, owed, kind });
+        if (owed > 0) g.toYou = money2(g.toYou + owed); else g.youOwe = money2(g.youOwe - owed);
+      });
+      return Object.values(groups).map(g => {
+        const net = money2(g.toYou - g.youOwe);
+        return { ...g, net: Math.abs(net) < 0.005 ? 0 : net, side: net >= 0.005 ? 'owed' : net <= -0.005 ? 'owe' : 'square' };
+      }).sort((a, b) => b.net - a.net);
+    }
+    // The header figures: what is owed to you (people whose net is positive) and what you owe (negative nets, as a positive number).
+    function owedTotals(groups) {
+      return {
+        toYou: money2(groups.reduce((t, g) => t + Math.max(0, g.net), 0)),
+        youOwe: money2(groups.reduce((t, g) => t - Math.min(0, g.net), 0)),
+      };
+    }
+    // Plans a lump payback of `amount` from one person's lines (owedLines(st)[i].lines). Every minus line (you owe them) is
+    // ticked first and its size joins the money to share out; plus lines are then ticked oldest first (save time; rows with no
+    // time after the timed ones, by row) while the money lasts, and the next one takes the rest as a part-paid marker.
+    // Refused (ok false, error 'amount' | 'over', message) for an amount that is not above zero or is more than the net owed.
+    // Returns { ok, rows: [{ row, expect: { desc, amount, need }, set: { need, paid } }] (only lines that change), preview:
+    // [{ row, state: 'cleared' | 'part' | 'untouched', left (still owed on it, plus lines), paid }] in the order they clear,
+    // net (before) }. Pass the person's name to put it in the message.
+    function planPayment(lines, amount, name) {
+      const toP = n => Math.round(n * 100), net = lines.reduce((t, l) => t + toP(l.owed), 0), want = toP(Number(amount));
+      if (!(want > 0)) return { ok: false, error: 'amount', message: 'Enter an amount above £0.00.', net: net / 100, rows: [], preview: [] };
+      if (want > net) return { ok: false, error: 'over', net: net / 100, rows: [], preview: [],
+        message: (name || 'They') + ' owe' + (name ? 's' : '') + ' ' + fmtGBPReal(net / 100) + ', so ' + fmtGBPReal(want / 100) + ' is more than that.' };
+      const order = (a, b) => (a.ts && b.ts ? a.ts - b.ts : a.ts ? -1 : b.ts ? 1 : 0) || a.row - b.row;
+      const minus = lines.filter(l => l.owed < 0).sort(order), plus = lines.filter(l => l.owed > 0).sort(order);
+      let pool = want;
+      const rows = [], preview = [], expectOf = l => ({ desc: l.desc, amount: l.amount, need: true });
+      minus.forEach(l => { pool -= toP(l.owed); rows.push({ row: l.row, expect: expectOf(l), set: { need: false, paid: 0 } }); preview.push({ row: l.row, state: 'cleared', left: 0, paid: 0 }); });
+      plus.forEach(l => {
+        const left = toP(l.owed);
+        if (pool >= left && pool > 0) {
+          pool -= left;
+          rows.push({ row: l.row, expect: expectOf(l), set: { need: false, paid: 0 } });
+          preview.push({ row: l.row, state: 'cleared', left: 0, paid: 0 });
+        } else if (pool > 0) {
+          const paid = toP(l.paid) + pool;
+          rows.push({ row: l.row, expect: expectOf(l), set: { need: true, paid: paid / 100 } });
+          preview.push({ row: l.row, state: 'part', left: (left - pool) / 100, paid: paid / 100 });
+          pool = 0;
+        } else preview.push({ row: l.row, state: 'untouched', left: l.owed, paid: l.paid });
+      });
+      return { ok: true, rows, preview, net: net / 100 };
     }
     function groupOwed(pending) {
       const groups = Object.create(null);   // keyed by sheet text: "constructor" is just a name here
@@ -2956,7 +3032,12 @@ window.addEventListener('storage', e => {
 
     // A minus row listed under Paid back: your passing on a friend's (or savings') share of money in, which has been ticked
     // off. Any other minus row (a spend like "Jo Malone", the month's own savings row) is not one.
-    const isPassedOn = (r, spends, marcus) => SETTLED_PREFIX.test(r.desc.trim()) && isShareOfRefund(spends, r, marcus);
+    // A settled "less" line (money taken off a payback) and a settled "<person> Refund ..." share are passed-on money too,
+    // even with no spend to find them by.
+    function isPassedOn(r, spends, marcus) {
+      return SETTLED_PREFIX.test(r.desc.trim()) && (isShareOfRefund(spends, r, marcus)
+        || (Number(r.amount) < 0 && (extraLess(r.desc) === 'less' || /^\S+ refund /i.test(partPaid(r.desc).base))));
+    }
     function renderSplits() {
       const spends = ['amex', 'barclays', 'checking'].flatMap(acct => (state[acct] || []).filter(r => !r.pending).map(r => ({ ...r, acct })));
       const marcus = (state.marcus || []).filter(r => !r.pending).map(r => ({ ...r, acct: 'marcus' }));
@@ -4089,16 +4170,27 @@ window.addEventListener('storage', e => {
     // A share of money in that was passed on: "<friend or savings> <words>" in minus, beside a spend with those words in
     // plus (or whose own spend, by its time, is money in).
     function isShareOfRefund(spends, r, marcus) {
-      const parent = parentSpendOf(spends.concat(marcus || []), r.acct ? r : { ...r, acct: 'checking' }), m = /^(\S+) (.+)$/.exec(String(r.desc).trim());
+      const parent = parentSpendOf(spends.concat(marcus || []), r.acct ? r : { ...r, acct: 'checking' }), m = /^(\S+) (.+)$/.exec(partPaid(r.desc).base);
       if (parent) return Number(parent.amount) > 0;
       return !!m && spends.some(x => String(x.desc).trim().toLowerCase() === m[2].toLowerCase() && Number(x.amount) > 0);
+    }
+    // Refunds of a card spend: "Refund <words>" rows on the same card with money in, the ones the Refund button writes and
+    // typed ones alike. Returns { total (the spend), refunded, left (never below 0), rows }; money-in rows have nothing to refund.
+    function refundLeft(st, spend) {
+      const total = Math.max(0, -Number(spend.amount || 0)), want = spendKey('Refund ' + spend.desc);
+      const rows = ((st && st[spend.acct]) || []).filter(r => !r.pending && Number(r.amount) > 0 && spendKey(r.desc) === want);
+      const refunded = money2(rows.reduce((t, r) => t + Number(r.amount), 0));
+      return { total: money2(total), refunded, left: total ? Math.max(0, money2(total - refunded)) : 0, rows };
     }
     function sharesOf(st, item) {
       const desc = String(item.desc || '').trim(), low = desc.toLowerCase(), amount = Number(item.amount);
       if (!desc || !amount || item.acct === 'marcus' || SPEND_SKIP.test(low)) return null;
       const rows = acct => (st[acct] || []).filter(r => !r.pending && !(acct === item.acct && r.row === item.row)).map(r => ({ ...r, acct }));
-      const same = (a, b) => String(a).trim().toLowerCase() === b;
-      const words = r => { const m = /^(\S+) (.+)$/.exec(String(r.desc).trim()); return m ? [m[1].toLowerCase(), m[2].toLowerCase()] : [null, null]; };
+      const same = (a, b) => partPaid(a).base.toLowerCase() === b;
+      // A part-paid marker is not part of the words; an " extra" / " less" row is a top-up of a payback, never a share, unless
+      // those are the spend's own last word.
+      const words = r => { const m = /^(\S+) (.+)$/.exec(partPaid(r.desc).base); return m ? [m[1].toLowerCase(), m[2].toLowerCase()] : [null, null]; };
+      const topUp = r => extraLess(r.desc) && words(r)[1] !== low;
       const spends = ['amex', 'barclays', 'checking'].flatMap(rows);
       const parentOf = r => parentSpendOf(spends.concat(rows('marcus')), r);
       // A Nationwide row that is itself someone's share (stamped beside its spend, or "kim Tesco" signed against a
@@ -4112,7 +4204,7 @@ window.addEventListener('storage', e => {
       if (T) {
         marcus.push(...rows('marcus').filter(r => r.clientTs === T - 1));
         savings.push(...rows('checking').filter(r => r.clientTs === T - 2 && isSavings(r)));
-        for (let i = 0; i < SHARE_ROWS_MAX; i++) people.push(...rows('checking').filter(r => r.clientTs === T - 3 - i && words(r)[0] && !isSavings(r)));
+        for (let i = 0; i < SHARE_ROWS_MAX; i++) people.push(...rows('checking').filter(r => r.clientTs === T - 3 - i && words(r)[0] && !isSavings(r) && !topUp(r)));
       }
       // By words: rows with no save time of their own. One with a time is another spend's (stamped beside it), or its
       // spend can't be found, so it is never taken by its words.
@@ -4120,7 +4212,7 @@ window.addEventListener('storage', e => {
       const timed = [], add = list => r => { if (found.has(r.acct + '|' + r.row)) return; if (r.clientTs) timed.push(r); else list.push(r); };
       rows('marcus').filter(r => same(r.desc, low) && Math.sign(r.amount) === -sign).forEach(add(marcus));
       rows('checking').filter(r => same(r.desc, 'savings ' + low) && Math.sign(r.amount) === sign).forEach(add(savings));
-      rows('checking').filter(r => !isSavings(r) && words(r)[1] === low && Math.sign(r.amount) === sign).forEach(add(people));
+      rows('checking').filter(r => !isSavings(r) && !topUp(r) && words(r)[1] === low && Math.sign(r.amount) === sign).forEach(add(people));
       const byWords = [...marcus, ...savings, ...people].some(r => !r.clientTs);
       // A timed share with these words whose spend isn't stamped just above it: whose it is can't be told. (On money in a
       // minus row like that is an "I owe", saved on its own, so not a share at all.)
@@ -4132,7 +4224,7 @@ window.addEventListener('storage', e => {
       const twice = marcus.length > 1 || savings.length > 1 || new Set(people.map(r => words(r)[0])).size < people.length;
       if (stray || twice || (byWords && twin)) return { unknown: true };
       const olds = marcus.concat(savings, people).map(r => ({ acct: r.acct, row: r.row, desc: r.desc, amount: Number(r.amount), need: !!r.need }));
-      const locked = olds.some(r => r.acct === 'checking' && !r.need);
+      const locked = olds.some(r => r.acct === 'checking' && (!r.need || partPaid(r.desc).paid > 0));
       const entries = people.map(r => ({ person: words(r)[0], amount: Math.abs(Number(r.amount)) }));
       const marcusShare = Math.abs(Number((savings[0] || marcus[0] || { amount: 0 }).amount));
       if (marcusShare) entries.push({ person: 'marcus', amount: marcusShare });
