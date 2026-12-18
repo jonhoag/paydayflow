@@ -121,7 +121,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   await step('owed: with one person owing, the header has no "All paid back" (theirs does the same job)', async () => {
     await page.evaluate(() => setView('home'));
     await page.click('nav [data-nav="pending"]');
-    assert.strictEqual(await page.evaluate(() => owedGroupsShown.length), 1, 'test set-up: one person should owe');
+    assert.strictEqual(await page.evaluate(() => owedGroupsNow().length), 1, 'test set-up: one person should owe');
     assert.ok(!(await visible(page, '#btnSettleAll')), 'header "All paid back" shows with one person');
     assert.ok(await visible(page, '.owed-groups button[data-person][data-action="handleSettlePerson"]'), "that person's own button is missing");
     await page.click('nav [data-nav="home"]');
