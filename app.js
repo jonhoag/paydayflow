@@ -3391,12 +3391,9 @@ window.addEventListener('storage', e => {
     // The amount with a choice's own figures (`gross`: the amount in the open sheet).
     const halfOf = gross => +(gross / 2).toFixed(2);
     // The other person's share, in pence, of a spend halved after "Only mine" (`mineP`) and "Only theirs" (`theirsP`) come
-    // off: they owe half of what is left, plus all of what is theirs. Whole pence throughout, so nothing drifts; an odd
-    // penny goes to their side. With neither it is halfOf's answer, so a plain half is saved exactly as before.
-    function halfSharePence(grossP, mineP, theirsP) {
-      if (!mineP && !theirsP) return Math.round(halfOf(grossP / 100) * 100);
-      return theirsP + Math.round((grossP - mineP - theirsP) / 2);
-    }
+    // off: they owe half of what is left (halved by halfOf, as a plain half is, so an odd penny goes the same way) plus
+    // all of what is theirs. Whole pence throughout, so nothing drifts; with neither typed it is exactly halfOf.
+    const halfSharePence = (grossP, mineP, theirsP) => theirsP + Math.round(halfOf((grossP - mineP - theirsP) / 100) * 100);
     const nameOf = key => displayName(key).replace(/-([a-z])/g, (m, c) => '-' + c.toUpperCase());
     // Who a group split's shares go to ("Kim", "Kim, Lee"); empty while nobody has a share.
     const whoNames = (splits, marcusShare) => splits.map(sp => nameOf(sp.person)).concat(marcusShare > 0 ? ['Marcus'] : []).join(', ');
@@ -3493,9 +3490,20 @@ window.addEventListener('storage', e => {
       }
       return { grossP, mineP, theirsP, problem: '', shareP: halfSharePence(grossP, mineP, theirsP) };
     }
+    // Only mine = the whole amount: nothing is left for them to pay, so the spend saves as Just me (no share, nothing owed).
+    function personalNoShare() {
+      if (!personalActive()) return false;
+      const f = personalFigures(amountIn(splitAmountId()) || 0);
+      return !f.problem && f.grossP > 0 && f.shareP === 0;
+    }
+    // Whether the "Add to Owed" tick is on screen: the one rule for drawing it and for reading it when saving.
+    const needTickShown = () => whoSheet === 'add' && !['100_me', 'iowe', 'marcus'].includes(formSplit) && !personalNoShare();
+    function clearPersonalAmounts() {
+      ['personalMine', 'personalTheirs'].forEach(id => { document.getElementById(id).value = ''; });
+    }
     function clearPersonal() {
       personalOpen = false;
-      ['personalMine', 'personalTheirs'].forEach(id => { document.getElementById(id).value = ''; });
+      clearPersonalAmounts();
     }
     function togglePersonal() {
       personalOpen = !personalOpen;
@@ -3527,12 +3535,19 @@ window.addEventListener('storage', e => {
       // The line: the way back to the list, or Personal items; and the tick with what it adds.
       const w = whoWords(formSplit, isRefund, gross), data = buildSplitData();
       const owedTotal = data.splits.reduce((a, s) => a + s.amount, 0) + data.marcusShare;
-      const tick = formSplit !== '100_me' && formSplit !== 'iowe' && formSplit !== 'marcus';
+      const tick = needTickShown();
+      const personal = personalActive(), pf = personal ? personalFigures(gross) : null;
       document.getElementById('needToggleWrap').classList.toggle('hidden', !tick);
-      document.getElementById('needText').textContent = owedTotal > 0 ? 'Add ' + fmtGBP(owedTotal) + ' to Owed' : 'Add to Owed';
+      // Figures that don't work (the amount was lowered below them): no figure on the tick, and the box opens to say why.
+      document.getElementById('needText').textContent = owedTotal > 0 && !(pf && pf.problem) ? 'Add ' + fmtGBP(owedTotal) + ' to Owed' : 'Add to Owed';
+      if (pf && pf.problem && !personalOpen) { personalOpen = true; }
       let left = '', leftIcon = '';
-      const personal = personalActive();
-      if (personal) { left = 'Personal items'; leftIcon = icon(personalOpen ? 'chevron_up' : 'chevron_down', 'w-4 h-4'); }
+      if (personal) {
+        // Shut, the line still says if amounts are in use (they count whether the box is open or not).
+        const off = pf.mineP + pf.theirsP;
+        left = 'Personal items' + (!personalOpen && off > 0 ? ' · ' + fmtGBP(off / 100) + ' off' : '');
+        leftIcon = icon(personalOpen ? 'chevron_up' : 'chevron_down', 'w-4 h-4');
+      }
       else if (on === 'other') {
         // One person is named; more are in the group box below, so the line stays short enough for 344px.
         const count = data.splits.length + (data.marcusShare > 0 ? 1 : 0);
@@ -3542,7 +3557,14 @@ window.addEventListener('storage', e => {
       const lb = document.getElementById('whoLeft');
       lb.className = 'min-w-0 min-h-[44px] inline-flex items-center gap-1 text-xs font-semibold ' + (personal && personalOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-200') + (left ? '' : ' hidden');
       if (personal) lb.setAttribute('aria-expanded', String(personalOpen)); else lb.removeAttribute('aria-expanded');
-      document.getElementById('whoLeftText').textContent = left;
+      const leftText = document.getElementById('whoLeftText');
+      leftText.textContent = left;
+      // A big figure may not fit beside the tick on a narrow screen: "Personal · £X off", then just "£X off".
+      if (left.includes(' · ')) {
+        const tooWide = () => leftText.getClientRects().length && leftText.scrollWidth > leftText.clientWidth + 1;
+        if (tooWide()) leftText.textContent = left.replace('Personal items', 'Personal');
+        if (tooWide()) leftText.textContent = left.split(' · ')[1];
+      }
       document.getElementById('whoLeftIcon').innerHTML = leftIcon;
       document.getElementById('whoLine').classList.toggle('hidden', !left && !tick);
       renderPersonal(gross);
@@ -3768,13 +3790,15 @@ window.addEventListener('storage', e => {
     function buildSplitData() {
       const gross = amountIn(splitAmountId()) || 0;
       const isRefund = splitIsRefund();
-      // (No tick is shown for From Marcus, so it is always put in Owed there; the tick is only read where it is on screen.)
-      const need = formSplit !== '100_me' && (whoSheet === 'edit' || formSplit === 'marcus' || document.getElementById('chkNeed').checked);
+      // (From Marcus has no tick by design: savings paying it always goes in Owed. The tick is only read where it is on screen.)
+      // Nothing owed (Personal items leave no share): Just me in effect, whatever the tick last said.
+      const need = formSplit !== '100_me' && !personalNoShare() && (!needTickShown() || document.getElementById('chkNeed').checked);
       const splits = [];
       let marcusShare = 0;
 
       if (formSplit === 'half' && QUICK_SPLIT) {
-        splits.push({ person: QUICK_SPLIT, amount: personalActive() ? personalFigures(gross).shareP / 100 : halfOf(gross), need });
+        const share = personalActive() ? personalFigures(gross).shareP / 100 : halfOf(gross);
+        if (share > 0) splits.push({ person: QUICK_SPLIT, amount: share, need });
       } else if (formSplit === 'all' && QUICK_SPLIT) {
         splits.push({ person: QUICK_SPLIT, amount: gross, need });
       } else if (formSplit === 'marcus') {
@@ -4665,7 +4689,7 @@ window.addEventListener('storage', e => {
       pickWho: el => pickWho(el.dataset.arg),
       whoLeftTap: () => whoLeftTap(),
       onPersonalInput: () => updateSplitSummary(),
-      clearPersonal: () => { document.getElementById('personalMine').value = ''; document.getElementById('personalTheirs').value = ''; updateSplitSummary(); },
+      clearPersonalAmounts: () => { clearPersonalAmounts(); updateSplitSummary(); },
       pickIOwePerson: el => pickIOwePerson(el.dataset.person),
       pickIOweShare: el => pickIOweShare(el.dataset.arg),
       doneIOwe: () => doneIOwe(),

@@ -10,8 +10,8 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'halfOf', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'paybacksByShop', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'paybacksByShop', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -44,7 +44,7 @@ vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|
 const { spendFor, spendMonthTotals } = sandbox.api;
 vm.runInContext('this.spendWorld.resetAsked = () => { monthsAsked.clear(); fetchedMonths.clear(); };', sandbox);
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
-const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence } = sandbox.api;
+const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
@@ -61,7 +61,14 @@ test('no personal items: plain half (74.60 -> 37.30)', () => assert.strictEqual(
 test('74.60 with 10.00 only mine: they owe 32.30', () => assert.strictEqual(halfSharePence(7460, 1000, 0), 3230));
 test('74.60 with 10.00 mine and 5.00 theirs: they owe 34.80', () => assert.strictEqual(halfSharePence(7460, 1000, 500), 3480));
 test('only theirs: they owe their items plus half of the rest (20.00 with 6.00 theirs -> 13.00)', () => assert.strictEqual(halfSharePence(2000, 0, 600), 1300));
-test('an odd penny left to halve goes to their side (74.61 with 10.00 mine -> 32.31; 0.01 mine of 0.02 -> 0.01)', () => { assert.strictEqual(halfSharePence(7461, 1000, 0), 3231); assert.strictEqual(halfSharePence(2, 1, 0), 1); });
+test('the odd penny follows halfOf, as a plain half does (their items added on top; nothing typed = halfOf exactly)', () => {
+  for (let g = 1; g <= 1500; g++) {
+    assert.strictEqual(halfSharePence(g, 0, 0), Math.round(halfOf(g / 100) * 100), 'plain ' + g);
+    if (g > 40) assert.strictEqual(halfSharePence(g, 10, 20), 20 + Math.round(halfOf((g - 30) / 100) * 100), 'with items ' + g);
+  }
+  assert.strictEqual(halfSharePence(1003, 0, 0), 501, '10.03 halves to 5.01, as a plain half does');
+  assert.strictEqual(halfSharePence(2, 1, 0), 1);
+});
 test('everything is theirs: they owe it all; everything is mine: they owe nothing', () => { assert.strictEqual(halfSharePence(2000, 0, 2000), 2000); assert.strictEqual(halfSharePence(2000, 2000, 0), 0); });
 test('whole pence out, whatever the sums (no float drift: 0.1 + 0.2 style amounts)', () => {
   for (const [g, m, t] of [[1010, 10, 0], [30, 10, 20], [1999, 333, 111], [999999, 1, 1]]) assert.ok(Number.isInteger(halfSharePence(g, m, t)), [g, m, t].join());

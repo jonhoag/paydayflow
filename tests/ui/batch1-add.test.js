@@ -63,6 +63,18 @@ uiSuite(async ({ open, step }) => {
       if (w === 344) assert.strictEqual(s.labels[1], 'Half Wilhelmina-Rose', 'the shorter wording was not used');
       assert.deepStrictEqual(await lineFits(page), { height: 44, inside: true, oneLine: true, clipped: false, overlap: false });
     });
+    await step(`${w}px: shut Personal items with big figures ("Personal items · £1,000.00 off", or just "£1,000.00 off" when it won't fit) and the tick share one line, nothing cut off`, async () => {
+      await page.evaluate(() => { QUICK_SPLIT = 'kim'; selectSplit('100_me'); });
+      await fillAdd(page, '2345.67', 'Big');
+      await page.click('#whoSeg_half');
+      await page.click('#whoLeft');
+      await page.fill('#personalMine', '1000');
+      await page.click('#whoLeft');
+      const s = await seg(page);
+      assert.strictEqual(s.left, w === 344 ? '£1,000.00 off' : 'Personal items · £1,000.00 off', JSON.stringify(s));
+      const fit = await lineFits(page);
+      assert.deepStrictEqual(fit, { height: 44, inside: true, oneLine: true, clipped: false, overlap: false }, JSON.stringify([fit, s.tick]));
+    });
     await page.context().close();
   }
 
@@ -97,19 +109,19 @@ uiSuite(async ({ open, step }) => {
     assert.deepStrictEqual(Object.keys(p).filter(k => k !== 'action').sort(), ['account', 'clientId', 'grossAmount', 'isRefund', 'marcusShare', 'markNeed', 'merchant', 'sheetName', 'splits']);
   });
 
-  await step('Clear empties both boxes; closing keeps the figures working; odd pence round up on their side', async () => {
+  await step('Clear empties both boxes; closing keeps the figures working; the odd penny halves as a plain half does', async () => {
     await fillAdd(page, '74.61', 'Odd pence');
     await page.click('#whoSeg_half');
     await page.click('#whoLeft');
     await page.fill('#personalMine', '10');
-    assert.strictEqual((await seg(page)).tick, 'Add £32.31 to Owed');   // 64.61 / 2 = 32.305: their side takes the penny
-    await page.click('#personalBox button[data-action="clearPersonal"]');
+    assert.strictEqual((await seg(page)).tick, 'Add £32.30 to Owed');   // 64.61 halves as halfOf does: 32.30
+    await page.click('#personalBox button[data-action="clearPersonalAmounts"]');
     assert.deepStrictEqual(await page.evaluate(() => [personalMine.value, personalTheirs.value]), ['', '']);
     assert.strictEqual((await seg(page)).tick, 'Add £37.30 to Owed');   // plain half, as halfOf always gave
     await page.fill('#personalMine', '10');
     await page.click('#whoLeft');   // shut
     const s = await seg(page);
-    assert.deepStrictEqual([s.box, s.tick], [false, 'Add £32.31 to Owed']);
+    assert.deepStrictEqual([s.box, s.tick], [false, 'Add £32.30 to Owed']);
   });
 
   await step('Only mine + only Kim\'s over the amount: a plain message, and Save refuses', async () => {
@@ -153,13 +165,51 @@ uiSuite(async ({ open, step }) => {
     await page.click('#whoLeft');   // a tap on the line reopens the list
     await page.click('#whoListRows [data-arg="marcus"]');
     s = await seg(page);
-    assert.deepStrictEqual([s.on, s.left, s.tick], [['other'], 'From Marcus', null]);   // From Marcus: no tick, as before
+    assert.deepStrictEqual([s.on, s.left, s.tick], [['other'], 'From Marcus', null]);   // From Marcus has no tick: Jon's mock-up decision (savings paying it always goes in Owed)
     assert.strictEqual(await page.evaluate(() => buildSplitData().need), true);
     await page.click('#whoLeft'); await page.click('#whoListRows [data-arg="all"]');
     s = await seg(page);
     assert.deepStrictEqual([s.on, s.left, s.tick], [['other'], "All Kim's", 'Add £20.00 to Owed']);
     await page.click('#whoSeg_half');
     assert.deepStrictEqual((await seg(page)).on, ['half']);
+  });
+
+  await step('Only mine = the whole amount: no tick, nothing owed, saves as Just me (no share, markNeed false)', async () => {
+    await fillAdd(page, '20', 'All mine');
+    await page.click('#whoSeg_half');
+    await page.click('#whoLeft');
+    await page.fill('#personalMine', '20');
+    assert.strictEqual((await seg(page)).tick, null, 'the tick should be hidden');
+    const p = await sendTesco(page);
+    assert.deepStrictEqual([p.merchant, p.splits, p.markNeed], ['All mine', [], false]);
+  });
+
+  await step('Shut, amounts still count and the line says so; the tick follows; it fits on one line', async () => {
+    await fillAdd(page, '40', 'Shut box');
+    await page.click('#whoSeg_half');
+    await page.click('#whoLeft');
+    await page.fill('#personalMine', '10');
+    await page.fill('#personalTheirs', '5');
+    await page.click('#whoLeft');   // shut
+    const s = await seg(page);
+    assert.deepStrictEqual([s.box, s.left, s.tick], [false, 'Personal items · £15.00 off', 'Add £17.50 to Owed'], JSON.stringify(s));
+    const fit = await lineFits(page);
+    assert.deepStrictEqual([fit.inside, fit.oneLine, fit.clipped, fit.overlap, fit.height], [true, true, false, false, 44]);
+    await page.click('#whoLeft');   // open: the plain words again
+    assert.strictEqual((await seg(page)).left, 'Personal items');
+  });
+
+  await step('Amount lowered below shut figures: the tick says "Add to Owed" with no figure and the box opens with the message', async () => {
+    await fillAdd(page, '40', 'Lowered');
+    await page.click('#whoSeg_half');
+    await page.click('#whoLeft');
+    await page.fill('#personalMine', '30');
+    await page.click('#whoLeft');   // shut
+    await page.fill('#inpAmount', '25');
+    const s = await seg(page);
+    assert.deepStrictEqual([s.box, s.tick], [true, 'Add to Owed']);
+    assert.ok(/more than £25.00/.test(await page.textContent('#personalErr')));
+    await page.fill('#personalMine', '');
   });
 
   await step('C1: an unticked "Add to Owed" and "Include me" do not stay unticked for the next spend', async () => {
