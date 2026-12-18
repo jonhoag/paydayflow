@@ -147,23 +147,24 @@ uiSuite(async ({ open, step, errors }) => {
     await page.bringToFront();
     await page.evaluate(() => renderAll());
     const text = await shareText('kim');
-    const lines = text.split('\n'), items = await page.evaluate(() => groupOwed(state.checking.filter(r => r.need)).find(g => g.key === 'kim').items.map(r => [displayName(r.what), r.amount, r.clientTs]));
+    const lines = text.split('\n'), items = await page.evaluate(() => owedLines(state).find(g => g.key === 'kim').lines.map(l => [l.what, l.amount, l.ts]));
     assert.strictEqual(lines[0], "Hi Kim, here's what you owe me:");
-    const want = items.map(([what, amount, ts]) => what + (ts ? ', ' + (ts === stamp(5) ? label(5) : label(7)) : '') + '  £' + amount.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+    const want = items.map(([what, amount, ts]) => what + (ts ? ' · ' + (ts === stamp(5) ? label(5) : label(7)) : '') + '  £' + amount.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
     assert.deepStrictEqual(lines.slice(2, 2 + items.length), want);
     assert.ok(/^Total {2}£[\d,]+\.\d\d$/.test(lines[3 + items.length]), text);
     assert.strictEqual(lines[lines.length - 1], 'Thanks!');
-    assert.ok(want.some(l => / {2}£/.test(l) && !/, [A-Z][a-z]{2} \d/.test(l)), 'a line with no date should exist');
+    assert.ok(want.some(l => / {2}£/.test(l) && !/ · [A-Z][a-z]{2} \d/.test(l)), 'a line with no date should exist');
   });
 
   await step('Send message: a line you owe them reads sensibly, and a net you owe never says "what you owe me"', async () => {
     const msg = await page.evaluate(([a]) => {
-      const g = { name: 'Robin', items: [{ what: 'Cinema', amount: 7.5, clientTs: a }, { what: 'Pizza', amount: -5, clientTs: 0 }], total: 2.5 };
-      const g2 = { name: 'Robin', items: [{ what: 'Pizza', amount: -12, clientTs: a }], total: -12 };
+      const line = (what, amount, ts) => ({ what, amount, ts, paid: 0, owed: amount });
+      const g = { name: 'Robin', lines: [line('Cinema', 7.5, a), line('Pizza', -10, 0)], net: -2.5 };
+      const g2 = { name: 'Robin', lines: [line('Pizza', -12, a)], net: -12 };
       return [owedMessage(g), owedMessage(g2)];
     }, [stamp(11)]);
-    assert.strictEqual(msg[0], `Hi Robin, here's where we stand:\n\nCinema, ${label(11)}  £7.50\nPizza  I owe you £5.00\n\nNet  you owe me £2.50\n\nThanks!`);
-    assert.strictEqual(msg[1], `Hi Robin, here's where we stand:\n\nPizza, ${label(11)}  I owe you £12.00\n\nNet  I owe you £12.00\n\nThanks!`);
+    assert.strictEqual(msg[0], `Hi Robin, here's where we stand:\n\nCinema · ${label(11)}  £7.50\nPizza  I owe you £10.00\n\nNet  I owe you £2.50\n\nThanks!`);
+    assert.strictEqual(msg[1], `Hi Robin, here's where we stand:\n\nPizza · ${label(11)}  I owe you £12.00\n\nNet  I owe you £12.00\n\nThanks!`);
   });
 
   // ---------------- Pub mode ----------------

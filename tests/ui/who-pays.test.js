@@ -119,18 +119,19 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       document.querySelector('label[for="inpAmount"]').textContent, document.getElementById('btnSubmitTx').textContent]), [true, 'Whole bill (£)', 'Save: I owe Kim £20.00']);
   });
 
-  await step('Save sends addIOwe (your share only, no card); Owed shows "You owe £20.00" apart from what you are owed', async () => {
+  await step('Save sends addIOwe (your share only, no card); Owed nets it against what Kim owes you', async () => {
     const sentBundles = (await calls(page, 'addTransactionBundle')).length;
     const p = await sendsAndSettles(page, 'addIOwe', () => page.click('#btnSubmitTx'));
     assert.deepStrictEqual([p.iOwe, p.person, p.merchant, Number(p.grossAmount), !!p.clientId], [true, 'kim', 'Dinner', 20, true]);
     assert.strictEqual((await calls(page, 'addTransactionBundle')).length, sentBundles, 'an ordinary spend was sent too');
     assert.deepStrictEqual(await rowOf('checking', 'kim Dinner'), { row: (await rowOf('checking', 'kim Dinner')).row, amount: -20, need: true });
     const owed = await page.evaluate(() => ({
-      head: [...document.querySelectorAll('#sumPending span')].map(s => s.textContent),
+      head: document.getElementById('sumPending').textContent.trim(),
       kim: [...document.querySelectorAll('.owed-groups > div')].map(g => g.textContent.replace(/\s+/g, ' ')).find(t => / Kim /.test(' ' + t + ' ')),
     }));
-    assert.strictEqual(owed.head.length, 2, JSON.stringify(owed.head));
-    assert.ok(/ owed to you$/.test(owed.head[0]) && owed.head[1] === 'You owe £20.00', JSON.stringify(owed.head));
+    // Batch 2: Owed nets per person. Kim owes you £20 (Grocer) and you owe Kim £20 (Dinner): she nets to nothing, so the
+    // header has no "You owe" line and her £20 isn't in what you are owed.
+    assert.ok(/ owed to you$/.test(owed.head) && !/You owe/.test(owed.head), owed.head);
     // Kim is owed by you £20 for Dinner, and owes you £20 for Grocer: the line says the net in words.
     assert.ok(owed.kim, 'no Kim in Owed');
   });
@@ -237,6 +238,9 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.deepStrictEqual(await rowOf('checking', 'kim Grocer'), { row: (await rowOf('checking', 'kim Grocer')).row, amount: 30, need: true });
     await openEdit('amex', 'Grocer');
     await page.fill('#editTxAmt', '50');
+    // The amount changed on a spend shared with one person: her share stays (the "Amount went down" card offers half of the change).
+    assert.deepStrictEqual([(await row()).main, (await row()).note], ['Half with Kim', '']);
+    await page.click('#btnHalf');
     assert.deepStrictEqual([(await row()).main, (await row()).note], ['Half with Kim', "Saving makes Kim's share £25.00."]);
     await page.evaluate(() => closeEditTxModal());
   });
@@ -307,7 +311,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.waitForFunction(() => apiInflight === 0);
     await openEdit('amex', 'Grocer');
     const r = await row();
-    assert.deepStrictEqual([r.main, r.sub, r.right, r.disabled], ['Half with Kim', 'paid back', 'Locked', true]);
+    assert.deepStrictEqual([r.main, r.sub, r.right, r.disabled], ['Half with Kim', '', 'Paid back', true]);
     assert.strictEqual(r.note, "Kim's share has been paid back. To change who's paying, untick it under Paid back in Owed first.");
     await page.click(WHO_OPEN, { force: true });
     assert.strictEqual((await list()).open, false);
@@ -321,7 +325,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
   await step('locked: a group split\'s box stays shut; moved (and renamed), the shares go with it just as they are', async () => {
     await openEdit('amex', 'Grocer');
     assert.deepStrictEqual([(await row()).main, (await row()).right, await page.evaluate(() => document.getElementById('customSplitBox').classList.contains('hidden'))],
-      ['Split with others', 'Locked', true], 'the group box of a locked split is open');
+      ['Split with others', 'Paid back', true], 'the group box of a locked split is open');
     await page.click('#etx_barclays');
     await page.fill('#editTxDesc', 'Grocers');   // renamed too: the shares keep their own words
     const kim = await rowOf('checking', 'kim Grocer');
@@ -330,7 +334,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       ['amex', 'barclays', 'Grocers', [{ acct: 'checking', row: kim.row, expect: { desc: 'kim Grocer', amount: 30, need: false } }], true, undefined]);
     assert.deepStrictEqual(await rowOf('checking', 'kim Grocer'), { row: kim.row, amount: 30, need: false }, 'the paid-back share changed');
     await openEdit('barclays', 'Grocers');   // found again by the new time
-    assert.deepStrictEqual([(await row()).main, (await row()).right], ['Split with others', 'Locked']);
+    assert.deepStrictEqual([(await row()).main, (await row()).right], ['Split with others', 'Paid back']);
     await page.evaluate(() => closeEditTxModal());
   });
 
