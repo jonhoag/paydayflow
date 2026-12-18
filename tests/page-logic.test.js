@@ -955,15 +955,23 @@ test('dayLabel with absolute set gives the date even for today and yesterday; wi
   assert.strictEqual(dayLabel(undefined, NOW, true), '');
   assert.strictEqual(dayLabel(at(2026, 12, 3, 9), NOW), 'Today');   // Activity's wording is unchanged
 });
-const owedGroup = items => ({ name: 'Kim', items: items.map(([what, amount, ts]) => ({ what, amount, clientTs: ts })), total: +items.reduce((a, i) => a + i[1], 0).toFixed(2) });
+// A person's group as owedLines makes it: lines [what, amount, ts, paid] (owed = what is left on it).
+const owedGroup = items => {
+  const lines = items.map(([what, amount, ts, paid = 0]) => ({ what, amount, ts, paid, owed: Math.round((amount - paid) * 100) / 100 }));
+  return { name: 'Kim', lines, net: +lines.reduce((a, l) => a + l.owed, 0).toFixed(2) };
+};
 test('the message gives each line its date when known, and none for a line typed into the sheet', () => {
-  const g = owedGroup([['tesco', 23.4, at(2026, 12, 5)], ['Pret', 6.85, at(2026, 12, 7)], ['Cinema', 17.95, 0]]);
-  assert.strictEqual(owedMessage(g, NOW), "Hi Kim, here's what you owe me:\n\nTesco, Sat 5 Dec  £23.40\nPret, Mon 7 Dec  £6.85\nCinema  £17.95\n\nTotal  £48.20\n\nThanks!");
+  const g = owedGroup([['Tesco', 23.4, at(2026, 12, 5)], ['Pret', 6.85, at(2026, 12, 7)], ['Cinema', 17.95, 0]]);
+  assert.strictEqual(owedMessage(g, NOW), "Hi Kim, here's what you owe me:\n\nTesco · Sat 5 Dec  £23.40\nPret · Mon 7 Dec  £6.85\nCinema  £17.95\n\nTotal  £48.20\n\nThanks!");
 });
-test('with a line you owe them, the message says where you stand and who owes whom', () => {
-  const g = owedGroup([['Cinema', 7.5, at(2026, 12, 11)], ['Pizza', -5, at(2026, 12, 9)]]);
-  assert.strictEqual(owedMessage(g, NOW), "Hi Kim, here's where we stand:\n\nCinema, Fri 11 Dec  £7.50\nPizza, Wed 9 Dec  I owe you £5.00\n\nNet  you owe me £2.50\n\nThanks!");
-  assert.ok(/Net  I owe you £2.50\n/.test(owedMessage(owedGroup([['Cinema', 7.5, 0], ['Pizza', -10, 0]]), NOW)));
+test('a part-paid line says what is left, a line you owe them is negative, and the total is the net', () => {
+  const g = owedGroup([['Cinema', 12.5, at(2026, 12, 6)], ['Waitrose', 32.3, at(2026, 12, 12), 20], ['Waitrose extra', 2.5, at(2026, 12, 13)], ['Refund Waitrose', -3, at(2026, 12, 14)]]);
+  assert.strictEqual(owedMessage(g, NOW), "Hi Kim, here's what you owe me:\n\nCinema · Sun 6 Dec  £12.50\nWaitrose · Sat 12 Dec · £12.30 left\nWaitrose extra · Sun 13 Dec  £2.50\nRefund Waitrose · Mon 14 Dec  −£3.00\n\nTotal  £24.30\n\nThanks!");
+  assert.ok(/Waitrose · £12\.30 left\n/.test(owedMessage(owedGroup([['Waitrose', 32.3, 0, 20]]), NOW)), 'no date: just what is left');
+});
+test('when they do not owe you overall, the message says where you stand and who owes whom', () => {
+  const g = owedGroup([['Cinema', 7.5, at(2026, 12, 11)], ['Pizza', -10, at(2026, 12, 9)]]);
+  assert.strictEqual(owedMessage(g, NOW), "Hi Kim, here's where we stand:\n\nCinema · Fri 11 Dec  £7.50\nPizza · Wed 9 Dec  I owe you £10.00\n\nNet  I owe you £2.50\n\nThanks!");
   assert.ok(/Net  all square\n/.test(owedMessage(owedGroup([['Cinema', 5, 0], ['Pizza', -5, 0]]), NOW)));
   assert.ok(!/here's what you owe me/.test(owedMessage(owedGroup([['Pizza', -5, 0]]), NOW)));
 });
