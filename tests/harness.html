@@ -353,9 +353,9 @@
       const shares = readShares(p);
       wanted = shareRows(e.newDesc, e.newAmt > 0 ? -1 : 1, shares);
       if (wanted.length > 12) throw new Error('Too many shares.');
+      if (wanted.length && e.newAmt === 0) throw new Error("A spend of £0 can't be split.");
       // The shares can't come to more than the spend (a share kept at £20 on a spend cut to £10 would owe more than was spent).
       if (penniesOf(shares.mAmt) + shares.splits.reduce((t, sp) => t + penniesOf(sp.amount), 0) > Math.abs(penniesOf(e.newAmt))) throw new Error('The shares come to more than the spend.');
-      if (wanted.length && e.newAmt === 0) throw new Error("A spend of £0 can't be split.");
       const take = (w, same) => {
         const o = old.find(x => !x.taken && x.acct === w.acct && (!same || (x.desc === w.desc && Math.abs(x.amount - w.amount) < 0.005)));
         if (o) { o.taken = true; w.from = o; w.keep = same; }
@@ -500,7 +500,7 @@
         const backAmount = pennies_(u.back.amount, 'amount');
         const m = partPaid(u.back.desc);
         // (the trim left min(paid, share): a hand-typed marker above the share was trimmed to the whole share)
-        if (!m || m.base !== now.desc || !sameAmount(Math.min(m.paid, backAmount), now.amount)) throw new Error('Invalid share to put back.');
+        if (!m || !(backAmount > 0) || m.base !== now.desc || !sameAmount(Math.min(m.paid, backAmount), now.amount)) throw new Error('Invalid share to put back.');
         return { it: now.it, desc: withMarker(now.desc, m.paid), amount: backAmount };
       });
       // Every row is claimed before anything is written, so a full account refuses with nothing changed.

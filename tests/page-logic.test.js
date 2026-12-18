@@ -10,7 +10,7 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'personShareOfSpend'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend'];
 const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
@@ -44,7 +44,7 @@ vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|
 const { spendFor, spendMonthTotals } = sandbox.api;
 vm.runInContext('this.spendWorld.resetAsked = () => { monthsAsked.clear(); fetchedMonths.clear(); };', sandbox);
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
-const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, personShareOfSpend } = sandbox.api;
+const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, spendLineKindOf, personShareOfSpend } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
@@ -724,9 +724,15 @@ test('refundLeft: several refunds, typed ones too, on any card (a refund can be 
   assert.strictEqual(r.total, 74.6); assert.strictEqual(r.refunded, 60.1); assert.strictEqual(r.left, 14.5); assert.strictEqual(r.rows.length, 3);
 });
 test('refundLeft: never below 0, none for money in, nothing refunded', () => {
-  assert.strictEqual(refundLeft(shareMonth(refundCard), { acct: 'amex', desc: 'Waitrose', amount: -5 }).left, 0);
+  assert.strictEqual(refundLeft(shareMonth([['amex', 12, 'Waitrose', -5, 5000]].concat(refundCard.slice(1))), { acct: 'amex', desc: 'Waitrose', amount: -5 }).left, 0);
   assert.strictEqual(refundLeft(shareMonth(refundCard), { acct: 'amex', desc: 'Waitrose', amount: 5 }).left, 0);
   assert.strictEqual(refundLeft(shareMonth([]), { acct: 'amex', desc: 'Tesco', amount: -20 }).left, 20);
+});
+test('refundLeft: a second spend with the same words on another card is not used up by the first one\'s refund', () => {
+  const rows = [['amex', 1, 'Amazon', -50, 5000], ['barclays', 2, 'Amazon', -30, 5100], ['amex', 3, 'Refund Amazon', 50, 6000]];
+  assert.strictEqual(refundLeft(shareMonth(rows), { acct: 'barclays', desc: 'Amazon', amount: -30 }).left, 30);
+  assert.strictEqual(refundLeft(shareMonth(rows), { acct: 'amex', desc: 'Amazon', amount: -50 }).left, 30, 'the refund names no card, so the other spend is what is left');
+  assert.strictEqual(refundLeft(shareMonth(rows.concat([['barclays', 4, 'Refund Amazon', 30, 6100]])), { acct: 'barclays', desc: 'Amazon', amount: -30 }).left, 0);
 });
 const waitrose = ['amex', 12, 'Waitrose', -74.6, 5000];
 test('sharesOf: an extra / less line (stamped later, or typed) is never a second share', () => {
@@ -753,6 +759,20 @@ test('personShareOfSpend: her linked share + extra - less - earlier refunds; a s
   assert.strictEqual(personShareOfSpend(shareMonth([]), 'kim', 5, 'Tesco'), 5);
   assert.strictEqual(personShareOfSpend(shareMonth([['checking', 44, 'kim Tesco less', -9, 6100, true]]), 'kim', 5, 'Tesco'), 0, 'never below 0');
 });
+// Two spends, "Tesco" and "Tesco Extra", both split with Kim: the share of the second is not an extra line of the first.
+const twoTescos = [['amex', 1, 'Tesco', -40, 5000], ['checking', 41, 'kim Tesco', 20, 4997, true], ['amex', 2, 'Tesco Extra', -80, 6000], ['checking', 42, 'kim Tesco Extra', 40, 5997, true],
+  ['checking', 43, 'lee Tesco Extra', 8, 0, true], ['checking', 44, 'kim Tesco extra', 2, 9000, true]];
+test('a share of another spend called "<shop> Extra" is not an extra line of "<shop>" (by its time, or by its words when it has none)', () => {
+  const st = shareMonth(twoTescos), kindOf = n => spendLineKindOf(st, st.checking.find(r => r.row === n), 'Tesco');
+  assert.strictEqual(kindOf(42), null, 'timed share of "Tesco Extra"');
+  assert.strictEqual(kindOf(43), null, 'untimed share of "Tesco Extra" (a spend with those words exists)');
+  assert.strictEqual(kindOf(44), 'extra', 'a real extra line (stamped later)');
+  assert.strictEqual(kindOf(41), 'share');
+  assert.strictEqual(personShareOfSpend(st, 'kim', 20, 'Tesco'), 22, 'Kim: her 20 + the 2 extra, not the 40 of the other spend');
+  assert.strictEqual(personShareOfSpend(st, 'lee', 5, 'Tesco'), 5);
+  const solo = shareMonth([['checking', 43, 'lee Tesco Extra', 8, 0, true]]);
+  assert.strictEqual(spendLineKindOf(solo, solo.checking[0], 'Tesco'), 'extra', 'with no such spend it is still an extra line');
+});
 test('spendLineKind: whole words only (share, extra, less, refund, or nothing)', () => {
   const cases = [['Tesco', 'Tesco', 'share'], ['tesco  EXTRA', 'Tesco', 'extra'], ['Tesco less', 'Tesco', 'less'], ['Refund Tesco', 'Tesco', 'refund'], ['Tesco (paid 5)', 'Tesco', 'share'],
     ['Tesco Extra', 'Tesco Extra', 'share'], ['Tesco Extra extra', 'Tesco Extra', 'extra'], ['Tesco Express', 'Tesco', null], ['Tesco extra pie', 'Tesco', null], ['Refund Tesco pie', 'Tesco', null], ['Big Tesco', 'Tesco', null]];
@@ -775,6 +795,11 @@ test('paybacksByShop: the share of a card spend really called "Tesco Extra" is c
   const back = shopBack([['checking', 41, 'kim Tesco Extra', 15, 0, true]], ['tesco', 'tesco extra']);
   assert.strictEqual(back['tesco extra'], 15); assert.strictEqual(back.tesco, undefined, 'counted for "Tesco" too');
   assert.strictEqual(shopBack([['checking', 41, 'kim Tesco extra', 3, 0, true]], ['tesco'])['tesco'], 3);   // with no such spend it is still the extra line of "Tesco"
+});
+test('paybacksByShop: a shop called "Extra" is not credited with "kim Tesco extra" (the longer shop name wins); a shop called "Tesco Extra" still gets its own share', () => {
+  same(shopBack([['checking', 41, 'kim Tesco extra', 3, 0, true]], ['extra', 'tesco']), { tesco: 3 });
+  same(shopBack([['checking', 41, 'kim Tesco Extra', 15, 0, true]], ['tesco', 'tesco extra', 'extra']), { 'tesco extra': 15 });
+  same(shopBack([['checking', 41, 'kim Tesco less', -2, 0, true]], ['less', 'tesco']), { tesco: -2 });
 });
 test('paybacksByShop: extra adds, less takes off (by words)', () => {
   same(shopBack([waitrose, ['checking', 41, 'kim Waitrose', 32.3, 4997, true], ['checking', 42, 'kim Waitrose extra', 2.5, 9000, true], ['checking', 43, 'kim Waitrose less', -1, 9100, true]]), { waitrose: 33.8 });

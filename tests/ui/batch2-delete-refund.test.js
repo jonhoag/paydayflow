@@ -170,7 +170,7 @@ uiSuite(async ({ open, step: step0, errors, dropExpectedSyncErrors }) => {
     await page.waitForFunction(() => apiInflight === 0 && MOCK.calls.every(c => c.end));
     await sendsAndSettles(page, 'deleteSpend', () => page.click('#editTxModal [data-action="deleteCurrentTx"]'));
     await toastSays(page, /changed on another device/);
-    await sync();
+    await page.waitForFunction(() => state.checking.some(r => r.desc === 'lee Waitrose V'), null, { timeout: 10000 });   // the page's own refresh after the refusal, not a sync of ours
     assert.ok(await row('amex', 'Waitrose V') && await row('checking', 'kim Waitrose V') && await row('checking', 'lee Waitrose V'), 'a row was lost although the server refused');
     for (let i = errors.length - 1; i >= 0; i--) if (/the deletion error: .*changed on another device/s.test(errors[i])) errors.splice(i, 1);
     await dismissToast();
@@ -237,7 +237,7 @@ uiSuite(async ({ open, step: step0, errors, dropExpectedSyncErrors }) => {
     assert.deepStrictEqual(during, { pending: true, need: true, saved: false, shown: true }, 'the untrimmed row looks saved while the restore waits');
     await toastSays(page, /Couldn't send Waitrose D2.*The spend stays deleted/s, 10000);
     await page.waitForFunction(() => apiInflight === 0 && MOCK.calls.every(c => c.end));
-    await sync();
+    await page.waitForFunction(() => state.checking.some(x => x.desc === 'kim Waitrose D2' && !x.pending), null, { timeout: 10000 });   // the page's own refresh after the refusal, not a sync of ours
     const now = await page.evaluate(() => { const r = state.checking.find(x => /^kim Waitrose D2/.test(x.desc) && !x.pending); return r && { desc: r.desc, amount: r.amount, need: !!r.need }; });
     assert.deepStrictEqual(now, { desc: 'kim Waitrose D2', amount: 20, need: false }, 'her row is not back as the sheet has it');
     assert.strictEqual(await row('amex', 'Waitrose D2'), null);
@@ -500,7 +500,9 @@ uiSuite(async ({ open, step: step0, errors, dropExpectedSyncErrors }) => {
     assert.strictEqual((await row('checking', 'kim Refund Waitrose P')).amount, -4);
   });
 
-  await step('a refund of "Just Kim\'s" can\'t be more than what is left of her share after an earlier refund (£32.30 - £4.00)', async () => {
+  await step('a refund of "Just Kim\'s" can\'t be more than what is left of her share after an earlier refund (£32.30 - £4.00), whatever another spend with the same words has for Kim', async () => {
+    await seed('Waitrose P', 20, { ...kimHalf(20, 10), acct: 'barclays' });   // a second "Waitrose P" with its own "kim Waitrose P" share: not part of the first one's cap
+    assert.strictEqual((await page.evaluate(() => state.checking.filter(x => x.desc === 'kim Waitrose P').length)), 2);
     await refundOpen('amex', 'Waitrose P');
     await page.fill('#refundAmt', '28.40');
     await page.dispatchEvent('#refundAmt', 'input');

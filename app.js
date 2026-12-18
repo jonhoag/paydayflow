@@ -1411,6 +1411,18 @@ window.addEventListener('storage', e => {
       return timed.filter(s => s.acct !== 'marcus' && justAbove(r, s) && fits(s.clientTs - r.clientTs) && !(s.acct === 'checking' && timed.some(x => justAbove(s, x))))
         .reduce((best, s) => (!best || s.clientTs < best.clientTs ? s : best), null);
     }
+    // What an Owed row (a Nationwide row of `st.checking`) is to the spend `desc`, as spendLineKind says, except that an
+    // "extra" / "less" line is only one of the spend's when it is not another spend's share: "kim Tesco Extra" is the share of a
+    // spend called "Tesco Extra" (stamped beside it, or with the same words when it has no time of its own: a real extra line is stamped when it is made), not an extra line of "Tesco".
+    // A refund line is never another spend's share (it sits beside a "Refund ..." row), so it is kept as it is.
+    function spendLineKindOf(st, r, desc) {
+      const what = owedPerson(r.desc).what, kind = spendLineKind(what, desc);
+      if (kind !== 'extra' && kind !== 'less') return kind;
+      const rows = ['amex', 'barclays', 'checking', 'marcus'].flatMap(a => ((st && st[a]) || []).filter(x => !x.pending && !(a === 'checking' && x.row === r.row)).map(x => ({ ...x, acct: a })));
+      if (parentSpendOf(rows, { ...r, acct: 'checking' })) return null;
+      const whole = spendKey(partPaid(what).base);
+      return !r.clientTs && rows.some(x => x.acct !== 'marcus' && spendKey(x.desc) === whole) ? null : kind;
+    }
     // Money paid back for a card spend, by the spend's shop: a Nationwide row with money in whose words end with that
     // shop's name ("kim waitrose" or "kim / lee waitrose" for "Waitrose"; "insurer dental care" for "Dental care";
     // "savings ..." when your savings paid a share), still owed or already paid. Nationwide's own spends compete too, so
@@ -1453,8 +1465,11 @@ window.addEventListener('storage', e => {
         }
         // No time, or no spend in reach (older rows, times trimmed): the words, as before.
         if (!(amt > 0 || less)) return;   // a "less" line takes money off a payback
-        // (a card spend really called "Tesco Extra" has its own share "kim Tesco Extra": the whole words are tried before the stripped ones)
-        const whole = keyOf(r), shop = shops.find(sh => whole.endsWith(' ' + sh)) || shops.find(sh => key.endsWith(' ' + sh));
+        // (a card spend really called "Tesco Extra" has its own share "kim Tesco Extra": a share of a shop is tried before an extra/less line of one)
+        // The words may end with a shop's name ("kim Tesco": the shop is Tesco) or with its name and " extra" / " less". The match that
+        // uses more of the words wins, and the whole words on a tie, so a shop called "Extra" does not take "kim Tesco extra" from "Tesco".
+        const whole = keyOf(r), plain = shops.find(sh => whole.endsWith(' ' + sh)), topped = shops.find(sh => key.endsWith(' ' + sh));
+        const shop = plain && topped && key !== whole && topped.length + whole.length - key.length > plain.length ? topped : plain || topped;
         if (shop) out[shop] = (out[shop] || 0) + amt;   // only card shops are ever read back
       });
       return out;
@@ -4313,9 +4328,13 @@ window.addEventListener('storage', e => {
     // below 0), rows }; money-in rows have nothing to refund.
     function refundLeft(st, spend) {
       const total = Math.max(0, -Number(spend.amount || 0)), want = spendKey('Refund ' + spend.desc);
-      const rows = ['amex', 'barclays', 'checking'].flatMap(a => ((st && st[a]) || []).filter(r => !r.pending && Number(r.amount) > 0 && spendKey(r.desc) === want));
+      const all = ['amex', 'barclays', 'checking'].flatMap(a => ((st && st[a]) || []).filter(r => !r.pending));
+      const rows = all.filter(r => Number(r.amount) > 0 && spendKey(r.desc) === want);
       const refunded = money2(rows.reduce((t, r) => t + Number(r.amount), 0));
-      return { total: money2(total), refunded, left: total ? Math.max(0, money2(total - refunded)) : 0, rows };
+      // Spends with the same words on other cards share the refunds (a refund names no card), so what is left is the spend itself or
+      // what is left of all of them together, whichever is less: a second "Amazon" on another card is not blocked by the first's refund.
+      const shopTotal = money2(all.filter(r => Number(r.amount) < 0 && spendKey(r.desc) === spendKey(spend.desc)).reduce((t, r) => t - Number(r.amount), 0));
+      return { total: money2(total), refunded, left: total ? Math.min(money2(total), Math.max(0, money2(Math.max(total, shopTotal) - refunded))) : 0, rows };
     }
     function sharesOf(st, item) {
       const desc = String(item.desc || '').trim(), low = desc.toLowerCase(), amount = Number(item.amount);
@@ -4470,7 +4489,7 @@ window.addEventListener('storage', e => {
     // The Owed lines of a spend that are not its share and are still owed (extra, less and refund lines, whoever they are for):
     // deleting the spend leaves them where they are.
     function spendTopUps(st, desc) {
-      return (st.checking || []).filter(r => r.need && !r.pending && ['extra', 'less', 'refund'].includes(spendLineKind(owedPerson(r.desc).what, desc)));
+      return (st.checking || []).filter(r => r.need && !r.pending && ['extra', 'less', 'refund'].includes(spendLineKindOf(st, r, desc)));
     }
     // The question when a share has been paid back or part paid: who, and that their payback stays in Paid back.
     function deleteAskText(st, item, plan) {
@@ -4589,7 +4608,7 @@ window.addEventListener('storage', e => {
         if (amt - cap > 0.005) { out.problem = 'That is more than ' + nameOf(c.people[0]) + "'s " + fmtGBP(cap) + ' share'; return out; }
         out.splits.push({ person: c.people[0], amount: amt, need: true });
       }
-      const owedLeft = p => { const g = owedLines(state).find(x => x.key === p); return g ? money2(g.lines.filter(l => spendLineKind(l.what, c.desc)).reduce((t, l) => t + l.owed, 0)) : 0; };
+      const owedLeft = p => { const g = owedLines(state).find(x => x.key === p); return g ? money2(g.lines.filter(l => spendLineKindOf(state, state.checking.find(r => r.row === l.row), c.desc)).reduce((t, l) => t + l.owed, 0)) : 0; };
       const parts = out.splits.map(sp => ({ sp, now: owedLeft(sp.person) }));
       if (parts.length === 1) {
         const { sp, now } = parts[0], n = nameOf(sp.person), after = money2(now - sp.amount);
@@ -4605,7 +4624,7 @@ window.addEventListener('storage', e => {
     // spend, not any row with the same words), plus extras, less the less lines and what was refunded to them earlier. The most a
     // "Just <name>'s" refund may be.
     function personShareOfSpend(st, person, share, desc) {
-      const lines = (st.checking || []).filter(r => !r.pending && owedPerson(r.desc).key === person && ['extra', 'less', 'refund'].includes(spendLineKind(owedPerson(r.desc).what, desc)));
+      const lines = (st.checking || []).filter(r => !r.pending && owedPerson(r.desc).key === person && ['extra', 'less', 'refund'].includes(spendLineKindOf(st, r, desc)));
       return Math.max(0, money2(Number(share || 0) + lines.reduce((t, r) => t + Number(r.amount || 0), 0)));
     }
     function renderRefundSheet() {
