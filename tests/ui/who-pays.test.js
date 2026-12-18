@@ -37,7 +37,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
 
   await step('Add: one row, "Just me · nobody owes you · Change"; no old chips or summary box', async () => {
     await fillAdd('40', 'Grocer');
-    assert.deepStrictEqual(await row(), { label: "Who's Paying?", main: 'Just me', sub: 'nobody owes you', right: 'Change', disabled: false, note: '', tick: false });
+    assert.deepStrictEqual(await row(), { label: "Who's paying?", main: 'Just me', sub: 'nobody owes you', right: 'Change', disabled: false, note: '', tick: false });
     assert.strictEqual(await page.evaluate(() => !!document.getElementById('sp_half') || !!document.getElementById('cleanSplitPill')), false);
   });
 

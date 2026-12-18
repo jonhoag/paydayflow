@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <!-- Styles are pre-built into tailwind.css (see build-css.js); the service worker keeps a copy for offline use. -->
-  <link rel="stylesheet" href="tailwind.css?v=ce8343420d">
+  <link rel="stylesheet" href="tailwind.css?v=ab19037de7">
   <style>
     /* Inter, served from this site (SIL Open Font License: fonts/OFL.txt): one variable file per set of characters,
        fetched only when the page uses them. Text shows in the fallback font until it arrives. */
@@ -219,6 +219,9 @@
     </div>
 
     <div class="space-y-2 pt-4 border-t border-slate-200 dark:border-slate-700/70">
+      <button data-action="togglePub" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+        <span id="pubSideIcon"><span data-icon="eye_off" data-class="w-3.5 h-3.5"></span></span><span id="pubSideLabel">Hide figures</span>
+      </button>
       <button id="sidePasskeyBtn" data-action="openPasskeyModal" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
         <span data-icon="fingerprint" data-class="w-3.5 h-3.5"></span> Fingerprint sign-in
       </button>
@@ -260,6 +263,10 @@
             <span data-icon="more" data-class="w-5 h-5"></span>
           </button>
           <div id="menuPanel" class="hidden absolute right-0 mt-2 w-60 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-40 text-sm">
+            <button data-action="togglePub" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+              <span id="pubMenuIcon"><span data-icon="eye_off" data-class="w-4 h-4"></span></span>
+              <span id="pubMenuLabel" class="flex-1">Hide figures</span>
+            </button>
             <button data-action="cycleTheme" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <span id="themeMenuIcon"><span data-icon="contrast" data-class="w-4 h-4"></span></span>
               <span class="flex-1">Theme</span>
@@ -643,7 +650,7 @@
            moves into the Edit sheet while that is open (placeWho), so Add and Edit share it. -->
       <div id="whoBlock" class="space-y-2.5">
         <div>
-          <p id="lblWho" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Who's Paying?</p>
+          <p id="lblWho" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Who's paying?</p>
           <button type="button" id="whoRow" data-action="openWhoList" aria-haspopup="dialog" aria-describedby="lblWho"
                   class="w-full min-h-[52px] flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-left">
             <span id="whoMain" class="text-sm font-semibold whitespace-nowrap text-slate-900 dark:text-white">Just me</span>
@@ -997,7 +1004,7 @@
 
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
-  <script src="net.js?v=bee7223bd3"></script>
-  <script src="app.js?v=97fdb0186d"></script>
+  <script src="net.js?v=c4d3486697"></script>
+  <script src="app.js?v=548bdbe085"></script>
 </body>
 </html>
