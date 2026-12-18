@@ -262,7 +262,7 @@ function handleSaveError(what, err, month = activeMonth) {
 // A change shown straight away, before the sheet has it. `change()` updates `state` and returns how to undo that
 // (or nothing); `send()` makes the request. If the save fails, other than 'saved' (it is in the sheet), the change
 // is undone on screen and in the saved copy before the sheet is fetched afresh, so a fetch that fails too
-// (offline) can't leave it there; unless the sheet's figures or another month have replaced the screen since.
+// (offline) can't leave it there; unless the sheet's figures or another month have replaced the screen since (then only the month's saved copy is put right).
 // Resolves true once the change is in the sheet, false if it isn't.
 function mutate(what, change, send, onReply = applyServerState) {
   const month = activeMonth, shown = state;
@@ -278,6 +278,11 @@ function mutate(what, change, send, onReply = applyServerState) {
       undo();
       renderAll();
       savePhoneCache(month, state);
+    } else if (!saved && undo && activeMonth !== month && lsGet(CACHE_PREFIX + month) === JSON.stringify(shown)) {
+      // Another month is on screen now, but this month's saved copy still holds the change: take it out of the copy too
+      // (a copy that has been replaced since is left alone). `shown` was this month's own figures, nothing else touched them.
+      undo();
+      savePhoneCache(month, shown, false);
     }
     handleSaveError(what, err, month);
     return saved;
