@@ -344,13 +344,15 @@ const REACH_ASIDE = 'it may already be in your sheet. Check there before sending
 const OLD_REACH_ASIDE = 'it may already be in your sheet. Check, then tap ↻ to send it anyway.';
 const isNoReply = x => x.asideKind === 'noReply' || x.setAside === OLD_REACH_ASIDE;
 const capFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
-const spendName = p => String(p.merchant || 'a spend');
+// An Undo of a delete (restoreSpend) carries its spend inside; the lists of waiting spends show it like any other.
+const spendFields = p => p.spend ? { merchant: p.spend.desc, grossAmount: Math.abs(p.spend.amount), isRefund: p.spend.amount > 0, account: p.spend.acct } : p;
+const spendName = p => String(spendFields(p).merchant || 'a spend');
 const plainError = err => String((err && err.message) || 'unknown error').replace(/^[A-Z_]+: /, '');
 let asideToastClose = null;   // puts away the toast for a spend set aside (opening Not sent does)
 function setSpendAside(item, why, kind) {
   updateOutboxItem(item.id, { setAside: why, asideKind: kind, tries: undefined });
   if (notSentShowing()) return;   // the Not sent sheet shows it
-  const p = item.payload;
+  const p = spendFields(item.payload);
   const what = spendName(p) + (p.grossAmount ? ' ' + fmtGBP(p.grossAmount) : '');
   asideToastClose = showToast("Couldn't send " + what + ': ' + why, {
     actionLabel: 'Remove', actionIcon: 'trash', duration: 9000,
@@ -390,7 +392,7 @@ function retrySetAside(id) {
 // A card payment (it carries payFrom) and an "I owe" (iOwe: someone else paid, you owe them your share) have their own
 // actions, so a backend from before them refuses them instead of saving them as an ordinary spend; everything else
 // about sending, queueing and resending is the same as for a spend.
-const spendAction = payload => payload.iOwe ? 'addIOwe' : payload.payFrom ? 'addCardPayment' : 'addTransactionBundle';
+const spendAction = payload => payload.iOwe ? 'addIOwe' : payload.payFrom ? 'addCardPayment' : payload.restore ? 'restoreSpend' : 'addTransactionBundle';
 // Spends this page has just asked to send (sendNewSpend), until their first try is over: id -> { onSaved, tried }.
 // They are in the outbox already, so a page that goes away before the reply leaves them to be sent at the next
 // open; but to Jon they are being sent, not waiting, so the sync status, Sign out and Start New Month count only
