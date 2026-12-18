@@ -174,7 +174,7 @@
     throw new Error('There is no room for another bill this month. Delete an old one first.');
   };
   // The sheet a request names. A write to one that doesn't exist is refused; a read of one falls back to the newest month.
-  const SHEET_WRITES = ['addCardPayment', 'addTransactionBundle', 'addIOwe', 'editSpendSplit', 'editOrMoveTransaction', 'deleteTransactionRow',
+  const SHEET_WRITES = ['addCardPayment', 'addTransactionBundle', 'addIOwe', 'editSpendSplit', 'editSpendLines', 'deleteSpend', 'restoreSpend', 'owedPayment', 'editOrMoveTransaction', 'deleteTransactionRow',
     'toggleNeedFlag', 'settleAllNeeds', 'updateBudgetRow', 'saveBudgetItem', 'deleteBudgetItem', 'startNewMonth'];
 
   const MOCK = window.MOCK = {
@@ -290,6 +290,95 @@
     if (p.newAcct === 'checking') e.it.need = false; else delete e.it.need;
     d[p.newAcct].push(e.it);
   }
+  // A part-paid share: one Nationwide row whose words end in "(paid 20.00)" (partPaid_ in Code.js). null = no marker.
+  const partPaid = desc => {
+    const m = /^(.*\S)\s*\(paid\s*£?\s*(\d+(?:\.\d{1,2})?|\.\d{1,2})\)\s*$/i.exec(String(desc == null ? '' : desc).trim());
+    if (!m) return null;
+    const paid = +Number(m[2]).toFixed(2);
+    return paid > 0 ? { base: m[1].trim(), paid } : null;
+  };
+  const withMarker = (base, paid) => paid > 0 ? `${base} (paid ${paid.toFixed(2)})` : base;
+  const penniesOf = v => Math.round(Number(v) * 100);
+  const MAX_SHARE_ROWS = 12, MAX_OWED_PAYMENT_ROWS = 60, MAX_TS_BACK = 2 + MAX_SHARE_ROWS;
+  // Extra / less lines (readLines_): [{ person, kind: 'extra' | 'less', amount > 0 }], at most one per person.
+  const readLines = v => {
+    if (!Array.isArray(v) || !v.length || v.length > MAX_SHARE_ROWS) throw new Error('Invalid lines.');
+    const seen = [];
+    return v.map(l => {
+      if (!l || (l.kind !== 'extra' && l.kind !== 'less')) throw new Error('Invalid line.');
+      const person = splitPerson_(l.person).toLowerCase();
+      if (seen.includes(person)) throw new Error('Two lines for one person.');
+      seen.push(person);
+      const amount = pennies_(l.amount, 'line amount');
+      if (!(amount > 0)) throw new Error('Invalid line amount.');
+      return { person, kind: l.kind, amount };
+    });
+  };
+  // A Nationwide row as it is now (nationwideRow_): a missing row has no amount (NaN), so every expect check refuses it.
+  const nationwideNow = (d, row) => {
+    const it = d.checking.find(x => x.row === row);
+    return it ? { row, it, desc: String(it.desc).trim(), amount: Number(it.amount), need: !!it.need } : { row, it: null, desc: '', amount: NaN, need: false };
+  };
+  const sameAmount = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
+  // Like the server: the spend edited (or moved) with its shares. Every old share is checked first (what it holds,
+  // and its Owed tick: STALE); unchanged shares are kept as they are; one paid back (not ticked) that would change
+  // refuses the lot (SHARE_PAID_BACK); the rest are re-used in place, then new rows claimed (all from the rows as they
+  // were), then rows left over cleared. Times: spend T, Marcus T-1, savings T-2, person i T-3-i.
+  function editSplit(p, d, n, lines) {
+    // Like the server: an optional clientId (fresh for each edit); a repeat of an edit already saved is ignored, before anything is looked at.
+    if (repeatOfSaved(p)) return snapshot(d, n);
+    const claimed = new Set(), e = planEdit(p, d, claimed);
+    const sent = Array.isArray(p.oldShares) ? p.oldShares : [];
+    if (sent.length > 12) throw new Error('Too many shares.');
+    const seen = [e.oldKey];
+    const old = sent.map(sh => {
+      if (!sh || !['checking', 'marcus'].includes(sh.acct)) throw new Error('Unknown account.');
+      const r = txRow(d, sh.row), key = sh.acct + '|' + r;
+      if (seen.includes(key)) throw new Error('A row was sent twice.');
+      seen.push(key);
+      const it = d[sh.acct].find(x => x.row === r);
+      checkExpect(it, sh);
+      if (sh.acct === 'checking' && !!it.need !== (sh.expect.need === true)) throw coded('STALE', STALE_ENTRY);
+      return { acct: sh.acct, row: r, it, desc: String(it.desc).trim(), amount: it.amount, need: sh.acct === 'checking' && !!it.need, taken: false };
+    });
+    // keepShares: the shares stay as they are; only their times follow the spend's.
+    let wanted, person = 0;
+    if (p.keepShares === true) {
+      if ((Array.isArray(p.splits) && p.splits.length) || Number(p.marcusShare) > 0) throw new Error('Kept shares come with no new split.');
+      wanted = old.map(o => { o.taken = true; return { acct: o.acct, desc: o.desc, amount: o.amount, need: o.need, back: o.acct === 'marcus' ? SHARE_TS_BACK.marcus : /^savings\s/i.test(o.desc) ? SHARE_TS_BACK.savings : SHARE_TS_BACK.person + person++, from: o, keep: true }; });
+    } else {
+      wanted = shareRows(e.newDesc, e.newAmt > 0 ? -1 : 1, readShares(p));
+      if (wanted.length > 12) throw new Error('Too many shares.');
+      if (wanted.length && e.newAmt === 0) throw new Error("A spend of £0 can't be split.");
+      const take = (w, same) => {
+        const o = old.find(x => !x.taken && x.acct === w.acct && (!same || (x.desc === w.desc && Math.abs(x.amount - w.amount) < 0.005)));
+        if (o) { o.taken = true; w.from = o; w.keep = same; }
+      };
+      wanted.forEach(w => take(w, true));   // wanted again exactly as it is: kept untouched
+      if (old.some(o => !o.taken && o.acct === 'checking' && (!o.need || partPaid(o.desc)))) throw coded('SHARE_PAID_BACK', "A share of this spend has been paid back, so who's paying can't be changed. Untick it under Paid back in Owed first.");
+      wanted.forEach(w => { if (!w.from) take(w, false); });   // then re-used in place, same account, in order
+    }
+    const cleared = old.filter(o => !o.taken);
+    const rows = wanted.map(w => ({ ...w, row: w.from ? w.from.row : freeRow(d, w.acct, claimed) }));
+    // Extra / less lines (editSpendLines): new owed Nationwide rows, stamped now (not from the spend's time, so no page reads them as a share).
+    const now = Date.now();
+    const lineRows = (lines || []).map(l => ({ row: freeRow(d, 'checking', claimed), desc: `${l.person} ${e.newDesc} ${l.kind}`, amount: l.kind === 'less' ? -l.amount : l.amount }));
+    // Written: the spend itself, shares re-used in place, new rows, then the rows left over cleared.
+    applyEdit(p, d, e);
+    rememberSaved(p);   // as soon as the new rows are written, before the old ones are cleared (as the backend does)
+    rows.forEach(w => {
+      if (w.from && !w.keep) { w.from.it.desc = w.desc; w.from.it.amount = w.amount; if (w.acct === 'checking') w.from.it.need = !!w.need; }
+      else if (!w.from) putRow(d, w.acct, w.row, w.desc, w.amount, w.need, 0);
+    });
+    lineRows.forEach(l => putRow(d, 'checking', l.row, l.desc, l.amount, true, now));
+    // Moved or not, the spend keeps its own save time (now if it has none); every share is stamped from it again.
+    const ts = timesOf(d), t = Number.isFinite(ts[e.oldKey]) ? ts[e.oldKey] : Date.now();
+    cleared.forEach(o => { d[o.acct].splice(d[o.acct].indexOf(o.it), 1); delete ts[o.acct + '|' + o.row]; });
+    delete ts[e.oldKey];
+    ts[p.newAcct + '|' + e.targetRow] = t;
+    rows.forEach(w => { ts[w.acct + '|' + w.row] = t - w.back; });
+    return snapshot(d, n);
+  }
   const handlers = {
     getCachedSheetState: (p, d, n) => snapshot(d, n),
     addCardPayment: (p, d, n) => saveSpend(p, d, n, true),
@@ -305,59 +394,142 @@
       putRow(d, 'checking', row, person.toLowerCase() + ' ' + merchant, -amount, true, Date.now());   // its own time: never another spend's share
       return snapshot(d, n);
     },
-    // Like the server: the spend edited (or moved) with its shares. Every old share is checked first (what it holds,
-    // and its Owed tick: STALE); unchanged shares are kept as they are; one paid back (not ticked) that would change
-    // refuses the lot (SHARE_PAID_BACK); the rest are re-used in place, then new rows claimed (all from the rows as they
-    // were), then rows left over cleared. Times: spend T, Marcus T-1, savings T-2, person i T-3-i.
-    editSpendSplit: (p, d, n) => {
-      // Like the server: an optional clientId (fresh for each edit); a repeat of an edit already saved is ignored, before anything is looked at.
-      if (repeatOfSaved(p)) return snapshot(d, n);
-      const claimed = new Set(), e = planEdit(p, d, claimed);
-      const sent = Array.isArray(p.oldShares) ? p.oldShares : [];
-      if (sent.length > 12) throw new Error('Too many shares.');
-      const seen = [e.oldKey];
-      const old = sent.map(sh => {
+    editSpendSplit: (p, d, n) => editSplit(p, d, n),
+    // Like the server: editSpendSplit with the shares kept as they are, plus one owed Nationwide row per line ("<person> <description> extra" / "... less").
+    editSpendLines: (p, d, n) => { const lines = readLines(p.lines); return editSplit({ ...p, keepShares: true }, d, n, lines); },
+    // Like the server: a split spend and its shares gone in one save. Everything is checked first; a 'trim' share (part paid) becomes what has
+    // been paid (settled), a 'clear' share and the spend are emptied. No clientId: a repeat finds the rows gone or changed (STALE).
+    deleteSpend: (p, d, n) => {
+      const rows = acctRows(d, p.acct), spendRow = txRow(d, p.row), spend = rows.find(r => r.row === spendRow);
+      checkExpect(spend, p);
+      const isNw = p.acct === 'checking';
+      if (isNw && p.expect.need !== undefined && !!spend.need !== (p.expect.need === true)) throw coded('STALE', STALE_ENTRY);
+      const sent = Array.isArray(p.shares) ? p.shares : [];
+      if (sent.length > MAX_SHARE_ROWS + 1) throw new Error('Too many shares.');
+      const seen = [p.acct + '|' + spendRow];
+      const shares = sent.map(sh => {
         if (!sh || !['checking', 'marcus'].includes(sh.acct)) throw new Error('Unknown account.');
+        if (sh.how !== 'clear' && sh.how !== 'trim') throw new Error('Unknown way to delete a share.');
         const r = txRow(d, sh.row), key = sh.acct + '|' + r;
         if (seen.includes(key)) throw new Error('A row was sent twice.');
         seen.push(key);
         const it = d[sh.acct].find(x => x.row === r);
         checkExpect(it, sh);
-        if (sh.acct === 'checking' && !!it.need !== (sh.expect.need === true)) throw coded('STALE', STALE_ENTRY);
-        return { acct: sh.acct, row: r, it, desc: String(it.desc).trim(), amount: it.amount, need: sh.acct === 'checking' && !!it.need, taken: false };
+        const need = sh.acct === 'checking' && !!it.need;
+        if (sh.acct === 'checking' && need !== (sh.expect.need === true)) throw coded('STALE', STALE_ENTRY);
+        return { acct: sh.acct, row: r, it, desc: String(it.desc).trim(), amount: Number(it.amount), need, how: sh.how };
       });
-      // keepShares: the shares stay as they are; only their times follow the spend's.
-      let wanted, person = 0;
-      if (p.keepShares === true) {
-        if ((Array.isArray(p.splits) && p.splits.length) || Number(p.marcusShare) > 0) throw new Error('Kept shares come with no new split.');
-        wanted = old.map(o => { o.taken = true; return { acct: o.acct, desc: o.desc, amount: o.amount, need: o.need, back: o.acct === 'marcus' ? SHARE_TS_BACK.marcus : /^savings\s/i.test(o.desc) ? SHARE_TS_BACK.savings : SHARE_TS_BACK.person + person++, from: o, keep: true }; });
-      } else {
-        wanted = shareRows(e.newDesc, e.newAmt > 0 ? -1 : 1, readShares(p));
-        if (wanted.length > 12) throw new Error('Too many shares.');
-        if (wanted.length && e.newAmt === 0) throw new Error("A spend of £0 can't be split.");
-        const take = (w, same) => {
-          const o = old.find(x => !x.taken && x.acct === w.acct && (!same || (x.desc === w.desc && Math.abs(x.amount - w.amount) < 0.005)));
-          if (o) { o.taken = true; w.from = o; w.keep = same; }
-        };
-        wanted.forEach(w => take(w, true));   // wanted again exactly as it is: kept untouched
-        if (old.some(o => !o.taken && o.acct === 'checking' && !o.need)) throw coded('SHARE_PAID_BACK', "A share of this spend has been paid back, so who's paying can't be changed. Untick it under Paid back in Owed first.");
-        wanted.forEach(w => { if (!w.from) take(w, false); });   // then re-used in place, same account, in order
-      }
-      const cleared = old.filter(o => !o.taken);
-      const rows = wanted.map(w => ({ ...w, row: w.from ? w.from.row : freeRow(d, w.acct, claimed) }));
-      // Written: the spend itself, shares re-used in place, new rows, then the rows left over cleared.
-      applyEdit(p, d, e);
-      rememberSaved(p);   // as soon as the new rows are written, before the old ones are cleared (as the backend does)
-      rows.forEach(w => {
-        if (w.from && !w.keep) { w.from.it.desc = w.desc; w.from.it.amount = w.amount; if (w.acct === 'checking') w.from.it.need = !!w.need; }
-        else if (!w.from) putRow(d, w.acct, w.row, w.desc, w.amount, w.need, 0);
+      const savingsCleared = shares.some(s => s.how === 'clear' && s.acct === 'checking' && /^savings\s/i.test(s.desc));
+      shares.forEach(s => {
+        const marker = s.acct === 'checking' ? partPaid(s.desc) : null;
+        if (s.how === 'clear') {
+          if (s.acct === 'marcus') { if (!savingsCleared) throw new Error('A Marcus row goes only with its savings row.'); }
+          else if (!s.need || marker) throw new Error("A share that has been paid, or part paid, can't be cleared.");
+        } else if (s.acct !== 'checking' || !s.need || !marker || !(s.amount > 0) || !(marker.paid < s.amount)) {
+          throw new Error('Only a part-paid share can be trimmed.');
+        }
       });
-      // Moved or not, the spend keeps its own save time (now if it has none); every share is stamped from it again.
-      const ts = timesOf(d), t = Number.isFinite(ts[e.oldKey]) ? ts[e.oldKey] : Date.now();
-      cleared.forEach(o => { d[o.acct].splice(d[o.acct].indexOf(o.it), 1); delete ts[o.acct + '|' + o.row]; });
-      delete ts[e.oldKey];
-      ts[p.newAcct + '|' + e.targetRow] = t;
-      rows.forEach(w => { ts[w.acct + '|' + w.row] = t - w.back; });
+      const ts = timesOf(d);
+      shares.forEach(s => {
+        if (s.how === 'trim') { const m = partPaid(s.desc); s.it.desc = m.base; s.it.amount = m.paid; s.it.need = false; }   // keeps its row and its time
+        else { d[s.acct].splice(d[s.acct].indexOf(s.it), 1); delete ts[s.acct + '|' + s.row]; }
+      });
+      rows.splice(rows.indexOf(spend), 1);
+      delete ts[p.acct + '|' + spendRow];
+      return snapshot(d, n);
+    },
+    // Like the server: Undo of deleteSpend. The spend and its cleared shares written again as new rows (all or nothing), each with the save time
+    // it had (keepTs, and keepTs - tsBack for a share), then every trimmed share put back as it was (its words with the part-payment marker).
+    restoreSpend: (p, d, n) => {
+      const sp = p.spend;
+      if (!sp || !ACCT_KEYS.includes(sp.acct)) throw new Error('Unknown account.');
+      const spendDesc = text_(sp.desc, 'description'), spendAmt = pennies_(sp.amount, 'amount');
+      if (spendAmt === 0) throw new Error('Invalid amount.');
+      if (sp.need === true && sp.acct !== 'checking') throw new Error('Only a Nationwide spend can be marked as owed.');
+      const sentRows = Array.isArray(p.rows) ? p.rows : [];
+      if (sentRows.length > MAX_SHARE_ROWS + 1) throw new Error('Too many shares.');
+      const specs = sentRows.map(r => {
+        if (!r || !['checking', 'marcus'].includes(r.acct)) throw new Error('Unknown account.');
+        const desc = text_(r.desc, 'description');
+        if (r.acct === 'checking') {
+          const word = desc.split(/\s+/)[0];
+          if (word.toLowerCase() !== 'savings') splitPerson_(word);
+          if (desc.split(/\s+/).length < 2) throw new Error('Invalid description.');
+        }
+        if (!Number.isInteger(r.tsBack) || r.tsBack < 1 || r.tsBack > MAX_TS_BACK) throw new Error('Invalid share time.');
+        if (r.need === true && r.acct !== 'checking') throw new Error('Only a Nationwide row can be marked as owed.');
+        const amount = pennies_(r.amount, 'amount');
+        if (amount === 0) throw new Error('Invalid amount.');
+        return { acct: r.acct, desc, amount, need: r.need === true, tsBack: r.tsBack };
+      });
+      const untrimSent = Array.isArray(p.untrim) ? p.untrim : [];
+      if (untrimSent.length > MAX_SHARE_ROWS) throw new Error('Too many shares.');
+      if (repeatOfSaved(p)) return snapshot(d, n);
+      const keep = keepTs(p, false);
+      const seenRows = [];
+      const untrim = untrimSent.map(u => {
+        if (!u || !u.expect || !u.back) throw new Error('Invalid share to put back.');
+        const r = txRow(d, u.row);
+        if (seenRows.includes(r)) throw new Error('A row was sent twice.');
+        seenRows.push(r);
+        const now = nationwideNow(d, r);
+        checkExpect(now.it, u);
+        if (now.need || u.expect.need === true) throw coded('STALE', STALE_ENTRY);
+        const backAmount = pennies_(u.back.amount, 'amount');
+        const m = partPaid(u.back.desc);
+        if (!m || m.base !== now.desc || !sameAmount(m.paid, now.amount) || !(m.paid < backAmount)) throw new Error('Invalid share to put back.');
+        return { it: now.it, desc: String(u.back.desc).trim(), amount: backAmount };
+      });
+      // Every row is claimed before anything is written, so a full account refuses with nothing changed.
+      const claimed = new Set();
+      const entries = [{ acct: sp.acct, desc: spendDesc, amount: spendAmt, need: sp.need === true, ts: keep }]
+        .concat(specs.map(s => ({ acct: s.acct, desc: s.desc, amount: s.amount, need: s.need, ts: keep - s.tsBack })));
+      entries.forEach(e => { e.row = freeRow(d, e.acct, claimed); });
+      entries.forEach(e => putRow(d, e.acct, e.row, e.desc, e.amount, e.need, e.ts));
+      untrim.forEach(u => { u.it.desc = u.desc; u.it.amount = u.amount; u.it.need = true; });
+      rememberSaved(p);
+      return snapshot(d, n);
+    },
+    // Like the server: "<name> paid ...", a lump sum paid back, ticking off or part-ticking several of that person's Nationwide rows at once.
+    // Only the words (the part-payment marker) and the Owed tick change, never the amount; the changes must add up to the payment exactly.
+    owedPayment: (p, d, n) => {
+      const person = splitPerson_(p.person).toLowerCase(), amount = money_(p.amount, 'amount');
+      if (amount === 0) throw new Error('Invalid amount.');
+      const sent = Array.isArray(p.rows) ? p.rows : [];
+      if (!sent.length || sent.length > MAX_OWED_PAYMENT_ROWS) throw new Error('Invalid rows.');
+      if (repeatOfSaved(p)) return snapshot(d, n);
+      const seen = [];
+      let changePennies = 0;
+      const rows = sent.map(s => {
+        if (!s || !s.expect || !s.set || typeof s.set.need !== 'boolean') throw new Error('Invalid row.');
+        const r = txRow(d, s.row);
+        if (seen.includes(r)) throw new Error('A row was sent twice.');
+        seen.push(r);
+        const now = nationwideNow(d, r);
+        checkExpect(now.it, s);
+        if (now.need !== (s.expect.need === true)) throw coded('STALE', STALE_ENTRY);
+        if (now.desc.split(/\s+/)[0].toLowerCase() !== person) throw new Error("That row isn't " + person + "'s.");
+        const marker = partPaid(now.desc), base = marker ? marker.base : now.desc;
+        const paid = money_(s.set.paid == null ? 0 : s.set.paid, 'amount paid');
+        let owedBefore, owedAfter, desc;
+        if (now.amount > 0) {
+          if (marker && !(marker.paid < now.amount)) throw new Error('The part payment on that row is not valid.');
+          if (paid < 0 || (s.set.need && !(paid < now.amount))) throw new Error('Invalid amount paid.');
+          owedBefore = now.need ? now.amount - (marker ? marker.paid : 0) : 0;
+          owedAfter = s.set.need ? now.amount - paid : 0;
+          desc = withMarker(base, s.set.need ? paid : 0);
+        } else if (now.amount < 0) {
+          if (marker || paid !== 0) throw new Error("A row you owe can't hold a part payment.");
+          owedBefore = now.need ? now.amount : 0;
+          owedAfter = s.set.need ? now.amount : 0;
+          desc = now.desc;
+        } else throw new Error('Invalid row.');
+        changePennies += penniesOf(owedBefore) - penniesOf(owedAfter);
+        return { it: now.it, desc, need: s.set.need };
+      });
+      if (changePennies !== penniesOf(amount)) throw new Error("The rows don't add up to that payment.");
+      rows.forEach(r => { r.it.desc = r.desc; r.it.need = r.need; });
+      rememberSaved(p);
       return snapshot(d, n);
     },
     editOrMoveTransaction: (p, d, n) => {
