@@ -2813,6 +2813,7 @@ window.addEventListener('storage', e => {
       applyConfig(lsJson(CONFIG_KEY), false);
     }
     // "Half with ..." and "All ...'s" in the Who's paying list are named after QUICK_SPLIT, and only offered with one.
+    window.addEventListener('resize', () => fitWhoSeg());   // unfolding the phone, or a text-size change
     function renderQuickSplit() {
       if (!QUICK_SPLIT && (formSplit === 'half' || formSplit === 'all')) selectSplit('100_me');
       else updateSplitSummary();
@@ -3245,6 +3246,7 @@ window.addEventListener('storage', e => {
       renderDynamicSplitRows();
       ['inpAmount', 'inpMerchant'].forEach(clearFieldError);
       document.getElementById('addModal').classList.remove('hidden');
+      fitWhoSeg();   // (needs the sheet on screen to measure the name against its button)
       document.getElementById('inpAmount').focus();   // the number pad comes straight up
     }
     function closeAddModal() {
@@ -3278,6 +3280,10 @@ window.addEventListener('storage', e => {
       const block = document.getElementById('whoBlock');
       if (where === 'edit') document.getElementById('editWhoSlot').appendChild(block);
       else document.getElementById('addAcctBlock').after(block);
+      // Add has the segmented control, its line and Personal items; Edit keeps the one row.
+      document.getElementById('whoRow').classList.toggle('hidden', where === 'add');
+      document.getElementById('whoSeg').classList.toggle('hidden', where !== 'add');
+      if (where === 'edit') ['whoLine', 'personalBox'].forEach(id => document.getElementById(id).classList.add('hidden'));
     }
     // Puts the Who's paying block in the sheet that is opening and clears everything it remembers from the last time:
     // the one place to reset it, so a new piece of this state only needs adding here. `shares` is the edited spend's
@@ -3291,6 +3297,11 @@ window.addEventListener('storage', e => {
       customSplitEntries = shares && shares.kind === 'custom' ? shares.entries.map(e => ({ ...e })) : [];
       autoEqualActive = false;
       iOwe = { person: '', share: 'half', amount: 0 };
+      // The two ticks and the Personal items boxes are page elements, not variables: without this they keep what the last
+      // spend left in them (an unticked "Add to Owed" would stay off for the next split).
+      document.getElementById('chkNeed').checked = true;
+      document.getElementById('chkEqualIncludeMe').checked = true;
+      clearPersonal();
     }
     // The open sheet's amount box and direction.
     const splitAmountId = () => whoSheet === 'edit' ? 'editTxAmt' : 'inpAmount';
@@ -3300,6 +3311,7 @@ window.addEventListener('storage', e => {
       if ((s === 'half' || s === 'all') && !QUICK_SPLIT) s = '100_me';
       if (s === 'iowe' && (whoSheet !== 'add' || txDirection === 'refund')) s = '100_me';
       formSplit = s;
+      if (s !== 'half') clearPersonal();   // Personal items belong to Half only: nothing is carried to another choice
       document.getElementById('customSplitBox').classList.toggle('hidden', s !== 'custom');
       // A group split shares the amount equally from the start, and again as people are added or taken off, until
       // you type someone's share yourself (÷ Split Equally goes back to equal shares).
@@ -3312,6 +3324,13 @@ window.addEventListener('storage', e => {
 
     // The amount with a choice's own figures (`gross`: the amount in the open sheet).
     const halfOf = gross => +(gross / 2).toFixed(2);
+    // The other person's share, in pence, of a spend halved after "Only mine" (`mineP`) and "Only theirs" (`theirsP`) come
+    // off: they owe half of what is left, plus all of what is theirs. Whole pence throughout, so nothing drifts; an odd
+    // penny goes to their side. With neither it is halfOf's answer, so a plain half is saved exactly as before.
+    function halfSharePence(grossP, mineP, theirsP) {
+      if (!mineP && !theirsP) return Math.round(halfOf(grossP / 100) * 100);
+      return theirsP + Math.round((grossP - mineP - theirsP) / 2);
+    }
     const nameOf = key => displayName(key).replace(/-([a-z])/g, (m, c) => '-' + c.toUpperCase());
     // Who a group split's shares go to ("Kim", "Kim, Lee"); empty while nobody has a share.
     const whoNames = (splits, marcusShare) => splits.map(sp => nameOf(sp.person)).concat(marcusShare > 0 ? ['Marcus'] : []).join(', ');
@@ -3385,9 +3404,94 @@ window.addEventListener('storage', e => {
       document.getElementById('whoRight').innerHTML = locked
         ? `<span class="inline-flex items-center gap-1 font-medium text-slate-500 dark:text-slate-400">${icon('lock', 'w-3.5 h-3.5')}Locked</span>`
         : `<span class="inline-flex items-center text-emerald-600 dark:text-emerald-400">Change${icon('chevron_right', 'w-4 h-4')}</span>`;
-      document.getElementById('needToggleWrap').classList.toggle('hidden', whoSheet !== 'add' || formSplit === '100_me' || formSplit === 'iowe');
       renderWhoNote(isRefund);
-      if (whoSheet === 'add') renderIOweLook(gross);
+      if (whoSheet === 'add') { renderWhoAdd(isRefund, gross); renderIOweLook(gross); }
+    }
+
+    // ---- The Add sheet's Who's paying: Just me | Half with <name> | Other... ----
+    // Other... opens the list; once something from it is chosen the third segment stays lit and a line under the control
+    // says what (a tap on it opens the list again). Under Half the line carries Personal items instead.
+    const WHO_SEG_ON = 'px-2.5 whitespace-nowrap min-h-[44px] rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-300 dark:ring-slate-600 shadow-sm';
+    const WHO_SEG_OFF = 'px-2.5 whitespace-nowrap min-h-[44px] rounded-lg text-slate-500 dark:text-slate-400';
+    let personalOpen = false;   // Personal items box showing (its two amounts are in the boxes themselves)
+    const personalActive = () => whoSheet === 'add' && formSplit === 'half' && !!QUICK_SPLIT && !splitIsRefund();
+    // What the Personal items boxes hold: the pence, what is wrong ('' if nothing), and the other person's share in pence.
+    function personalFigures(gross) {
+      const grossP = Math.round(gross * 100), mine = amountIn('personalMine'), theirs = amountIn('personalTheirs');
+      const plain = halfSharePence(grossP, 0, 0);
+      if (Number.isNaN(mine) || Number.isNaN(theirs)) return { grossP, mineP: 0, theirsP: 0, problem: 'Type amounts like 12.50', shareP: plain };
+      const mineP = Math.round(mine * 100), theirsP = Math.round(theirs * 100);
+      if (mineP + theirsP > grossP) {
+        return { grossP, mineP, theirsP, shareP: plain,
+          problem: 'Only mine and only ' + nameOf(QUICK_SPLIT) + "'s come to " + fmtGBP((mineP + theirsP) / 100) + ', more than ' + fmtGBP(gross) };
+      }
+      return { grossP, mineP, theirsP, problem: '', shareP: halfSharePence(grossP, mineP, theirsP) };
+    }
+    function clearPersonal() {
+      personalOpen = false;
+      ['personalMine', 'personalTheirs'].forEach(id => { document.getElementById(id).value = ''; });
+    }
+    function togglePersonal() {
+      personalOpen = !personalOpen;
+      updateSplitSummary();
+      if (personalOpen) document.getElementById('personalMine').focus();
+    }
+    function whoLeftTap() {
+      if (personalActive()) togglePersonal();
+      else openWhoList();
+    }
+    // Half's name must fit its button: "Half with <name>", else "Half <name>" (a long name, or a bigger text size).
+    function fitWhoSeg() {
+      const seg = document.getElementById('whoSeg'), btn = document.getElementById('whoSeg_half');
+      if (!QUICK_SPLIT || !seg.getClientRects().length) return;
+      btn.textContent = whoWords('half', splitIsRefund(), 0).main;
+      if (seg.scrollWidth > seg.clientWidth + 1) btn.textContent = 'Half ' + nameOf(QUICK_SPLIT);
+    }
+    function renderWhoAdd(isRefund, gross) {
+      const seg = document.getElementById('whoSeg'), half = !!QUICK_SPLIT;
+      seg.classList.toggle('grid-cols-[auto_1fr_auto]', half);
+      seg.classList.toggle('grid-cols-2', !half);
+      document.getElementById('whoSeg_half').classList.toggle('hidden', !half);
+      document.getElementById('whoSeg_me').textContent = whoWords('100_me', isRefund, 0).main;
+      const on = formSplit === '100_me' ? 'me' : formSplit === 'half' ? 'half' : 'other';
+      markChoice('whoSeg_', ['me', 'half', 'other'], on, WHO_SEG_ON, WHO_SEG_OFF);
+      ['me', 'half', 'other'].forEach(k => document.getElementById('whoSeg_' + k).setAttribute('aria-checked', String(k === on)));
+      fitWhoSeg();
+
+      // The line: the way back to the list, or Personal items; and the tick with what it adds.
+      const w = whoWords(formSplit, isRefund, gross), data = buildSplitData();
+      const owedTotal = data.splits.reduce((a, s) => a + s.amount, 0) + data.marcusShare;
+      const tick = formSplit !== '100_me' && formSplit !== 'iowe' && formSplit !== 'marcus';
+      document.getElementById('needToggleWrap').classList.toggle('hidden', !tick);
+      document.getElementById('needText').textContent = owedTotal > 0 ? 'Add ' + fmtGBP(owedTotal) + ' to Owed' : 'Add to Owed';
+      let left = '', leftIcon = '';
+      const personal = personalActive();
+      if (personal) { left = 'Personal items'; leftIcon = icon(personalOpen ? 'chevron_up' : 'chevron_down', 'w-4 h-4'); }
+      else if (on === 'other') {
+        // One person is named; more are in the group box below, so the line stays short enough for 344px.
+        const count = data.splits.length + (data.marcusShare > 0 ? 1 : 0);
+        left = formSplit !== 'custom' ? w.main : count === 1 ? 'Split with ' + whoNames(data.splits, data.marcusShare) : count > 1 ? 'Split with ' + count + ' people' : 'Split with others';
+        leftIcon = icon('chevron_right', 'w-4 h-4');
+      }
+      const lb = document.getElementById('whoLeft');
+      lb.className = 'min-w-0 min-h-[44px] inline-flex items-center gap-1 text-xs font-semibold ' + (personal && personalOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-200') + (left ? '' : ' hidden');
+      if (personal) lb.setAttribute('aria-expanded', String(personalOpen)); else lb.removeAttribute('aria-expanded');
+      document.getElementById('whoLeftText').textContent = left;
+      document.getElementById('whoLeftIcon').innerHTML = leftIcon;
+      document.getElementById('whoLine').classList.toggle('hidden', !left && !tick);
+      renderPersonal(gross);
+    }
+    function renderPersonal(gross) {
+      const open = personalOpen && personalActive();
+      document.getElementById('personalBox').classList.toggle('hidden', !open);
+      if (!open) return;
+      const q = nameOf(QUICK_SPLIT), f = personalFigures(gross), err = document.getElementById('personalErr');
+      document.getElementById('personalTheirsLbl').textContent = 'Only ' + q + "'s";
+      err.textContent = f.problem;
+      err.classList.toggle('hidden', !f.problem);
+      const money = p => '<b class="font-semibold text-slate-900 dark:text-white">' + fmtGBP(p / 100) + '</b>';
+      document.getElementById('personalShared').innerHTML = f.problem ? '' : 'Shared ' + money(f.grossP - f.mineP - f.theirsP) + ' · ' + esc(q) + ' owes ' + money(f.shareP);
+      document.getElementById('personalYours').innerHTML = f.problem ? '' : 'Your share ' + money(f.grossP - f.shareP);
     }
     function onGrossAmountInput() {
       if (formSplit === 'custom' && autoEqualActive && customSplitEntries.length > 0) {
@@ -3408,7 +3512,7 @@ window.addEventListener('storage', e => {
     function closeWhoList() {
       if (document.getElementById('whoListModal').classList.contains('hidden')) return;
       document.getElementById('whoListModal').classList.add('hidden');
-      document.getElementById('whoRow').focus();
+      document.getElementById(whoSheet === 'add' ? 'whoSeg_other' : 'whoRow').focus();
     }
     // The list, or (`iowe`) the "Someone paid for me" step in its place.
     function showWhoStep(iowe) {
@@ -3598,12 +3702,13 @@ window.addEventListener('storage', e => {
     function buildSplitData() {
       const gross = amountIn(splitAmountId()) || 0;
       const isRefund = splitIsRefund();
-      const need = formSplit !== '100_me' && (whoSheet === 'edit' || document.getElementById('chkNeed').checked);
+      // (No tick is shown for From Marcus, so it is always put in Owed there; the tick is only read where it is on screen.)
+      const need = formSplit !== '100_me' && (whoSheet === 'edit' || formSplit === 'marcus' || document.getElementById('chkNeed').checked);
       const splits = [];
       let marcusShare = 0;
 
       if (formSplit === 'half' && QUICK_SPLIT) {
-        splits.push({ person: QUICK_SPLIT, amount: halfOf(gross), need });
+        splits.push({ person: QUICK_SPLIT, amount: personalActive() ? personalFigures(gross).shareP / 100 : halfOf(gross), need });
       } else if (formSplit === 'all' && QUICK_SPLIT) {
         splits.push({ person: QUICK_SPLIT, amount: gross, need });
       } else if (formSplit === 'marcus') {
@@ -3629,6 +3734,7 @@ window.addEventListener('storage', e => {
     // What is wrong with the group split's shares, or '' if nothing: a share that isn't an amount, a share with no
     // name, or shares that come to more than the whole amount (each would otherwise be dropped or hidden quietly).
     function splitProblem() {
+      if (personalActive()) return personalFigures(amountIn(splitAmountId()) || 0).problem;
       if (formSplit !== 'custom') return '';
       if (customSplitEntries.some(e => e.bad)) return 'Each share needs an amount like 12.50';
       if (customSplitEntries.some(e => e.amount > 0 && !(e.person || '').trim())) return 'Add a name for each share';
@@ -3645,6 +3751,12 @@ window.addEventListener('storage', e => {
       if (!problem) return false;
       // Safety net: with Who's paying hidden, nobody could see the words under its rows, so they go under the amount.
       if (document.getElementById('whoBlock').classList.contains('hidden')) { showFieldError(splitAmountId(), problem); return true; }
+      if (personalActive()) {   // its words are under the Personal items boxes, which open if they were shut
+        personalOpen = true;
+        updateSplitSummary();
+        document.getElementById('personalMine').focus();
+        return true;
+      }
       showFieldError('dynamicSplitRows', problem);   // the rows can't take the cursor, so their first box does
       const box = document.querySelector('#dynamicSplitRows .split-amt');
       if (box) box.focus();
@@ -4476,6 +4588,9 @@ window.addEventListener('storage', e => {
       closeWhoList: () => closeWhoList(),
       whoListBack: () => showWhoStep(false),   // (the step's choices are left as they were before it opened)
       pickWho: el => pickWho(el.dataset.arg),
+      whoLeftTap: () => whoLeftTap(),
+      onPersonalInput: () => updateSplitSummary(),
+      clearPersonal: () => { document.getElementById('personalMine').value = ''; document.getElementById('personalTheirs').value = ''; updateSplitSummary(); },
       pickIOwePerson: el => pickIOwePerson(el.dataset.person),
       pickIOweShare: el => pickIOweShare(el.dataset.arg),
       doneIOwe: () => doneIOwe(),

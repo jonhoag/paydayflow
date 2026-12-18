@@ -6,6 +6,9 @@
 const assert = require('assert');
 const { uiSuite, phone, calls, sendsAndSettles, toastSays, lineCounts } = require('../lib/ui');
 
+// The control that opens the list: the Add sheet's Other... segment, or the Edit sheet's row (the Add sheet hides the row).
+const WHO_OPEN = '#whoRow:not(.hidden), #whoSeg_other:not(.hidden)';
+
 uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
   const { page } = await open(phone);
   const row = () => page.evaluate(() => ({
@@ -28,7 +31,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.fill('#inpAmount', amount);
     await page.fill('#inpMerchant', where);
   };
-  const pick = async kind => { await page.click('#whoRow'); await page.click(`#whoListRows [data-arg="${kind}"]`); };
+  const pick = async kind => { await page.click(WHO_OPEN); await page.click(`#whoListRows [data-arg="${kind}"]`); };
   const rowOf = (acct, desc) => page.evaluate(([a, d]) => { const r = state[a].find(x => x.desc === d && !x.pending); return r && { row: r.row, amount: r.amount, need: r.need }; }, [acct, desc]);
   const openEdit = (acct, desc) => page.evaluate(([a, d]) => { const r = state[a].find(x => x.desc === d && !x.pending); openEditTxModal(a, r.row, r.desc, r.amount); document.activeElement.blur(); }, [acct, desc]);
 
@@ -39,13 +42,13 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
   });
 
   await step('a tap on the row opens the list (six choices for money out); one tap picks Half and closes it', async () => {
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     assert.deepStrictEqual(await list(), { open: true, title: "Who's paying?", rows: ['100_me*', 'half', 'all', 'custom', 'marcus', 'iowe'] });
     await page.click('#whoListRows [data-arg="half"]');
     assert.strictEqual((await list()).open, false);
     const r = await row();
     assert.deepStrictEqual([r.main, r.sub, r.tick], ['Half with Kim', 'Kim owes £20.00', true]);
-    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'whoRow', 'the focus did not go back to the row');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'whoSeg_other', 'the focus did not go back to Other...');
   });
 
   await step('Save sends the spend with Kim\'s half, in Owed (as before)', async () => {
@@ -73,7 +76,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await fillAdd('40', 'Refund', 'refund');
     let r = await row();
     assert.deepStrictEqual([r.label, r.main, r.sub], ['Whose money is it?', 'All mine', 'nothing to pass on']);
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     assert.deepStrictEqual(await list(), { open: true, title: 'Whose money is it?', rows: ['100_me*', 'half', 'all', 'custom', 'marcus'] });
     await page.click('#whoListRows [data-arg="half"]');
     r = await row();
@@ -83,7 +86,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
 
   await step('Back (Escape) closes the list first, then the sheet', async () => {
     await fillAdd('10', 'x');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     await page.keyboard.press('Escape');
     assert.deepStrictEqual([(await list()).open, await page.evaluate(() => !document.getElementById('addModal').classList.contains('hidden'))], [false, true]);
     await page.keyboard.press('Escape');
@@ -92,7 +95,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
 
   await step('Someone paid for me: Done needs who paid; then no card, "Whole bill", "Save: I owe Kim £20.00"', async () => {
     await fillAdd('40', 'Dinner');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     await page.click('#whoListRows [data-arg="iowe"]');
     assert.deepStrictEqual([(await list()).title, await page.textContent('#lblIOweShare')], ['Someone paid for me', 'Your share of £40.00']);
     await page.click('#btnIOweDone');
@@ -124,7 +127,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
 
   await step('Someone paid: a typed name and amount ("Mary Jane", £12.50); money in puts it back to All mine', async () => {
     await fillAdd('30', 'Taxi');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     await page.click('#whoListRows [data-arg="iowe"]');
     await page.click('#iOweWho [data-person=""]');
     await page.fill('#iOweName', 'Mary Jane');
@@ -135,7 +138,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.click('#dir_refund');
     assert.deepStrictEqual([(await row()).main, await page.evaluate(() => document.getElementById('addAcctBlock').classList.contains('hidden'))], ['All mine', false]);
     await page.click('#dir_spend');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     await page.click('#whoListRows [data-arg="iowe"]');
     await page.click('#btnIOweDone');   // the step remembers the name and amount
     const p = await sendsAndSettles(page, 'addIOwe', () => page.click('#btnSubmitTx'));
@@ -147,13 +150,13 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
 
   await step('the step\'s choices count only on Done: closing it keeps Kim; the next Add starts with an empty name box', async () => {
     await fillAdd('40', 'Lunch');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     await page.click('#whoListRows [data-arg="iowe"]');
     assert.strictEqual(await page.evaluate(() => [document.getElementById('iOweName').value, document.getElementById('iOweName').classList.contains('hidden')].join('|')), '|true',
       'the last name typed is still there');
     await page.click('#iOweWho [data-person="kim"]');
     await page.click('#btnIOweDone');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     await page.click('#whoListRows [data-arg="iowe"]');
     await page.click('#iOweWho [data-person=""]');
     await page.fill('#iOweName', 'savings');
@@ -179,7 +182,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
 
   await step('a share bigger than the whole bill is refused on the sheet', async () => {
     await fillAdd('10', 'Cab');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     await page.click('#whoListRows [data-arg="iowe"]');
     await page.click('#iOweWho [data-person="lee"]');
     await page.click('#iOweShare [data-arg="other"]');
@@ -196,7 +199,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await openEdit('amex', 'Grocer');
     let r = await row();
     assert.deepStrictEqual([r.main, r.sub, r.right, r.note], ['Half with Kim', 'Kim owes £20.00', 'Change', '']);
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     assert.deepStrictEqual((await list()).rows, ['100_me', 'half*', 'all', 'custom', 'marcus'], 'Edit offers "Someone paid for me"');
     await page.click('#whoListRows [data-arg="100_me"]');
     r = await row();
@@ -213,7 +216,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
 
   await step('Edit: Just me back to Half, then the amount changed: Kim\'s share follows it', async () => {
     await openEdit('amex', 'Grocer');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     await page.click('#whoListRows [data-arg="half"]');
     assert.strictEqual((await row()).note, "Saving adds Kim's £20.00 to Owed.");
     assert.strictEqual((await row()).tick, false, 'Edit shows "Add to Owed" (an edit always puts new shares in Owed)');
@@ -239,7 +242,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.click('#etx_marcus');
     assert.strictEqual(await hidden(), false, "Who's paying was hidden although the spend has shares");
     assert.strictEqual(await page.evaluate(() => formSplit), 'half', 'the split was reset on Marcus');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     assert.deepStrictEqual((await list()).rows, ['100_me', 'half*', 'all', 'custom'], 'From Marcus was offered on Marcus');
     await page.click('#whoListRows [data-arg="half"]');
     await page.click('#etx_amex');
@@ -296,7 +299,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     const r = await row();
     assert.deepStrictEqual([r.main, r.sub, r.right, r.disabled], ['Half with Kim', 'paid back', 'Locked', true]);
     assert.strictEqual(r.note, "Kim's share has been paid back. To change who's paying, untick it under Paid back in Owed first.");
-    await page.click('#whoRow', { force: true });
+    await page.click(WHO_OPEN, { force: true });
     assert.strictEqual((await list()).open, false);
     const splits = (await calls(page, 'editSpendSplit')).length;
     await page.fill('#editTxAmt', '55');
@@ -355,7 +358,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnSubmitTx'));
     // Then an Add left with "Someone paid for me" chosen, closed, and straight into Edit (no Add opened in between to clear it).
     await fillAdd('40', 'Leaky');
-    await page.click('#whoRow');
+    await page.click(WHO_OPEN);
     await page.click('#whoListRows [data-arg="iowe"]');
     await page.click('#iOweWho [data-person="kim"]');
     await page.click('#btnIOweDone');
@@ -373,7 +376,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => closeAddModal());
   });
 
-  await step('at 344px the row\'s words never wrap (each choice, money out and in, and in Edit)', async () => {
+  await step('at 344px the Add sheet\'s Who\'s paying words never wrap or spill (each choice, money out and in)', async () => {
     await page.setViewportSize({ width: 344, height: 847 });
     const lines = [];
     for (const [dir, kinds] of [['spend', ['100_me', 'half', 'all', 'marcus', 'custom']], ['refund', ['100_me', 'half', 'all', 'marcus', 'custom']]]) {
@@ -381,9 +384,10 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       await page.evaluate(d => setTxDirection(d), dir);
       for (const k of kinds) {
         await page.evaluate(x => { selectSplit(x); if (x === 'custom') { togglePersonChip('lee'); togglePersonChip('robin'); } }, k);
-        lines.push(...(await lineCounts(page, ['#whoMain', '#whoSub', '#whoRight', '#lblWho'])).map(x => dir + ' ' + k + ' ' + x));
-        const fits = await page.evaluate(() => { const s = document.getElementById('whoSub'); return s.scrollWidth <= s.clientWidth + 1; });
-        if (!fits) lines.push(dir + ' ' + k + ' #whoSub:cut off');
+        // (the Add sheet draws the segmented control; the row it replaced is hidden there, so its words count 0 lines)
+        lines.push(...(await lineCounts(page, ['#whoSeg_me', '#whoSeg_half', '#whoSeg_other', '#whoLeftText', '#needText', '#lblWho'])).filter(x => !/:0$/.test(x)).map(x => dir + ' ' + k + ' ' + x));
+        const fits = await page.evaluate(() => { const s = document.getElementById('whoSeg'), t = document.getElementById('whoLeftText'); return s.scrollWidth <= s.clientWidth + 1 && t.scrollWidth <= t.clientWidth + 1; });
+        if (!fits) lines.push(dir + ' ' + k + ' Who\'s paying:cut off');
       }
       await page.evaluate(() => closeAddModal());
     }
