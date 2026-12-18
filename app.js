@@ -575,6 +575,8 @@ function cancelPasskeyAttempt() {
 }
 async function unlockWithPasskey(auto) {
   if (!passkeyEnrolledHere()) return;
+  // A Google sign-in is waiting for the server: a fingerprint now would be undone by the lock screen if that one fails.
+  if (signInInFlight) return;
   // Asking again in this page can't work: reload instead.
   if (passkeyNeedsReload) {
     if (!reloadForStuckPrompt(!auto) && !auto) setLockMsg('Finishing a save first. Try again in a moment.', false);
@@ -974,7 +976,7 @@ function notSentCard(x) {
   return '<div class="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3">'
     + '<div class="flex items-center justify-between gap-3"><span class="font-semibold text-sm text-slate-900 dark:text-white truncate">' + esc(capFirst(spendName(p))) + '</span>'
     + '<span class="tabular-nums font-semibold text-sm whitespace-nowrap ' + moneyTone(p.isRefund ? gross : -gross) + '">' + fmtSigned(p.isRefund ? gross : -gross) + '</span></div>'
-    + '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(accountCard(p.account).name + ' · ' + notSentReason(x)) + '</p>'
+    + '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc((p.iOwe ? 'I owe' : accountCard(p.account).name) + ' · ' + notSentReason(x)) + '</p>'
     + '<div class="flex gap-2 mt-3">'
     + '<button data-action="nsSend" data-id="' + esc(x.id) + '" class="' + btn + ' bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"' + (sending ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send again') + '</button>'
     + '<button data-action="nsRemove" data-id="' + esc(x.id) + '" class="' + btn + (armed ? ' bg-rose-600 text-white' : ' bg-rose-500/10 text-rose-700 dark:text-rose-400') + '"' + (sending ? ' disabled' : '') + '>' + (armed ? 'Tap again' : 'Remove') + '</button>'
@@ -1733,7 +1735,11 @@ window.addEventListener('storage', e => {
     // Asked once a session (this device's copy shows meanwhile), when Year is tapped or Spending opens on it: never
     // from a redraw, so a read that fails can't set off another. A failed one is tried again on the next open.
     function loadYear() {
-      if (yearAsked) return;
+      if (yearAsked) {
+        // The read worked but a fill of a missing month failed: opening Year again is the promised retry.
+        if (yearLoaded && !yearFilling) { yearFillTried.clear(); fillYear(); }
+        return;
+      }
       yearAsked = yearLoading = true;
       yearFailed = false;
       apiCall('getYearSummaries').then(r => {
@@ -4104,7 +4110,14 @@ window.addEventListener('storage', e => {
       return r ? Math.abs(Number(r.amount)) : '';
     }
 
+    // Not while the month is still loading: the bills list is empty then, so every bill would be dropped from the new month.
+    function newMonthNotReady() {
+      if (!needMonth()) return true;
+      if (state.loading) { showToast('Still loading your sheet. Try again in a moment.', { kind: 'info' }); return true; }
+      return false;
+    }
     function openNewMonthModal() {
+      if (newMonthNotReady()) return;
       nmOpened++;
       ['nmPaycheck', 'nmSavings'].forEach(clearFieldError);
       document.getElementById('nmName').value = getNextMonthName(activeMonth);
@@ -4215,6 +4228,7 @@ window.addEventListener('storage', e => {
 
     async function confirmStartNewMonth() {
       if (nmBusy) return;
+      if (newMonthNotReady()) return;
       if (apiInflight) {
         const opened = nmOpened;
         setNewMonthBusy(true);
