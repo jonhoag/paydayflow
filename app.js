@@ -55,6 +55,8 @@ const ICON_PATHS = {
   'arrow-down-left': '<path d="M17 7 7 17M16 17H7V8"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
+  eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+  eye_off: '<path d="M10.73 5.08a10.74 10.74 0 0 1 11.21 6.57 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.44 2.49"/><path d="M14.08 14.16a3 3 0 0 1-4.24-4.24"/><path d="M17.48 17.5a10.75 10.75 0 0 1-15.42-5.15 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14"/><path d="m2 2 20 20"/>',
   contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>',
@@ -575,6 +577,8 @@ function cancelPasskeyAttempt() {
 }
 async function unlockWithPasskey(auto) {
   if (!passkeyEnrolledHere()) return;
+  // A Google sign-in is waiting for the server: a fingerprint now would be undone by the lock screen if that one fails.
+  if (signInInFlight) { if (!auto) setLockMsg('Finishing your Google sign-in…', false); return; }
   // Asking again in this page can't work: reload instead.
   if (passkeyNeedsReload) {
     if (!reloadForStuckPrompt(!auto) && !auto) setLockMsg('Finishing a save first. Try again in a moment.', false);
@@ -974,7 +978,7 @@ function notSentCard(x) {
   return '<div class="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3">'
     + '<div class="flex items-center justify-between gap-3"><span class="font-semibold text-sm text-slate-900 dark:text-white truncate">' + esc(capFirst(spendName(p))) + '</span>'
     + '<span class="tabular-nums font-semibold text-sm whitespace-nowrap ' + moneyTone(p.isRefund ? gross : -gross) + '">' + fmtSigned(p.isRefund ? gross : -gross) + '</span></div>'
-    + '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(accountCard(p.account).name + ' · ' + notSentReason(x)) + '</p>'
+    + '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc((p.iOwe ? 'I owe' : accountCard(p.account).name) + ' · ' + notSentReason(x)) + '</p>'
     + '<div class="flex gap-2 mt-3">'
     + '<button data-action="nsSend" data-id="' + esc(x.id) + '" class="' + btn + ' bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"' + (sending ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send again') + '</button>'
     + '<button data-action="nsRemove" data-id="' + esc(x.id) + '" class="' + btn + (armed ? ' bg-rose-600 text-white' : ' bg-rose-500/10 text-rose-700 dark:text-rose-400') + '"' + (sending ? ' disabled' : '') + '>' + (armed ? 'Tap again' : 'Remove') + '</button>'
@@ -1243,7 +1247,8 @@ window.addEventListener('storage', e => {
         const el = document.getElementById(prefix + k);
         if (!el) return;
         el.className = k === chosen ? (typeof on === 'function' ? on(k) : on) : off;
-        el.setAttribute('aria-pressed', String(k === chosen));   // for screen readers, which can't see the colour
+        // For screen readers, which can't see the colour: a radio is checked, a toggle button pressed.
+        el.setAttribute(el.getAttribute('role') === 'radio' ? 'aria-checked' : 'aria-pressed', String(k === chosen));
       });
     }
     // The sheets' buttons, 44px tall everywhere: two-way toggles (TOGGLE_IN for a chosen "money in" side) and the card
@@ -1271,6 +1276,50 @@ window.addEventListener('storage', e => {
       const btn = document.getElementById('menuBtn');
       if (btn) btn.setAttribute('aria-expanded', 'false');
     }
+    // ---- Pub mode: hides every £ figure on screen, for looking at the app with other people about ----
+    // Only in memory: never saved, so a reload or a fresh open starts with it off, and it switches itself off if the page
+    // has been hidden for over an hour (an installed app can be kept alive for hours). Every figure the page draws comes
+    // through fmtGBP / fmtGBP0 (and Year's table, `whole`), which show PUB_MASK while it is on; toasts are masked as they
+    // are drawn. Money boxes show dots unless you are typing in them (a class on <html>). Not hidden: the box in use and what the Send message carries.
+    const PUB_AWAY_MS = 60 * 60 * 1000;
+    let pubHiddenAt = 0;
+    const maskMoney = text => String(text).replace(/£\s?\d[\d,]*(?:\.\d+)?/g, PUB_MASK);
+    function renderPubMenu() {
+      // The menu item (phone) and the sidebar button (desktop) say what a tap will do.
+      const label = pubOn ? 'Show figures' : 'Hide figures', ic = icon(pubOn ? 'eye' : 'eye_off', 'w-4 h-4');
+      [['pubMenuIcon', 'pubMenuLabel'], ['pubSideIcon', 'pubSideLabel']].forEach(([i, l]) => {
+        const iEl = document.getElementById(i), lEl = document.getElementById(l);
+        if (iEl) iEl.innerHTML = ic;
+        if (lEl) lEl.textContent = label;
+      });
+    }
+    // Everything drawn from state is drawn again, and every sheet that is open (a switch-off can come while one is). The
+    // class on <html> hides the figures the app wrote into boxes (CSS in index.html; the box being typed in stays clear).
+    function setPub(on) {
+      if (pubOn === on) return;
+      pubOn = on;
+      pubHiddenAt = 0;
+      document.documentElement.classList.toggle('pub', on);
+      renderPubMenu();
+      renderAll();
+      if (sheetOpen('spendModal')) renderSpend();
+      renderNotSent();
+      if (sheetOpen('newMonthModal')) { renderRollover(); renderRolloverChecklist(rolloverTicks()); }   // (the bill ticks kept)
+      if (sheetOpen('addModal') || sheetOpen('editTxModal')) updateSplitSummary();
+      if (sheetOpen('whoListModal')) { if (document.getElementById('iOweStep').classList.contains('hidden')) showWhoStep(false); else renderIOweStep(); }
+      if (sheetOpen('payModal')) renderPaySheet();
+      // A plain note written while figures were hidden has no real figures to show again: it goes. One with an action
+      // (Undo) or an error stays, still masked, so nothing the user can act on is lost by looking.
+      if (toastShown && !on && toastShown.msg.includes(PUB_MASK) && toastShown.opts.kind === 'info' && !toastShown.opts.actionLabel) closeToast();
+      else if (toastShown) drawToast(toastShown, Math.max(toastShown.ends - Date.now(), 3000));
+    }
+    function togglePub() { closeMenu(); setPub(!pubOn); }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { if (pubOn && !pubHiddenAt) pubHiddenAt = Date.now(); return; }
+      const away = pubHiddenAt ? Date.now() - pubHiddenAt : 0;
+      pubHiddenAt = 0;
+      if (pubOn && away > PUB_AWAY_MS) setPub(false);
+    });
     document.addEventListener('click', e => { if (!e.target.closest('#menuPanel')) closeMenu(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
 
@@ -1667,7 +1716,8 @@ window.addEventListener('storage', e => {
     let yearRows = null;                       // [{ month, summary }] from the backend (or this device's copy); null: none yet
     let yearAsked = false, yearLoading = false, yearLoaded = false, yearFilling = false, yearFailed = false;
     const yearSavedHere = new Map();           // month -> summary saved from this device this session (newer than any read on its way)
-    const yearFillTried = new Set();           // months the fill has tried this session (one that fails isn't tried again till the next)
+    const YEAR_RETRIES_MAX = 2;                // a month that failed is tried again on this many later opens of Year at most, so one that can never be filled isn't sent for on every open
+    const yearFillTries = new Map();           // month -> how many times the fill has tried it this session
     let yearPeriod = 'last';                   // 'last' (the last 12 finished months) or a year, like '2026'
     let yearPickMonth = null, yearPickCat = null, yearTable = false;
     const yearResent = new Set();              // months sent again this session, so a mismatch can't repeat forever
@@ -1675,7 +1725,13 @@ window.addEventListener('storage', e => {
     // One shared formatter each: building one per call (toLocaleString with options) was most of a big redraw's time.
     const NUM_WHOLE = new Intl.NumberFormat('en-GB');
     const NUM_PENCE = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + NUM_WHOLE.format(Math.abs(v)); };
+    // Pub mode (see togglePub): while it is on, every £ figure the page draws is this instead. Both formatters below are the
+    // one place a £ figure is made for the screen (the sign stays, so a bill still reads as money going out).
+    let pubOn = false;
+    const PUB_MASK = '£•••';
+    // A whole number for a table cell (no £ sign): dots in Pub mode.
+    const fmtWhole = v => pubOn ? '•••' : NUM_WHOLE.format(Math.round(v));
+    const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + (pubOn ? PUB_MASK : '£' + NUM_WHOLE.format(Math.abs(v))); };
     const monthYear = name => monthSortValue(name) ? Math.floor(monthSortValue(name) / 12) : 0;
     // "November 2026" from "November Payday 2026" (or the name as it is).
     const monthTitle = name => monthYear(name) ? monthLabel(name) + ' ' + monthYear(name) : String(name);
@@ -1733,7 +1789,11 @@ window.addEventListener('storage', e => {
     // Asked once a session (this device's copy shows meanwhile), when Year is tapped or Spending opens on it: never
     // from a redraw, so a read that fails can't set off another. A failed one is tried again on the next open.
     function loadYear() {
-      if (yearAsked) return;
+      if (yearAsked) {
+        // The read worked but a fill of a missing month failed: opening Year again is the promised retry.
+        if (yearLoaded && !yearFilling) fillYear(true);
+        return;
+      }
       yearAsked = yearLoading = true;
       yearFailed = false;
       apiCall('getYearSummaries').then(r => {
@@ -1753,16 +1813,19 @@ window.addEventListener('storage', e => {
     // Finished months the backend has no summary for (from before summaries were kept, or one that didn't arrive):
     // worked out and sent one at a time, oldest first (each lands in the view as it is saved). Once the summaries have
     // been read; tried again when the month list changes (applyServerState), but each month once a session.
-    function fillYear() {
-      if (yearFilling || !yearLoaded || !yearRows) return;
+    // True if a fill was started. `retry` (opening Year again) also takes months that failed, up to YEAR_RETRIES_MAX more times each.
+    function fillYear(retry = false) {
+      if (yearFilling || !yearLoaded || !yearRows) return false;
       const have = new Set(yearRows.map(r => r.month));
-      const missing = finishedMonths().filter(m => !have.has(m) && !yearFillTried.has(m)).slice(0, YEAR_FILL_MAX).reverse();
-      missing.forEach(m => yearFillTried.add(m));
-      if (!missing.length) return;
+      const missing = finishedMonths().filter(m => !have.has(m) && (yearFillTries.get(m) || 0) < (retry ? 1 + YEAR_RETRIES_MAX : 1)).slice(0, YEAR_FILL_MAX).reverse();
+      missing.forEach(m => yearFillTries.set(m, (yearFillTries.get(m) || 0) + 1));
+      if (!missing.length) return false;
       yearFilling = true;
       freshCategoryChoices()
-        .then(ov => missing.reduce((p, m) => p.then(() => sendMonthSummary(m, ov)), Promise.resolve()))
+        .then(ov => missing.reduce((p, m) => p.then(() => sendMonthSummary(m, ov)).catch(() => {}), Promise.resolve()))   // (one month failing doesn't stop the rest)
+        .catch(() => {})   // (a failed month is tried again by a later open of Year, within the cap)
         .then(() => { yearFilling = false; if (spendTab === 'year') renderSpend(); });
+      return true;
     }
     // A finished month opened with fresh figures: if its summary differs (it was edited since), send it again, once a
     // session. Needs last month on this device; without it the comparison isn't fair, so it waits.
@@ -1942,19 +2005,18 @@ window.addEventListener('storage', e => {
     // shaded. "Saved" counts only months where it is known.
     function yearTableHtml(rows, totals, mine) {
       const cell = 'text-right px-1.5 py-1 whitespace-nowrap tabular-nums text-xs';
-      const whole = v => NUM_WHOLE.format(Math.round(v));
       let html = '<div class="overflow-x-auto"><table class="w-full"><thead><tr><th></th>' + rows.map(r => '<th class="' + cell + ' font-medium ' + MUTED + '">' + esc(monthLabel(r.month, true)) + '</th>').join('')
         + '<th class="' + cell + ' font-medium ' + MUTED + '">In all</th><th class="' + cell + ' font-medium ' + MUTED + '">A month</th></tr></thead><tbody>';
       totals.forEach(x => {
         const avg = x.v / rows.length;
         html += '<tr><td class="text-xs font-semibold ' + STRONG + ' pr-2 py-1 whitespace-nowrap">' + esc(x.c) + '</td>'
-          + rows.map(r => { const v = catAmt(r, x.c, mine); return '<td class="' + cell + ' ' + (v ? STRONG : MUTED) + (v > avg * 1.25 && v - avg >= 15 ? ' font-bold bg-slate-200/70 dark:bg-slate-700/60 rounded' : '') + '">' + (v ? whole(v) : '–') + '</td>'; }).join('')
+          + rows.map(r => { const v = catAmt(r, x.c, mine); return '<td class="' + cell + ' ' + (v ? STRONG : MUTED) + (v > avg * 1.25 && v - avg >= 15 ? ' font-bold bg-slate-200/70 dark:bg-slate-700/60 rounded' : '') + '">' + (v ? fmtWhole(v) : '–') + '</td>'; }).join('')
           + '<td class="' + cell + ' font-semibold ' + STRONG + '">' + fmtGBP0(x.v) + '</td><td class="' + cell + ' ' + MUTED + '">' + fmtGBP0(avg) + '</td></tr>';
       });
       const line = (label, f, noTotal) => {
         const vals = rows.map(f), known = vals.filter(v => v !== null), total = known.reduce((a, b) => a + b, 0);
         return '<tr class="border-t border-slate-200 dark:border-slate-700"><td class="text-xs font-semibold ' + MUTED + ' pr-2 py-1">' + label + '</td>'
-          + vals.map(v => '<td class="' + cell + ' font-semibold ' + STRONG + '">' + (v === null ? '—' : whole(v)) + '</td>').join('')
+          + vals.map(v => '<td class="' + cell + ' font-semibold ' + STRONG + '">' + (v === null ? '—' : fmtWhole(v)) + '</td>').join('')
           + '<td class="' + cell + ' font-semibold ' + STRONG + '">' + (noTotal || !known.length ? '–' : fmtGBP0(total)) + '</td><td class="' + cell + ' ' + MUTED + '">' + (known.length ? fmtGBP0(total / known.length) : '—') + '</td></tr>';
       };
       html += line(mine ? 'You spent' : 'Charged', r => r.summary[mine ? 'share' : 'charged'])
@@ -2198,10 +2260,13 @@ window.addEventListener('storage', e => {
     }
 
     // Display only: a real minus sign (−), which lines up with + and digits better than a hyphen.
-    function fmtGBP(val) {
+    // The real figure, for the one thing that leaves the screen: the message you send about what you are owed.
+    function fmtGBPReal(val) {
       const n = Number(val || 0);
       return (n < 0 ? '−' : '') + '£' + NUM_PENCE.format(Math.abs(n));
     }
+    // What the screen shows: the same, or the mask (with the sign) in Pub mode.
+    const fmtGBP = val => pubOn ? (Number(val || 0) < 0 ? '−' : '') + PUB_MASK : fmtGBPReal(val);
     // With a + for money in: "+£12.00", "−£12.00".
     function fmtSigned(val) { return (val > 0 ? '+' : '') + fmtGBP(val); }
     // Colour of a bill or spend amount: plain when money goes out, green when it comes in (Owed uses amtTone instead).
@@ -2348,7 +2413,7 @@ window.addEventListener('storage', e => {
         + (opts.kind === 'info' ? 'bg-slate-800 border border-slate-600' : 'bg-rose-600');
       el.innerHTML = '<span class="flex-1 text-left"></span>'
         + (opts.actionLabel ? '<button id="toastAction" class="hit font-bold text-emerald-300 px-2.5 h-9 -my-1.5 -mr-2 rounded-lg inline-flex items-center gap-1">' + icon(opts.actionIcon || 'undo', 'w-3.5 h-3.5') + esc(opts.actionLabel) + '</button>' : '');
-      el.firstChild.textContent = msg;
+      el.firstChild.textContent = pubOn ? maskMoney(msg) : msg;   // a safety net: a figure written into a message by hand
       clearTimeout(toastTimer);
       if (opts.actionLabel) {
         document.getElementById('toastAction').onclick = () => { closeToast(); opts.onAction(); };
@@ -2813,6 +2878,7 @@ window.addEventListener('storage', e => {
       applyConfig(lsJson(CONFIG_KEY), false);
     }
     // "Half with ..." and "All ...'s" in the Who's paying list are named after QUICK_SPLIT, and only offered with one.
+    window.addEventListener('resize', () => fitWhoSeg());   // unfolding the phone, or a text-size change
     function renderQuickSplit() {
       if (!QUICK_SPLIT && (formSplit === 'half' || formSplit === 'all')) selectSplit('100_me');
       else updateSplitSummary();
@@ -2858,9 +2924,18 @@ window.addEventListener('storage', e => {
     }
     // ---- "Send them what they owe": a plain message for the phone's own share sheet (copied, on a computer) ----
     let owedGroupsShown = [];
-    function owedMessage(g) {
-      const lines = g.items.map(r => (displayName(r.what) || 'Shared') + '  ' + fmtGBP(r.amount));
-      return 'Hi ' + g.name + ", here's what you owe me:\n\n" + lines.join('\n') + '\n\nTotal  ' + fmtGBP(g.total) + '\n\nThanks!';
+    // Each line carries its date when it is known ("Tesco, Sat 5 Dec  £23.40"). All lines owed to you: "here's what you owe me"
+    // and a Total. With a line you owe them (a minus), or a total that isn't owed to you, it says where you stand instead,
+    // and the last line says who owes whom. Real figures (fmtGBPReal): this is the text that leaves the app, Pub mode or not.
+    function owedMessage(g, now) {
+      const mixed = g.items.some(r => r.amount < 0) || g.total <= 0.004;
+      const lines = g.items.map(r => {
+        const day = dayLabel(r.clientTs, now, true), what = (displayName(r.what) || 'Shared') + (day ? ', ' + day : '');
+        return what + '  ' + (r.amount < 0 ? 'I owe you ' + fmtGBPReal(-r.amount) : fmtGBPReal(r.amount));
+      });
+      const net = g.total > 0.004 ? 'you owe me ' + fmtGBPReal(g.total) : g.total < -0.004 ? 'I owe you ' + fmtGBPReal(-g.total) : 'all square';
+      return 'Hi ' + g.name + (mixed ? ", here's where we stand:" : ", here's what you owe me:") + '\n\n' + lines.join('\n')
+        + '\n\n' + (mixed ? 'Net  ' + net : 'Total  ' + fmtGBPReal(g.total)) + '\n\nThanks!';
     }
     async function shareOwed(personKey) {
       const g = owedGroupsShown.find(x => x.key === personKey);
@@ -2892,7 +2967,7 @@ window.addEventListener('storage', e => {
       const settled = reimb.filter(r => !r.need && (r.amount > 0 || SETTLED_PREFIX.test(r.desc.trim())));
       // Owed to you and what you owe (an "I owe", or a share of money in to pass on) are shown apart, not netted.
       const owedToYou = pending.reduce((a, b) => a + Math.max(0, b.amount), 0), youOwe = -pending.reduce((a, b) => a + Math.min(0, b.amount), 0);
-      document.getElementById('sumPending').innerHTML = !(youOwe >= 0.005) ? esc(fmtGBP(owedToYou))
+      document.getElementById('sumPending').innerHTML = !(youOwe >= 0.005) ? esc(fmtGBP(owedToYou)) + ' owed to you'
         : (owedToYou >= 0.005 ? `<span class="block">${esc(fmtGBP(owedToYou))} owed to you</span>` : '')
           + `<span class="block text-rose-600 dark:text-rose-400">You owe ${esc(fmtGBP(youOwe))}</span>`;
 
@@ -2901,6 +2976,9 @@ window.addEventListener('storage', e => {
       // With one person, their own "All paid back" (or the item's tick) does the same job, so the header has none.
       document.getElementById('btnSettleAll').classList.toggle('hidden', groups.length < 2);
       const avatar = g => `<span class="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center text-sm font-bold" style="background:${personColour(g.key)}26;color:${personColour(g.key)}">${esc(g.name.charAt(0) || '?')}</span>`;
+      const now = new Date();
+      // The faint date line under an item's name, from when it was saved; a row typed into the sheet has none (no made-up day).
+      const dateLine = r => { const d = dayLabel(r.clientTs, now, true); return d ? '<span class="block text-xs text-slate-500 dark:text-slate-400 truncate">' + d + '</span>' : ''; };
       const count = g => g.items.length + (g.items.length === 1 ? ' item' : ' items');
       const pill = 'h-8 px-3 rounded-full border text-xs font-semibold whitespace-nowrap border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950';
 
@@ -2927,7 +3005,7 @@ window.addEventListener('storage', e => {
             </div>
             ${g.items.map(r => `
               <div class="pl-11 py-1.5 flex items-center gap-2 text-sm">
-                <span class="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">${esc(r.what)}</span>
+                <span class="min-w-0 flex-1"><span class="block truncate text-slate-700 dark:text-slate-200">${esc(r.what)}</span>${dateLine(r)}</span>
                 <span class="tabular-nums ${amtTone(r.amount)}">${fmtSigned(r.amount)}</span>
                 ${r.pending
                   ? SAVING_TAG
@@ -2943,7 +3021,7 @@ window.addEventListener('storage', e => {
       const settledShown = showAll.settled ? settled : settled.slice(0, SETTLED_PREVIEW);
       document.getElementById('panel_settled').innerHTML = '<div class="divide-y divide-slate-100 dark:divide-slate-800/70">' + settledShown.map(r => `
           <div class="py-1.5 flex items-center justify-between gap-2 text-sm text-slate-500 dark:text-slate-400">
-            <span class="min-w-0 truncate inline-flex items-center gap-1.5">${icon('check', 'w-3.5 h-3.5 text-emerald-500')} ${esc(displayName(r.desc))}</span>
+            <span class="min-w-0 flex items-start gap-1.5">${icon('check', 'w-3.5 h-3.5 mt-0.5 text-emerald-500')} <span class="min-w-0"><span class="block truncate">${esc(displayName(r.desc))}</span>${dateLine(r)}</span></span>
             <div class="flex items-center gap-2 shrink-0">
               <span class="tabular-nums ${amtTone(r.amount)}">${fmtSigned(r.amount)}</span>
               ${r.pending ? SAVING_TAG
@@ -3082,15 +3160,16 @@ window.addEventListener('storage', e => {
     // The day a spend was saved, for the faint line under its name in Activity: "Today", "Yesterday", else "Wed 2 Dec" (and
     // the year when it is not this year). Names are written out (not the browser's), so September is always "Sep". In
     // the device's own time. No (or no usable) save time, as typed straight into the sheet: no label, never a made-up day.
-    function dayLabel(ts, now) {
+    // `absolute`: always the date ("Fri 11 Dec"), never Today / Yesterday (Owed and the message you send keep their dates).
+    function dayLabel(ts, now, absolute) {
       // A save time is a positive number of milliseconds (or digits of one); anything else shows no day.
       const ms = typeof ts === 'string' && /^\d+$/.test(ts) ? Number(ts) : ts;
       if (typeof ms !== 'number' || !isFinite(ms) || ms <= 0) return '';
       const d = new Date(ms), n = now || new Date();
       if (isNaN(d.getTime())) return '';
       const days = Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
-      if (days === 0) return 'Today';
-      if (days === 1) return 'Yesterday';
+      if (!absolute && days === 0) return 'Today';
+      if (!absolute && days === 1) return 'Yesterday';
       return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]
         + (d.getFullYear() === n.getFullYear() ? '' : ' ' + d.getFullYear());
     }
@@ -3245,6 +3324,7 @@ window.addEventListener('storage', e => {
       renderDynamicSplitRows();
       ['inpAmount', 'inpMerchant'].forEach(clearFieldError);
       document.getElementById('addModal').classList.remove('hidden');
+      fitWhoSeg();   // (needs the sheet on screen to measure the name against its button)
       document.getElementById('inpAmount').focus();   // the number pad comes straight up
     }
     function closeAddModal() {
@@ -3278,6 +3358,10 @@ window.addEventListener('storage', e => {
       const block = document.getElementById('whoBlock');
       if (where === 'edit') document.getElementById('editWhoSlot').appendChild(block);
       else document.getElementById('addAcctBlock').after(block);
+      // Add has the segmented control, its line and Personal items; Edit keeps the one row.
+      document.getElementById('whoRow').classList.toggle('hidden', where === 'add');
+      document.getElementById('whoSeg').classList.toggle('hidden', where !== 'add');
+      if (where === 'edit') ['whoLine', 'personalBox'].forEach(id => document.getElementById(id).classList.add('hidden'));
     }
     // Puts the Who's paying block in the sheet that is opening and clears everything it remembers from the last time:
     // the one place to reset it, so a new piece of this state only needs adding here. `shares` is the edited spend's
@@ -3291,6 +3375,11 @@ window.addEventListener('storage', e => {
       customSplitEntries = shares && shares.kind === 'custom' ? shares.entries.map(e => ({ ...e })) : [];
       autoEqualActive = false;
       iOwe = { person: '', share: 'half', amount: 0 };
+      // The two ticks and the Personal items boxes are page elements, not variables: without this they keep what the last
+      // spend left in them (an unticked "Add to Owed" would stay off for the next split).
+      document.getElementById('chkNeed').checked = true;
+      document.getElementById('chkEqualIncludeMe').checked = true;
+      clearPersonal();
     }
     // The open sheet's amount box and direction.
     const splitAmountId = () => whoSheet === 'edit' ? 'editTxAmt' : 'inpAmount';
@@ -3300,6 +3389,7 @@ window.addEventListener('storage', e => {
       if ((s === 'half' || s === 'all') && !QUICK_SPLIT) s = '100_me';
       if (s === 'iowe' && (whoSheet !== 'add' || txDirection === 'refund')) s = '100_me';
       formSplit = s;
+      if (s !== 'half') clearPersonal();   // Personal items belong to Half only: nothing is carried to another choice
       document.getElementById('customSplitBox').classList.toggle('hidden', s !== 'custom');
       // A group split shares the amount equally from the start, and again as people are added or taken off, until
       // you type someone's share yourself (÷ Split Equally goes back to equal shares).
@@ -3312,6 +3402,10 @@ window.addEventListener('storage', e => {
 
     // The amount with a choice's own figures (`gross`: the amount in the open sheet).
     const halfOf = gross => +(gross / 2).toFixed(2);
+    // The other person's share, in pence, of a spend halved after "Only mine" (`mineP`) and "Only theirs" (`theirsP`) come
+    // off: they owe half of what is left (halved by halfOf, as a plain half is, so an odd penny goes the same way) plus
+    // all of what is theirs. Whole pence throughout, so nothing drifts; with neither typed it is exactly halfOf.
+    const halfSharePence = (grossP, mineP, theirsP) => theirsP + Math.round(halfOf((grossP - mineP - theirsP) / 100) * 100);
     const nameOf = key => displayName(key).replace(/-([a-z])/g, (m, c) => '-' + c.toUpperCase());
     // Who a group split's shares go to ("Kim", "Kim, Lee"); empty while nobody has a share.
     const whoNames = (splits, marcusShare) => splits.map(sp => nameOf(sp.person)).concat(marcusShare > 0 ? ['Marcus'] : []).join(', ');
@@ -3375,7 +3469,7 @@ window.addEventListener('storage', e => {
       const isRefund = splitIsRefund(), gross = amountIn(splitAmountId()) || 0;
       const locked = whoSheet === 'edit' && editShares && (editShares.locked || editShares.unknown);
       const w = whoWords(formSplit, isRefund, gross);
-      document.getElementById('lblWho').textContent = isRefund ? 'Whose money is it?' : "Who's Paying?";
+      document.getElementById('lblWho').textContent = isRefund ? 'Whose money is it?' : "Who's paying?";
       document.getElementById('customSplitBox').classList.toggle('hidden', formSplit !== 'custom' || !!locked);
       const row = document.getElementById('whoRow');
       row.disabled = !!locked;
@@ -3385,9 +3479,119 @@ window.addEventListener('storage', e => {
       document.getElementById('whoRight').innerHTML = locked
         ? `<span class="inline-flex items-center gap-1 font-medium text-slate-500 dark:text-slate-400">${icon('lock', 'w-3.5 h-3.5')}Locked</span>`
         : `<span class="inline-flex items-center text-emerald-600 dark:text-emerald-400">Change${icon('chevron_right', 'w-4 h-4')}</span>`;
-      document.getElementById('needToggleWrap').classList.toggle('hidden', whoSheet !== 'add' || formSplit === '100_me' || formSplit === 'iowe');
       renderWhoNote(isRefund);
-      if (whoSheet === 'add') renderIOweLook(gross);
+      if (whoSheet === 'add') { renderWhoAdd(isRefund, gross); renderIOweLook(gross); }
+    }
+
+    // ---- The Add sheet's Who's paying: Just me | Half with <name> | Other... ----
+    // Other... opens the list; once something from it is chosen the third segment stays lit and a line under the control
+    // says what (a tap on it opens the list again). Under Half the line carries Personal items instead.
+    const WHO_SEG_ON = 'px-2.5 whitespace-nowrap min-h-[44px] rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-300 dark:ring-slate-600 shadow-sm';
+    const WHO_SEG_OFF = 'px-2.5 whitespace-nowrap min-h-[44px] rounded-lg text-slate-500 dark:text-slate-400';
+    let personalOpen = false;   // Personal items box showing (its two amounts are in the boxes themselves)
+    const personalActive = () => whoSheet === 'add' && formSplit === 'half' && !!QUICK_SPLIT && !splitIsRefund();
+    // What the Personal items boxes hold: the pence, what is wrong ('' if nothing), and the other person's share in pence.
+    function personalFigures(gross) {
+      const grossP = Math.round(gross * 100), mine = amountIn('personalMine'), theirs = amountIn('personalTheirs');
+      const plain = halfSharePence(grossP, 0, 0);
+      if (Number.isNaN(mine) || Number.isNaN(theirs)) return { grossP, mineP: 0, theirsP: 0, problem: 'Type amounts like 12.50', shareP: plain };
+      const mineP = Math.round(mine * 100), theirsP = Math.round(theirs * 100);
+      if (mineP + theirsP > grossP) {
+        return { grossP, mineP, theirsP, shareP: plain,
+          problem: 'Only mine and only ' + nameOf(QUICK_SPLIT) + "'s come to " + fmtGBP((mineP + theirsP) / 100) + ', more than ' + fmtGBP(gross) };
+      }
+      return { grossP, mineP, theirsP, problem: '', shareP: halfSharePence(grossP, mineP, theirsP) };
+    }
+    // Only mine = the whole amount: nothing is left for them to pay, so the spend saves as Just me (no share, nothing owed).
+    function personalNoShare() {
+      if (!personalActive()) return false;
+      const f = personalFigures(amountIn(splitAmountId()) || 0);
+      return !f.problem && f.grossP > 0 && f.shareP === 0;
+    }
+    // Whether the "Add to Owed" tick is on screen: the one rule for drawing it and for reading it when saving.
+    const needTickShown = () => whoSheet === 'add' && !['100_me', 'iowe', 'marcus'].includes(formSplit) && !personalNoShare();
+    function clearPersonalAmounts() {
+      ['personalMine', 'personalTheirs'].forEach(id => { document.getElementById(id).value = ''; });
+    }
+    function clearPersonal() {
+      personalOpen = false;
+      clearPersonalAmounts();
+    }
+    function togglePersonal() {
+      personalOpen = !personalOpen;
+      updateSplitSummary();
+      if (personalOpen) document.getElementById('personalMine').focus();
+    }
+    function whoLeftTap() {
+      if (personalActive()) togglePersonal();
+      else openWhoList();
+    }
+    // Half's name must fit its button: "Half with <name>", else "Half <name>" (a long name, or a bigger text size).
+    function fitWhoSeg() {
+      const seg = document.getElementById('whoSeg'), btn = document.getElementById('whoSeg_half');
+      if (!QUICK_SPLIT || !seg.getClientRects().length) return;
+      btn.textContent = whoWords('half', splitIsRefund(), 0).main;
+      if (seg.scrollWidth > seg.clientWidth + 1) btn.textContent = 'Half ' + nameOf(QUICK_SPLIT);
+    }
+    function renderWhoAdd(isRefund, gross) {
+      const seg = document.getElementById('whoSeg'), half = !!QUICK_SPLIT;
+      seg.classList.toggle('grid-cols-[auto_1fr_auto]', half);
+      seg.classList.toggle('grid-cols-2', !half);
+      document.getElementById('whoSeg_me').textContent = whoWords('100_me', isRefund, 0).main;
+      const on = formSplit === '100_me' ? 'me' : formSplit === 'half' ? 'half' : 'other';
+      markChoice('whoSeg_', ['me', 'half', 'other'], on, WHO_SEG_ON, WHO_SEG_OFF);
+      document.getElementById('whoSeg_half').classList.toggle('hidden', !half);   // (after markChoice, which sets the whole class)
+      fitWhoSeg();
+
+      // The line: the way back to the list, or Personal items; and the tick with what it adds.
+      const w = whoWords(formSplit, isRefund, gross), data = buildSplitData();
+      const owedTotal = data.splits.reduce((a, s) => a + s.amount, 0) + data.marcusShare;
+      const tick = needTickShown();
+      const personal = personalActive(), pf = personal ? personalFigures(gross) : null;
+      document.getElementById('needToggleWrap').classList.toggle('hidden', !tick);
+      // Figures that don't work (the amount was lowered below them): no figure on the tick, and the box opens to say why.
+      document.getElementById('needText').textContent = owedTotal > 0 && !(pf && pf.problem) ? 'Add ' + fmtGBP(owedTotal) + ' to Owed' : 'Add to Owed';
+      if (pf && pf.problem && !personalOpen) { personalOpen = true; }
+      let left = '', leftIcon = '';
+      if (personal) {
+        // Shut, the line still says if amounts are in use (they count whether the box is open or not).
+        const off = pf.mineP + pf.theirsP;
+        left = 'Personal items' + (!personalOpen && off > 0 ? ' · ' + fmtGBP(off / 100) + ' off' : '');
+        leftIcon = icon(personalOpen ? 'chevron_up' : 'chevron_down', 'w-4 h-4');
+      }
+      else if (on === 'other') {
+        // One person is named; more are in the group box below, so the line stays short enough for 344px.
+        const count = data.splits.length + (data.marcusShare > 0 ? 1 : 0);
+        left = formSplit !== 'custom' ? w.main : count === 1 ? 'Split with ' + whoNames(data.splits, data.marcusShare) : count > 1 ? 'Split with ' + count + ' people' : 'Split with others';
+        leftIcon = icon('chevron_right', 'w-4 h-4');
+      }
+      const lb = document.getElementById('whoLeft');
+      lb.className = 'min-w-0 min-h-[44px] inline-flex items-center gap-1 text-xs font-semibold ' + (personal && personalOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-200') + (left ? '' : ' hidden');
+      if (personal) lb.setAttribute('aria-expanded', String(personalOpen)); else lb.removeAttribute('aria-expanded');
+      const leftText = document.getElementById('whoLeftText');
+      leftText.textContent = left;
+      // The icon and the line go in first: they take room, and a hidden line can't be measured.
+      document.getElementById('whoLeftIcon').innerHTML = leftIcon;
+      document.getElementById('whoLine').classList.toggle('hidden', !left && !tick);
+      // A big figure may not fit beside the tick on a narrow screen: "Personal · £X off", then just "£X off".
+      if (left.includes(' · ')) {
+        const tooWide = () => leftText.getClientRects().length && leftText.scrollWidth > leftText.clientWidth + 1;
+        if (tooWide()) leftText.textContent = left.replace('Personal items', 'Personal');
+        if (tooWide()) leftText.textContent = left.split(' · ')[1];
+      }
+      renderPersonal(gross);
+    }
+    function renderPersonal(gross) {
+      const open = personalOpen && personalActive();
+      document.getElementById('personalBox').classList.toggle('hidden', !open);
+      if (!open) return;
+      const q = nameOf(QUICK_SPLIT), f = personalFigures(gross), err = document.getElementById('personalErr');
+      document.getElementById('personalTheirsLbl').textContent = 'Only ' + q + "'s";
+      err.textContent = f.problem;
+      err.classList.toggle('hidden', !f.problem);
+      const money = p => '<b class="font-semibold text-slate-900 dark:text-white">' + fmtGBP(p / 100) + '</b>';
+      document.getElementById('personalShared').innerHTML = f.problem ? '' : 'Shared ' + money(f.grossP - f.mineP - f.theirsP) + ' · ' + esc(q) + ' owes ' + money(f.shareP);
+      document.getElementById('personalYours').innerHTML = f.problem ? '' : 'Your share ' + money(f.grossP - f.shareP);
     }
     function onGrossAmountInput() {
       if (formSplit === 'custom' && autoEqualActive && customSplitEntries.length > 0) {
@@ -3408,7 +3612,7 @@ window.addEventListener('storage', e => {
     function closeWhoList() {
       if (document.getElementById('whoListModal').classList.contains('hidden')) return;
       document.getElementById('whoListModal').classList.add('hidden');
-      document.getElementById('whoRow').focus();
+      document.getElementById(whoSheet === 'add' ? 'whoSeg_other' : 'whoRow').focus();
     }
     // The list, or (`iowe`) the "Someone paid for me" step in its place.
     function showWhoStep(iowe) {
@@ -3598,12 +3802,15 @@ window.addEventListener('storage', e => {
     function buildSplitData() {
       const gross = amountIn(splitAmountId()) || 0;
       const isRefund = splitIsRefund();
-      const need = formSplit !== '100_me' && (whoSheet === 'edit' || document.getElementById('chkNeed').checked);
+      // (From Marcus has no tick by design: savings paying it always goes in Owed. The tick is only read where it is on screen.)
+      // Nothing owed (Personal items leave no share): Just me in effect, whatever the tick last said.
+      const need = formSplit !== '100_me' && !personalNoShare() && (!needTickShown() || document.getElementById('chkNeed').checked);
       const splits = [];
       let marcusShare = 0;
 
       if (formSplit === 'half' && QUICK_SPLIT) {
-        splits.push({ person: QUICK_SPLIT, amount: halfOf(gross), need });
+        const share = personalActive() ? personalFigures(gross).shareP / 100 : halfOf(gross);
+        if (share > 0) splits.push({ person: QUICK_SPLIT, amount: share, need });
       } else if (formSplit === 'all' && QUICK_SPLIT) {
         splits.push({ person: QUICK_SPLIT, amount: gross, need });
       } else if (formSplit === 'marcus') {
@@ -3629,6 +3836,7 @@ window.addEventListener('storage', e => {
     // What is wrong with the group split's shares, or '' if nothing: a share that isn't an amount, a share with no
     // name, or shares that come to more than the whole amount (each would otherwise be dropped or hidden quietly).
     function splitProblem() {
+      if (personalActive()) return personalFigures(amountIn(splitAmountId()) || 0).problem;
       if (formSplit !== 'custom') return '';
       if (customSplitEntries.some(e => e.bad)) return 'Each share needs an amount like 12.50';
       if (customSplitEntries.some(e => e.amount > 0 && !(e.person || '').trim())) return 'Add a name for each share';
@@ -3645,6 +3853,12 @@ window.addEventListener('storage', e => {
       if (!problem) return false;
       // Safety net: with Who's paying hidden, nobody could see the words under its rows, so they go under the amount.
       if (document.getElementById('whoBlock').classList.contains('hidden')) { showFieldError(splitAmountId(), problem); return true; }
+      if (personalActive()) {   // its words are under the Personal items boxes, which open if they were shut
+        personalOpen = true;
+        updateSplitSummary();
+        document.getElementById('personalMine').focus();
+        return true;
+      }
       showFieldError('dynamicSplitRows', problem);   // the rows can't take the cursor, so their first box does
       const box = document.querySelector('#dynamicSplitRows .split-amt');
       if (box) box.focus();
@@ -4104,7 +4318,14 @@ window.addEventListener('storage', e => {
       return r ? Math.abs(Number(r.amount)) : '';
     }
 
+    // Not while the month is still loading: the bills list is empty then, so every bill would be dropped from the new month.
+    function newMonthNotReady() {
+      if (!needMonth()) return true;
+      if (state.loading) { showToast('Still loading your sheet. Try again in a moment.', { kind: 'info' }); return true; }
+      return false;
+    }
     function openNewMonthModal() {
+      if (newMonthNotReady()) return;
       nmOpened++;
       ['nmPaycheck', 'nmSavings'].forEach(clearFieldError);
       document.getElementById('nmName').value = getNextMonthName(activeMonth);
@@ -4127,7 +4348,7 @@ window.addEventListener('storage', e => {
       const listEl = document.getElementById('roBudgetChecklist');
       const bills = state.budgets.filter(b => !b.pending);
       // Drawn again only when the bills changed (a bill finishing its save while the sheet is open), so a tap isn't lost.
-      const sig = JSON.stringify(bills.map(b => [b.row, b.name, b.isRecurring, b.originalBudget, b.amount]));
+      const sig = JSON.stringify([pubOn, bills.map(b => [b.row, b.name, b.isRecurring, b.originalBudget, b.amount])]);
       if (ticks && listEl.dataset.sig === sig) return;
       listEl.dataset.sig = sig;
       listEl.innerHTML = bills.map(b => {
@@ -4215,11 +4436,12 @@ window.addEventListener('storage', e => {
 
     async function confirmStartNewMonth() {
       if (nmBusy) return;
+      if (newMonthNotReady()) return;
       if (apiInflight) {
         const opened = nmOpened;
         setNewMonthBusy(true);
         try { await savesSettled(); } finally { setNewMonthBusy(false); }
-        if (opened !== nmOpened || document.getElementById('newMonthModal').classList.contains('hidden')) return;
+        if (opened !== nmOpened || document.getElementById('newMonthModal').classList.contains('hidden') || newMonthNotReady()) return;   // (the screen may have gone back to loading meanwhile)
       }
       // Read only now: the boxes may have changed while waiting.
       const newMonthName = document.getElementById('nmName').value.trim();
@@ -4405,6 +4627,7 @@ window.addEventListener('storage', e => {
       switchMonth: el => switchMonth(el.value),
       toggleMenu: () => toggleMenu(),
       closeMenu: () => closeMenu(),
+      togglePub: () => togglePub(),
       menuNewMonth: () => { closeMenu(); openNewMonthModal(); },
       jumpToSection: el => jumpToSection(el.dataset.arg),
       setView: el => setView(el.dataset.arg),
@@ -4476,6 +4699,9 @@ window.addEventListener('storage', e => {
       closeWhoList: () => closeWhoList(),
       whoListBack: () => showWhoStep(false),   // (the step's choices are left as they were before it opened)
       pickWho: el => pickWho(el.dataset.arg),
+      whoLeftTap: () => whoLeftTap(),
+      onPersonalInput: () => updateSplitSummary(),
+      clearPersonalAmounts: () => { clearPersonalAmounts(); updateSplitSummary(); },
       pickIOwePerson: el => pickIOwePerson(el.dataset.person),
       pickIOweShare: el => pickIOweShare(el.dataset.arg),
       doneIOwe: () => doneIOwe(),

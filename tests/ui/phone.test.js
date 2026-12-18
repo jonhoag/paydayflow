@@ -203,9 +203,9 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     assert.strictEqual(await owedCount(page), 24);
   });
 
-  await step('owed header: just the total, no count; the tabs say "Still owed" / "Paid back" with no counts', async () => {
+  await step('owed header: the total "owed to you", no count; the tabs say "Still owed" / "Paid back" with no counts', async () => {
     const total = await page.evaluate(() => fmtGBP(state.checking.filter(r => r.need).reduce((a, r) => a + r.amount, 0)));
-    assert.strictEqual((await page.textContent('#sec_pending h2 + span')).trim(), total);
+    assert.strictEqual((await page.textContent('#sec_pending h2 + span')).trim(), total + ' owed to you');
     assert.strictEqual((await page.textContent('#pill_pending')).trim(), 'Still owed');
     assert.strictEqual((await page.textContent('#pill_settled')).trim(), 'Paid back');
   });

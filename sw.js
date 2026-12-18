@@ -8,11 +8,11 @@ const CACHE_NAME = 'paydayflow-v6';
 // changes this list, and so this file, which is how each device picks up a new version.
 const SITE_HASHES = {
   // <site-hashes>
-  '/': '3dd5750dfc741c6eab9e4579cd40a1695a40d7f0a589c5e8aa704f7626ba8919',
+  '/': '233333cd255203e7c4aedc95c60a5e298db650c1b8464edb35980803f3d0f1c9',
   '/guard.js': 'f8d4ca9cba1a71963b8f19262e9381ba7743f9a1f8c397ee3cb776437517a7cc',
-  '/net.js': 'bee7223bd3d4c70307ad018d6c46b82ac864ecc0cab73ebe532260a50b0a5bcc',
-  '/app.js': '7b399ac1d7bc44fbe3718e7df75e5497ead49706845e58a0978117b6736145ab',
-  '/tailwind.css': '5c3fa49af989c2fce02a286a7921a3a918822d0a135d33e590aceb5a17ae43be',
+  '/net.js': 'a8d874ca45fcce487d1f98755e2d674df0c567ff9922506722cf6f3ba3c5ea30',
+  '/app.js': '89770712bf425473aecfc88656e6d7232b2b8dffa442ea3a2019de4be5e5f316',
+  '/tailwind.css': 'ab19037de7572bf46d2b54a4e7aa72e72d8f264310fd50ee0da8c7f3c91db2e5',
   '/manifest.json': 'f41e3736fbec8f5861c2d60e992c5b8133e1d06a9afdf527bf753728abb69784',
   '/icons/icon-192.png': '4d5d98ee6b7399e36c0608ae5214ef8bb0b2b5b6f93f0b2b78a0232a4f615da6',
   '/icons/icon-512.png': 'd0b21f1d59491bc8c691ca4e4a5a7e7323f2abe2c27ccee2bfa44bcfb631e918',

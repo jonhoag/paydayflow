@@ -261,23 +261,32 @@ function handleSaveError(what, err, month = activeMonth) {
 
 // A change shown straight away, before the sheet has it. `change()` updates `state` and returns how to undo that
 // (or nothing); `send()` makes the request. If the save fails, other than 'saved' (it is in the sheet), the change
-// is undone on screen and in the saved copy before the sheet is fetched afresh, so a fetch that fails too
-// (offline) can't leave it there; unless the sheet's figures or another month have replaced the screen since.
+// is undone before the sheet is fetched afresh, so a fetch that fails too (offline) can't leave it there. On screen
+// that is `undo()`. If the screen has moved on (another month, or this month read back from its copy), undo() is not
+// called, as its closures may touch whatever `state` is now: the month's saved copy is put back to how it was before
+// the change instead, provided nothing else has replaced it since.
 // Resolves true once the change is in the sheet, false if it isn't.
 function mutate(what, change, send, onReply = applyServerState) {
-  const month = activeMonth, shown = state;
+  const month = activeMonth, shown = state, before = JSON.stringify(shown);
   const undo = change();
   savePhoneCache(month, state);
+  const written = lsGet(CACHE_PREFIX + month);   // the copy as written just now
   renderAll();
   return send().then(s => {
     try { onReply(s); } catch (e) { console.error('after the save:', e); }
     return true;
   }, err => {
     const saved = failureKind(err) === 'saved';
-    if (!saved && undo && state === shown && activeMonth === month) {
-      undo();
-      renderAll();
-      savePhoneCache(month, state);
+    if (!saved && undo) {
+      if (state === shown && activeMonth === month) {
+        undo();
+        renderAll();
+        savePhoneCache(month, state);
+      } else if (written !== null && lsGet(CACHE_PREFIX + month) === written) {
+        savePhoneCache(month, JSON.parse(before), false);
+        // Back on this month meanwhile: the screen was built from the copy that held the change.
+        if (activeMonth === month && loadPhoneCache(month)) renderAll();
+      }
     }
     handleSaveError(what, err, month);
     return saved;

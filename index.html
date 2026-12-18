@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <!-- Styles are pre-built into tailwind.css (see build-css.js); the service worker keeps a copy for offline use. -->
-  <link rel="stylesheet" href="tailwind.css?v=5c3fa49af9">
+  <link rel="stylesheet" href="tailwind.css?v=ab19037de7">
   <style>
     /* Inter, served from this site (SIL Open Font License: fonts/OFL.txt): one variable file per set of characters,
        fetched only when the page uses them. Text shows in the fallback font until it arrives. */
@@ -33,6 +33,10 @@
     .sidebar { background: #FFFFFF; color: #0F172A; }
     .dark .sidebar { background: #1E2631; color: #F8FAFC; }
     /* Big balances shrink a little on narrow phones instead of running into each other. */
+    /* Pub mode (class on <html>): money boxes the app filled in show dots; the one being typed in shows its figure. */
+    .pub input[inputmode="decimal"]:not(:focus) { -webkit-text-security: disc; }
+    /* Firefox has no -webkit-text-security: the figure is hidden by colour instead. */
+    @supports not (-webkit-text-security: disc) { .pub input[inputmode="decimal"]:not(:focus) { color: transparent; text-shadow: none; } }
     .kpi-figure { font-size: clamp(16px, 4.6vw, 20px); }
     /* Dark mode: scrollbars in the app's own greys (slate-600 on clear), not the browser's bright default. */
     .dark { scrollbar-color: #475569 transparent; }
@@ -219,6 +223,9 @@
     </div>
 
     <div class="space-y-2 pt-4 border-t border-slate-200 dark:border-slate-700/70">
+      <button data-action="togglePub" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+        <span id="pubSideIcon"><span data-icon="eye_off" data-class="w-3.5 h-3.5"></span></span><span id="pubSideLabel">Hide figures</span>
+      </button>
       <button id="sidePasskeyBtn" data-action="openPasskeyModal" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
         <span data-icon="fingerprint" data-class="w-3.5 h-3.5"></span> Fingerprint sign-in
       </button>
@@ -260,6 +267,10 @@
             <span data-icon="more" data-class="w-5 h-5"></span>
           </button>
           <div id="menuPanel" class="hidden absolute right-0 mt-2 w-60 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-40 text-sm">
+            <button data-action="togglePub" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+              <span id="pubMenuIcon"><span data-icon="eye_off" data-class="w-4 h-4"></span></span>
+              <span id="pubMenuLabel" class="flex-1">Hide figures</span>
+            </button>
             <button data-action="cycleTheme" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <span id="themeMenuIcon"><span data-icon="contrast" data-class="w-4 h-4"></span></span>
               <span class="flex-1">Theme</span>
@@ -643,14 +654,56 @@
            moves into the Edit sheet while that is open (placeWho), so Add and Edit share it. -->
       <div id="whoBlock" class="space-y-2.5">
         <div>
-          <p id="lblWho" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Who's Paying?</p>
+          <p id="lblWho" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Who's paying?</p>
           <button type="button" id="whoRow" data-action="openWhoList" aria-haspopup="dialog" aria-describedby="lblWho"
                   class="w-full min-h-[52px] flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-left">
             <span id="whoMain" class="text-sm font-semibold whitespace-nowrap text-slate-900 dark:text-white">Just me</span>
             <span id="whoSub" class="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400"></span>
             <span id="whoRight" class="shrink-0 ml-auto inline-flex items-center text-xs font-semibold"></span>
           </button>
+          <!-- The Add sheet's own look (placeWho): Just me | Half with <name> | Other... Other opens the same list. The
+               buttons are drawn by renderWhoAdd; the grid is auto / 1fr / auto so each takes the room its words need. -->
+          <div id="whoSeg" role="radiogroup" aria-labelledby="lblWho" class="hidden grid gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+            <button type="button" role="radio" id="whoSeg_me" data-action="pickWho" data-arg="100_me" class="px-2.5 whitespace-nowrap"></button>
+            <button type="button" role="radio" id="whoSeg_half" data-action="pickWho" data-arg="half" class="px-2.5 whitespace-nowrap"></button>
+            <button type="button" role="radio" id="whoSeg_other" data-action="openWhoList" aria-haspopup="dialog" class="px-2.5 whitespace-nowrap">Other…</button>
+          </div>
           <p id="whoNote" class="hidden mt-1.5 text-xs leading-snug"></p>
+        </div>
+
+        <!-- Add sheet only, under the control: on the left the way back to the list ("Split with Robin ›") or, under Half,
+             "Personal items"; on the right the "Add £X to Owed" tick. One 44px line. -->
+        <div id="whoLine" class="hidden flex items-center justify-between gap-3 -my-1.5">
+          <button type="button" id="whoLeft" data-action="whoLeftTap" class="min-w-0 min-h-[44px] inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200"><span id="whoLeftText" class="truncate"></span><span id="whoLeftIcon" class="shrink-0 inline-flex"></span></button>
+          <div id="needToggleWrap" class="hidden shrink-0"><label class="min-h-[44px] flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-300 cursor-pointer font-medium whitespace-nowrap">
+            <input id="chkNeed" type="checkbox" checked class="w-5 h-5 rounded accent-emerald-500" />
+            <span id="needText">Add to Owed</span>
+          </label></div>
+        </div>
+
+        <!-- Personal items (Half only): what is only yours / only theirs comes off before the rest is halved. Nothing extra
+             is saved: the spend saves their share, as a custom split does. -->
+        <div id="personalBox" class="hidden bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="personalMine" class="block mb-1 text-slate-500 dark:text-slate-400">Only mine</label>
+              <div class="relative"><span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 tabular-nums">£</span>
+                <input id="personalMine" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" data-input="onPersonalInput"
+                       class="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-6 pr-2 text-sm tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" /></div>
+            </div>
+            <div>
+              <label for="personalTheirs" id="personalTheirsLbl" class="block mb-1 text-slate-500 dark:text-slate-400 truncate">Only theirs</label>
+              <div class="relative"><span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 tabular-nums">£</span>
+                <input id="personalTheirs" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" data-input="onPersonalInput"
+                       class="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-6 pr-2 text-sm tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" /></div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
+            <p id="personalShared" class="min-w-0"></p>
+            <button type="button" data-action="clearPersonalAmounts" class="hit hit-36 shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">Clear</button>
+          </div>
+          <p id="personalYours" class="text-slate-500 dark:text-slate-400"></p>
+          <p id="personalErr" class="hidden text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
 
         <!-- DYNAMIC MULTI-PERSON / GROUP SPLIT DRAWER -->
@@ -676,15 +729,6 @@
           <!-- Dynamic Rows Container -->
           <div id="dynamicSplitRows" class="space-y-1.5 pt-1"></div>
           <p id="dynamicSplitRowsErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
-        </div>
-
-        <!-- Only when someone else is in it, and only on Add (an edit always puts new shares in Owed). The label is the
-             whole 44px tap area itself: one drawn over the group box above would take its taps. -->
-        <div id="needToggleWrap" class="hidden flex justify-end -my-1.5">
-          <label class="min-h-[44px] flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-300 cursor-pointer font-medium">
-            <input id="chkNeed" type="checkbox" checked class="rounded text-emerald-500" />
-            <span>Add to "Owed"</span>
-          </label>
         </div>
       </div>
 
@@ -964,7 +1008,7 @@
 
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
-  <script src="net.js?v=bee7223bd3"></script>
-  <script src="app.js?v=7b399ac1d7"></script>
+  <script src="net.js?v=a8d874ca45"></script>
+  <script src="app.js?v=89770712bf"></script>
 </body>
 </html>
