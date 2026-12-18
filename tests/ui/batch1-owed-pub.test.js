@@ -17,19 +17,23 @@ const stamp = day => new Date(year, 11, day, 12, 0).getTime();
 const label = day => DAYS[new Date(year, 11, day).getDay()] + ' ' + day + ' Dec';
 
 // Every figure still showing, anywhere on screen: the text of each visible element, plus the words a screen reader reads
-// (aria-label, title, alt). The boxes you type in are left out (their value is not text). A "figure" is
+// (aria-label, title, alt), chart text included. A box's value is not text: boxLeaks looks at those. A "figure" is
 // £ then a digit, or digits with pence ("12.40").
 const LEAK = /£\s*\d|\d[\d,]*\.\d\d\b/;
 const leaks = page => page.evaluate(re => {
   const rx = new RegExp(re), out = [];
   const shown = el => el.checkVisibility ? el.checkVisibility({ checkVisibilityCSS: true }) : el.getClientRects().length > 0;
   for (const el of document.body.querySelectorAll('*')) {
-    if (el.closest('script, style, template, svg') || !shown(el)) continue;
+    if (el.closest('script, style, template') || !shown(el)) continue;
     for (const n of el.childNodes) if (n.nodeType === 3 && rx.test(n.textContent)) out.push(el.tagName + '#' + el.id + ': ' + n.textContent.trim().slice(0, 40));
     for (const a of ['aria-label', 'title', 'alt']) if (el.hasAttribute(a) && rx.test(el.getAttribute(a))) out.push(el.tagName + '#' + el.id + '[' + a + ']: ' + el.getAttribute(a).slice(0, 40));
   }
   return out;
 }, LEAK.source);
+// Money boxes with a figure in them that are neither dotted out nor being typed in (Pub mode hides them by CSS).
+const boxLeaks = page => page.evaluate(() => [...document.querySelectorAll('input[inputmode="decimal"]')]
+  .filter(el => el.getClientRects().length && /\d/.test(el.value) && el !== document.activeElement && getComputedStyle(el).webkitTextSecurity !== 'disc')
+  .map(el => el.id || el.className));
 // Six made-up months of Year summaries on the page, the Year view showing.
 const SEED_YEAR = () => {
   const cats = { Groceries: [300, 160], 'Eating out': [120, 70] };
@@ -181,10 +185,10 @@ uiSuite(async ({ open, step, errors }) => {
     'Spending, this month (mine)': async () => { await page.evaluate(() => { setView('home'); setSpendTab('month'); setSpendView('mine'); openSpendModal(); }); },
     'Spending, this month (total)': async () => { await page.evaluate(() => { setSpendView('total'); }); },
     'Spending, year': async () => { await page.evaluate(SEED_YEAR); },
-    'Add sheet (with an amount typed)': async () => { await page.evaluate(() => { closeSpendModal(); openAddModal(); document.activeElement.blur(); }); await page.fill('#inpAmount', '40'); await page.fill('#inpMerchant', 'Grocer'); await page.evaluate(() => selectSplit('half')); },
+    'Add sheet (with an amount typed)': async () => { await page.evaluate(() => { closeSpendModal(); openAddModal(); document.activeElement.blur(); }); await page.fill('#inpAmount', '40'); await page.fill('#inpMerchant', 'Grocer'); await page.evaluate(() => selectSplit('half')); await page.click('#whoLeft'); await page.fill('#personalMine', '5'); },
     'Who is paying list': async () => { await page.evaluate(() => openWhoList()); },
-    'I owe step': async () => { await page.evaluate(() => { document.getElementById('whoListModal').classList.add('hidden'); selectSplit('iowe'); }); },
-    'Edit sheet': async () => { await page.evaluate(() => { closeAddModal(); const r = state.amex.find(x => !x.pending && x.amount < 0); openEditTxModal('amex', r.row, r.desc, r.amount); }); },
+    'I owe step (Someone paid for me)': async () => { await page.evaluate(() => { closeWhoList(); closeAddModal(); openAddModal(); document.activeElement.blur(); }); await page.fill('#inpAmount', '40'); await page.evaluate(() => openWhoList()); await page.click('#whoListRows [data-arg="iowe"]'); },
+    'Edit sheet': async () => { await page.evaluate(() => { closeWhoList(); closeAddModal(); const r = state.amex.find(x => !x.pending && x.amount < 0); openEditTxModal('amex', r.row, r.desc, r.amount); }); },
     'Pay off a card': async () => { await page.evaluate(() => { closeEditTxModal(); openPayCard('amex'); }); },
     'Bill form': async () => { await page.evaluate(() => { closePayModal(); const b = state.budgets.find(x => !x.pending); openBudgetForm(b.row, b.name, b.amount, b.isRecurring, 0); }); },
     'Start new month': async () => { await page.evaluate(() => { closeBudgetForm(); openNewMonthModal(); }); },
@@ -205,7 +209,7 @@ uiSuite(async ({ open, step, errors }) => {
     for (const [name, go] of Object.entries(screens)) {
       await go();
       await page.waitForTimeout(60);
-      const l = await leaks(page);
+      const l = (await leaks(page)).concat((await boxLeaks(page)).map(x => 'box ' + x));
       if (l.length) found[name] = l.slice(0, 4);
       if (SHOTS && name === 'Home') await page.screenshot({ path: SHOTS + '/pub-home-411.png' });
     }
@@ -234,6 +238,67 @@ uiSuite(async ({ open, step, errors }) => {
     await screens['Edit sheet']();
     assert.ok(/^\d+(\.\d+)?$/.test(await page.inputValue('#editTxAmt')), 'the edit box keeps its number');
     await closeAll();
+  });
+
+  await step('money boxes the app filled in show dots (Edit amount, bill form, new month, pay-card part amount, group shares); the box you type in shows its figure', async () => {
+    const dots = id => page.evaluate(i => getComputedStyle(document.getElementById(i)).webkitTextSecurity, id);
+    await screens['Edit sheet']();
+    await page.evaluate(() => document.activeElement.blur());
+    assert.strictEqual(await dots('editTxAmt'), 'disc', 'Edit amount is readable');
+    await page.focus('#editTxAmt');
+    assert.strictEqual(await dots('editTxAmt'), 'none', 'the box in use should show its figure');
+    await page.evaluate(() => closeEditTxModal());
+    await screens['Bill form']();
+    await page.evaluate(() => document.activeElement.blur());
+    assert.strictEqual(await dots('inpBudAmt'), 'disc', 'bill amount is readable');
+    await page.evaluate(() => closeBudgetForm());
+    await screens['Start new month']();
+    assert.deepStrictEqual([await dots('nmPaycheck'), await dots('nmSavings')], ['disc', 'disc'], 'paycheck/savings readable');
+    await page.evaluate(() => closeNewMonthModal());
+    await page.evaluate(() => { openPayCard('amex'); payWhole = false; renderPaySheet(); document.getElementById('payAmount').value = '12.50'; document.activeElement.blur(); });
+    assert.strictEqual(await dots('payAmount'), 'disc', 'pay-card amount is readable');
+    await page.evaluate(() => closePayModal());
+    await page.evaluate(() => { openAddModal(); document.activeElement.blur(); selectSplit('custom'); customSplitEntries.length = 0; });
+    await page.fill('#inpAmount', '30');
+    await page.evaluate(() => { document.activeElement.blur(); togglePersonChip('kim'); });
+    assert.ok(await page.evaluate(() => !!document.querySelector('#dynamicSplitRows .split-amt').value), 'the share box should be filled in');
+    assert.strictEqual(await page.evaluate(() => getComputedStyle(document.querySelector('#dynamicSplitRows .split-amt')).webkitTextSecurity), 'disc');
+    await page.evaluate(() => closeAddModal());
+  });
+
+  await step('a switch-off with sheets open redraws them: Add/Edit figures, the Who list, the pay sheet, the new-month sheet (its bill ticks kept)', async () => {
+    const seen = () => page.evaluate(() => ['needText', 'whoLeftText'].map(id => document.getElementById(id).textContent).join(' | '));
+    await page.evaluate(() => { closeWhoList(); closeAddModal(); openAddModal(); document.activeElement.blur(); });
+    await page.fill('#inpAmount', '40');
+    await page.evaluate(() => selectSplit('half'));
+    assert.ok(/£•••/.test(await seen()), await seen());
+    await page.evaluate(() => setPub(false));
+    assert.ok(/Add £20.00 to Owed/.test(await seen()) && !/•/.test(await seen()), 'Add sheet still masked: ' + await seen());
+    await page.evaluate(() => setPub(true)); assert.ok(/£•••/.test(await seen()));
+    await page.evaluate(() => openWhoList());
+    await page.evaluate(() => setPub(false));
+    assert.ok((await page.textContent('#whoListRows')).includes('£20.00') && !(await page.textContent('#whoListRows')).includes('•'), 'the Who list was not redrawn');
+    await page.evaluate(() => { setPub(true); });
+    await page.click('#whoListRows [data-arg="iowe"]');
+    await page.evaluate(() => setPub(false));
+    assert.ok((await page.textContent('#lblIOweShare')).includes('£40.00'), 'the I-owe step was not redrawn');
+    await page.evaluate(() => { setPub(true); closeWhoList(); closeAddModal(); openPayCard('amex'); });
+    await page.evaluate(() => setPub(false));
+    assert.ok(!(await page.textContent('#payWholeAmt')).includes('•'), 'the pay sheet was not redrawn');
+    await page.evaluate(() => { closePayModal(); setPub(true); openNewMonthModal(); });
+    const tick = await page.evaluate(() => { const c = document.querySelector('.ro-bud-chk'); c.checked = !c.checked; return c.checked; });
+    await page.evaluate(() => setPub(false));
+    assert.strictEqual(await page.evaluate(() => document.querySelector('.ro-bud-chk').checked), tick, 'a bill tick was reset');
+    assert.ok(!(await page.textContent('#roBudgetChecklist')).includes('•'), 'the bill list was not redrawn');
+    await page.evaluate(() => { closeNewMonthModal(); setPub(true); });
+  });
+
+  await step('a toast written while figures were hidden goes when they come back (it cannot show the real figure)', async () => {
+    await page.evaluate(() => { closeToast(); showToast('Paid ' + fmtGBP(12.5), { kind: 'info' }); });
+    assert.deepStrictEqual(await toastParts(page), ['Paid £•••', null]);
+    await page.evaluate(() => setPub(false));
+    assert.ok(await page.evaluate(() => document.getElementById('toast').classList.contains('hidden')), 'a masked toast stayed');
+    await page.evaluate(() => setPub(true));
   });
 
   await step('a toast already showing when Pub mode goes on is hidden at once (the Undo stays)', async () => {

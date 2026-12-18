@@ -1279,7 +1279,7 @@ window.addEventListener('storage', e => {
     // Only in memory: never saved, so a reload or a fresh open starts with it off, and it switches itself off if the page
     // has been hidden for over an hour (an installed app can be kept alive for hours). Every figure the page draws comes
     // through fmtGBP / fmtGBP0 (and Year's table, `whole`), which show PUB_MASK while it is on; toasts are masked as they
-    // are drawn. Not hidden: the amount box you type in (your own input) and what the Send message carries.
+    // are drawn. Money boxes show dots unless you are typing in them (a class on <html>). Not hidden: the box in use and what the Send message carries.
     const PUB_AWAY_MS = 60 * 60 * 1000;
     let pubHiddenAt = 0;
     const maskMoney = text => String(text).replace(/£\s?\d[\d,]*(?:\.\d+)?/g, PUB_MASK);
@@ -1292,17 +1292,24 @@ window.addEventListener('storage', e => {
         if (lEl) lEl.textContent = label;
       });
     }
-    // Everything drawn from state is drawn again; sheets that are open too (only a switch-off while one is open gets here).
+    // Everything drawn from state is drawn again, and every sheet that is open (a switch-off can come while one is). The
+    // class on <html> hides the figures the app wrote into boxes (CSS in index.html; the box being typed in stays clear).
     function setPub(on) {
       if (pubOn === on) return;
       pubOn = on;
       pubHiddenAt = 0;
+      document.documentElement.classList.toggle('pub', on);
       renderPubMenu();
       renderAll();
-      if (!document.getElementById('spendModal').classList.contains('hidden')) renderSpend();
+      if (sheetOpen('spendModal')) renderSpend();
       renderNotSent();
-      if (!document.getElementById('newMonthModal').classList.contains('hidden')) renderRollover();
-      if (toastShown) drawToast(toastShown, Math.max(toastShown.ends - Date.now(), 3000));
+      if (sheetOpen('newMonthModal')) { renderRollover(); renderRolloverChecklist(rolloverTicks()); }   // (the bill ticks kept)
+      if (sheetOpen('addModal') || sheetOpen('editTxModal')) updateSplitSummary();
+      if (sheetOpen('whoListModal')) { if (document.getElementById('iOweStep').classList.contains('hidden')) showWhoStep(false); else renderIOweStep(); }
+      if (sheetOpen('payModal')) renderPaySheet();
+      // A toast written while figures were hidden has no real figures to show again: it goes.
+      if (toastShown && !on && toastShown.msg.includes(PUB_MASK)) closeToast();
+      else if (toastShown) drawToast(toastShown, Math.max(toastShown.ends - Date.now(), 3000));
     }
     function togglePub() { closeMenu(); setPub(!pubOn); }
     document.addEventListener('visibilitychange', () => {
@@ -4336,7 +4343,7 @@ window.addEventListener('storage', e => {
       const listEl = document.getElementById('roBudgetChecklist');
       const bills = state.budgets.filter(b => !b.pending);
       // Drawn again only when the bills changed (a bill finishing its save while the sheet is open), so a tap isn't lost.
-      const sig = JSON.stringify(bills.map(b => [b.row, b.name, b.isRecurring, b.originalBudget, b.amount]));
+      const sig = JSON.stringify([pubOn, bills.map(b => [b.row, b.name, b.isRecurring, b.originalBudget, b.amount])]);
       if (ticks && listEl.dataset.sig === sig) return;
       listEl.dataset.sig = sig;
       listEl.innerHTML = bills.map(b => {
