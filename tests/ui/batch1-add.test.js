@@ -75,6 +75,19 @@ uiSuite(async ({ open, step }) => {
       const fit = await lineFits(page);
       assert.deepStrictEqual(fit, { height: 44, inside: true, oneLine: true, clipped: false, overlap: false }, JSON.stringify([fit, s.tick]));
     });
+    await step(`${w}px: Just me, then Half with shut figures already in the boxes: the line is measured with its chevron, nothing cut off`, async () => {
+      await page.evaluate(() => { QUICK_SPLIT = 'kim'; selectSplit('100_me'); });
+      await fillAdd(page, '2345.67', 'Big');
+      // Just me: the Personal line and the tick are hidden. Figures left in the boxes (set directly, as a redraw could meet them)
+      // must still be measured with the chevron and the line showing, or the text is cut off once Half unhides them.
+      await page.evaluate(() => { document.getElementById('personalMine').value = '1000'; });
+      assert.strictEqual(await page.evaluate(() => document.getElementById('whoLine').classList.contains('hidden')), true);
+      await page.evaluate(() => selectSplit('half'));
+      const s = await seg(page);
+      assert.strictEqual(s.left, w === 344 ? '£1,000.00 off' : 'Personal items · £1,000.00 off', JSON.stringify(s));
+      const fit = await lineFits(page);
+      assert.deepStrictEqual(fit, { height: 44, inside: true, oneLine: true, clipped: false, overlap: false }, JSON.stringify(fit));
+    });
     await page.context().close();
   }
 

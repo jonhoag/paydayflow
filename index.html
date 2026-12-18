@@ -35,6 +35,8 @@
     /* Big balances shrink a little on narrow phones instead of running into each other. */
     /* Pub mode (class on <html>): money boxes the app filled in show dots; the one being typed in shows its figure. */
     .pub input[inputmode="decimal"]:not(:focus) { -webkit-text-security: disc; }
+    /* Firefox has no -webkit-text-security: the figure is hidden by colour instead. */
+    @supports not (-webkit-text-security: disc) { .pub input[inputmode="decimal"]:not(:focus) { color: transparent; text-shadow: none; } }
     .kpi-figure { font-size: clamp(16px, 4.6vw, 20px); }
     /* Dark mode: scrollbars in the app's own greys (slate-600 on clear), not the browser's bright default. */
     .dark { scrollbar-color: #475569 transparent; }
@@ -1006,7 +1008,7 @@
 
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
-  <script src="net.js?v=2a8b975456"></script>
-  <script src="app.js?v=392ba9e22f"></script>
+  <script src="net.js?v=a8d874ca45"></script>
+  <script src="app.js?v=89770712bf"></script>
 </body>
 </html>

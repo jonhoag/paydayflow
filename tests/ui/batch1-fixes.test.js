@@ -66,11 +66,11 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       const m = 'August Payday 2026';
       MOCK.dbs[m] = JSON.parse(JSON.stringify(MOCK.db2));
       state.availableMonths = ['November Payday 2026', m].filter((x, i, a) => a.indexOf(x) === i);
-      yearAsked = false; yearRows = null; yearFillTried.clear(); openSpendModal(); setSpendTab('year');
+      yearAsked = false; yearRows = null; yearFillTries.clear(); openSpendModal(); setSpendTab('year');
     });
     await idle();
     // The fill's save failed: the month is not in the view and counts as tried.
-    await page.evaluate(() => { yearRows = yearRows.filter(r => r.month !== 'August Payday 2026'); yearFillTried.add('August Payday 2026'); });
+    await page.evaluate(() => { yearRows = yearRows.filter(r => r.month !== 'August Payday 2026'); yearFillTries.set('August Payday 2026', 1); });
     const sent = (await calls(page, 'saveMonthSummary')).length;
     await page.evaluate(() => { closeSpendModal(); openSpendModal(); });
     await idle();
@@ -84,19 +84,38 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       let mode = 'resolve';
       window.sendMonthSummary = m => { tries.push(m); return mode === 'reject' ? Promise.reject(new Error('refused')) : Promise.resolve(); };
       const missing = 'August Payday 2026';
-      yearRows = yearRows.filter(x => x.month !== missing); yearFillTried.clear(); yearRetries = 0;
+      yearRows = yearRows.filter(x => x.month !== missing); yearFillTries.clear();
       const settle = () => new Promise(res => setTimeout(res, 60));
       const counts = [];
       for (let i = 0; i < 4; i++) { closeSpendModal(); openSpendModal(); await settle(); counts.push(tries.length); }
       // A rejected fill (e.g. the category read failing) clears the flag whatever happened.
-      mode = 'reject'; yearRetries = 0; yearFillTried.clear();
+      mode = 'reject'; yearFillTries.clear();
       closeSpendModal(); openSpendModal(); await settle();
       const stuck = yearFilling;
       window.sendMonthSummary = real; closeSpendModal();
       return { counts, stuck };
     });
-    assert.deepStrictEqual(r.counts, [1, 2, 2, 2], 'the retries were not capped at two: ' + JSON.stringify(r));
+    // (the first open is the month's first try; the next two are its retries; the cap is per month now)
+    assert.deepStrictEqual(r.counts, [1, 2, 3, 3], 'the retries were not capped at two: ' + JSON.stringify(r));
     assert.strictEqual(r.stuck, false, 'a failed fill left yearFilling on');
+  });
+
+  await step('G2-3: two missing months, the first refused: the second is still filled, and each month has its own retry count', async () => {
+    const r = await page.evaluate(async () => {
+      const real = window.sendMonthSummary, tried = [];
+      const a = 'August Payday 2026', b = 'September Payday 2026';
+      for (const m of [a, b]) MOCK.dbs[m] = JSON.parse(JSON.stringify(MOCK.db2));
+      state.availableMonths = [...new Set(state.availableMonths.concat([a, b]))];
+      yearRows = (yearRows || []).filter(x => x.month !== a && x.month !== b); yearFillTries.clear(); yearFilling = false;
+      // oldest first: a is sent before b; a is refused
+      window.sendMonthSummary = m => { tried.push(m); return m === a ? Promise.reject(new Error('refused')) : Promise.resolve(); };
+      fillYear();
+      await new Promise(res => setTimeout(res, 80));
+      window.sendMonthSummary = real;
+      return { tried, tries: [yearFillTries.get(a), yearFillTries.get(b)] };
+    });
+    assert.deepStrictEqual(r.tried, ['August Payday 2026', 'September Payday 2026'], JSON.stringify(r));
+    assert.deepStrictEqual(r.tries, [1, 1]);
   });
 
   await step('C7: a set-aside "I owe" says I owe, not Marcus', async () => {
@@ -143,6 +162,32 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     const r = await c8('back');
     assert.strictEqual(r.after, true, JSON.stringify(r));
     assert.strictEqual(r.onScreen, true, JSON.stringify(r));
+    dropExpectedSyncErrors(from);
+  });
+
+  await step('G2-5: the copy was never written (storage refused) and the screen moves on: a refused save writes nothing back', async () => {
+    const r = await page.evaluate(async () => {
+      const month = activeMonth, key = CACHE_PREFIX + month, b = state.budgets[0], row = b.row;
+      const realApi = window.apiCall, realRefresh = window.refreshFromSheet, realSet = Storage.prototype.setItem, savedState = state, savedCopy = localStorage.getItem(key);
+      let reject; window.refreshFromSheet = () => {};
+      window.apiCall = () => new Promise((_, rej) => { reject = rej; });
+      localStorage.removeItem(key);
+      Storage.prototype.setItem = function () { throw new Error('quota'); };
+      removeBudgetRow(row);
+      Storage.prototype.setItem = realSet;
+      const wrote = localStorage.getItem(key);
+      activeMonth = 'Elsewhere Payday 2031'; state = { ...emptyState(), activeMonth, budgets: [] };
+      reject(new Error('Invalid amount.'));
+      await new Promise(res => setTimeout(res, 50));
+      const after = localStorage.getItem(key);
+      window.apiCall = realApi; window.refreshFromSheet = realRefresh;
+      activeMonth = month; state = savedState;
+      if (savedCopy !== null) localStorage.setItem(key, savedCopy);
+      loadPhoneCache(month);
+      return { wrote, after };
+    });
+    assert.strictEqual(r.wrote, null, 'the write should have been refused: ' + JSON.stringify(r).slice(0, 80));
+    assert.strictEqual(r.after, null, 'a copy was written back that was never there');
     dropExpectedSyncErrors(from);
   });
 

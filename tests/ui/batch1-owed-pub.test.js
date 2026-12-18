@@ -4,6 +4,8 @@
 //
 //   node tests/ui/batch1-owed-pub.test.js   (or: node tests/run-all.js screens)
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const { uiSuite, desk, appSource, lineCounts, settles, toastParts } = require('../lib/ui');
 
 const folded = { viewport: { width: 411, height: 847 }, isMobile: true, hasTouch: true, colorScheme: 'dark', deviceScaleFactor: 2 };
@@ -31,8 +33,10 @@ const leaks = page => page.evaluate(re => {
   return out;
 }, LEAK.source);
 // Money boxes with a figure in them that are neither dotted out nor being typed in (Pub mode hides them by CSS).
-const boxLeaks = page => page.evaluate(() => [...document.querySelectorAll('input[inputmode="decimal"]')]
-  .filter(el => el.getClientRects().length && /\d/.test(el.value) && el !== document.activeElement && getComputedStyle(el).webkitTextSecurity !== 'disc')
+// Every visible input or box holding a money-looking value, whatever its inputmode (the CSS rule names inputmode="decimal",
+// so a money box without it would leak and a search on the same selector would not see it).
+const boxLeaks = page => page.evaluate(() => [...document.querySelectorAll('input, textarea')]
+  .filter(el => el.getClientRects().length && !/^(checkbox|radio|hidden)$/.test(el.type) && /^\s*£?\d[\d,]*(\.\d+)?\s*$/.test(el.value) && el !== document.activeElement && getComputedStyle(el).webkitTextSecurity !== 'disc')
   .map(el => el.id || el.className));
 // Six made-up months of Year summaries on the page, the Year view showing.
 const SEED_YEAR = () => {
@@ -243,19 +247,22 @@ uiSuite(async ({ open, step, errors }) => {
   await step('money boxes the app filled in show dots (Edit amount, bill form, new month, pay-card part amount, group shares); the box you type in shows its figure', async () => {
     const dots = id => page.evaluate(i => getComputedStyle(document.getElementById(i)).webkitTextSecurity, id);
     await screens['Edit sheet']();
-    await page.evaluate(() => document.activeElement.blur());
+    // Whatever the sheet focused on opening is the box being typed in: it shows its figure (by design), any other box is dotted.
+    const focusedAtOpen = await page.evaluate(() => document.activeElement.id);
+    assert.strictEqual(await dots('editTxAmt'), focusedAtOpen === 'editTxAmt' ? 'none' : 'disc', 'Edit amount: focus is on ' + focusedAtOpen);
+    await page.evaluate(() => document.getElementById('editTxAmt').blur());
     assert.strictEqual(await dots('editTxAmt'), 'disc', 'Edit amount is readable');
     await page.focus('#editTxAmt');
     assert.strictEqual(await dots('editTxAmt'), 'none', 'the box in use should show its figure');
     await page.evaluate(() => closeEditTxModal());
     await screens['Bill form']();
-    await page.evaluate(() => document.activeElement.blur());
+    await page.evaluate(() => document.getElementById('inpBudAmt').blur());
     assert.strictEqual(await dots('inpBudAmt'), 'disc', 'bill amount is readable');
     await page.evaluate(() => closeBudgetForm());
     await screens['Start new month']();
     assert.deepStrictEqual([await dots('nmPaycheck'), await dots('nmSavings')], ['disc', 'disc'], 'paycheck/savings readable');
     await page.evaluate(() => closeNewMonthModal());
-    await page.evaluate(() => { openPayCard('amex'); payWhole = false; renderPaySheet(); document.getElementById('payAmount').value = '12.50'; document.activeElement.blur(); });
+    await page.evaluate(() => { openPayCard('amex'); payWhole = false; renderPaySheet(); document.getElementById('payAmount').value = '12.50'; document.getElementById('payAmount').blur(); });
     assert.strictEqual(await dots('payAmount'), 'disc', 'pay-card amount is readable');
     await page.evaluate(() => closePayModal());
     await page.evaluate(() => { openAddModal(); document.activeElement.blur(); selectSplit('custom'); customSplitEntries.length = 0; });
@@ -275,6 +282,15 @@ uiSuite(async ({ open, step, errors }) => {
     await page.evaluate(() => setPub(false));
     assert.ok(/Add £20.00 to Owed/.test(await seen()) && !/•/.test(await seen()), 'Add sheet still masked: ' + await seen());
     await page.evaluate(() => setPub(true)); assert.ok(/£•••/.test(await seen()));
+    // the Edit sheet too (its summary line is drawn from the same figures)
+    await page.evaluate(() => { closeAddModal(); const r = state.amex.find(x => !x.pending && x.amount < 0); openEditTxModal('amex', r.row, r.desc, r.amount); selectSplit('half'); });
+    const editSeen = () => page.evaluate(() => document.getElementById('whoSub').textContent);
+    assert.ok(/£•••/.test(await editSeen()), 'Edit not masked: ' + await editSeen());
+    await page.evaluate(() => setPub(false));
+    assert.ok(/£\d/.test(await editSeen()) && !/•/.test(await editSeen()), 'Edit sheet not redrawn: ' + await editSeen());
+    await page.evaluate(() => { closeEditTxModal(); setPub(true); openAddModal(); document.activeElement.blur(); });
+    await page.fill('#inpAmount', '40');
+    await page.evaluate(() => selectSplit('half'));
     await page.evaluate(() => openWhoList());
     await page.evaluate(() => setPub(false));
     assert.ok((await page.textContent('#whoListRows')).includes('£20.00') && !(await page.textContent('#whoListRows')).includes('•'), 'the Who list was not redrawn');
@@ -299,6 +315,21 @@ uiSuite(async ({ open, step, errors }) => {
     await page.evaluate(() => setPub(false));
     assert.ok(await page.evaluate(() => document.getElementById('toast').classList.contains('hidden')), 'a masked toast stayed');
     await page.evaluate(() => setPub(true));
+  });
+
+  await step('a toast with an Undo, or an error, written while figures were hidden stays (still masked) when they come back', async () => {
+    await page.evaluate(() => { closeToast(); showToast('Deleted ' + fmtGBP(45), { kind: 'info', actionLabel: 'Undo', onAction() {}, duration: 9000, keep: true }); });
+    assert.deepStrictEqual(await toastParts(page), ['Deleted £•••', 'Undo']);
+    await page.evaluate(() => setPub(false));
+    assert.deepStrictEqual(await toastParts(page), ['Deleted £•••', 'Undo'], 'the Undo was lost by switching Pub mode off');
+    await page.evaluate(() => { closeToast(); setPub(true); showToast('Could not save ' + fmtGBP(45), { kind: 'error' }); setPub(false); });
+    assert.ok(await page.evaluate(() => !document.getElementById('toast').classList.contains('hidden')), 'an error toast was closed');
+    await page.evaluate(() => { closeToast(); setPub(true); });
+  });
+
+  await step('Firefox has no -webkit-text-security: the page hides the boxes by colour there (CSS fallback)', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
+    assert.ok(/@supports not \(-webkit-text-security: disc\) \{ \.pub input\[inputmode="decimal"\]:not\(:focus\) \{ color: transparent/.test(html), 'no fallback for browsers without -webkit-text-security');
   });
 
   await step('a toast already showing when Pub mode goes on is hidden at once (the Undo stays)', async () => {

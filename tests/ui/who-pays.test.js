@@ -85,6 +85,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await fillAdd('40', 'Refund', 'refund');
     let r = await row();
     assert.deepStrictEqual([r.main, r.tick], ['All mine', null]);
+    assert.strictEqual(await page.textContent('#lblWho'), 'Whose money is it?', 'the refund label (the row is hidden on Add, so read as text)');
     await page.click(WHO_OPEN);
     assert.deepStrictEqual(await list(), { open: true, title: 'Whose money is it?', rows: ['100_me*', 'half', 'all', 'custom', 'marcus'] });
     await page.click('#whoListRows [data-arg="half"]');

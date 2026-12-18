@@ -282,8 +282,8 @@ function mutate(what, change, send, onReply = applyServerState) {
         undo();
         renderAll();
         savePhoneCache(month, state);
-      } else if (lsGet(CACHE_PREFIX + month) === written) {
-        lsSet(CACHE_PREFIX + month, before);
+      } else if (written !== null && lsGet(CACHE_PREFIX + month) === written) {
+        savePhoneCache(month, JSON.parse(before), false);
         // Back on this month meanwhile: the screen was built from the copy that held the change.
         if (activeMonth === month && loadPhoneCache(month)) renderAll();
       }

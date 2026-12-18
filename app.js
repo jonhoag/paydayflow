@@ -1308,8 +1308,9 @@ window.addEventListener('storage', e => {
       if (sheetOpen('addModal') || sheetOpen('editTxModal')) updateSplitSummary();
       if (sheetOpen('whoListModal')) { if (document.getElementById('iOweStep').classList.contains('hidden')) showWhoStep(false); else renderIOweStep(); }
       if (sheetOpen('payModal')) renderPaySheet();
-      // A toast written while figures were hidden has no real figures to show again: it goes.
-      if (toastShown && !on && toastShown.msg.includes(PUB_MASK)) closeToast();
+      // A plain note written while figures were hidden has no real figures to show again: it goes. One with an action
+      // (Undo) or an error stays, still masked, so nothing the user can act on is lost by looking.
+      if (toastShown && !on && toastShown.msg.includes(PUB_MASK) && toastShown.opts.kind === 'info' && !toastShown.opts.actionLabel) closeToast();
       else if (toastShown) drawToast(toastShown, Math.max(toastShown.ends - Date.now(), 3000));
     }
     function togglePub() { closeMenu(); setPub(!pubOn); }
@@ -1715,9 +1716,8 @@ window.addEventListener('storage', e => {
     let yearRows = null;                       // [{ month, summary }] from the backend (or this device's copy); null: none yet
     let yearAsked = false, yearLoading = false, yearLoaded = false, yearFilling = false, yearFailed = false;
     const yearSavedHere = new Map();           // month -> summary saved from this device this session (newer than any read on its way)
-    let yearRetries = 0;                       // opens of Year that started a second try at failed months this session
-    const YEAR_RETRIES_MAX = 2;                // ...and no more than this, so a month that can never be filled isn't sent for on every open
-    const yearFillTried = new Set();           // months the fill has tried this session (one that fails isn't tried again till the next)
+    const YEAR_RETRIES_MAX = 2;                // a month that failed is tried again on this many later opens of Year at most, so one that can never be filled isn't sent for on every open
+    const yearFillTries = new Map();           // month -> how many times the fill has tried it this session
     let yearPeriod = 'last';                   // 'last' (the last 12 finished months) or a year, like '2026'
     let yearPickMonth = null, yearPickCat = null, yearTable = false;
     const yearResent = new Set();              // months sent again this session, so a mismatch can't repeat forever
@@ -1791,7 +1791,7 @@ window.addEventListener('storage', e => {
     function loadYear() {
       if (yearAsked) {
         // The read worked but a fill of a missing month failed: opening Year again is the promised retry.
-        if (yearLoaded && !yearFilling && yearRetries < YEAR_RETRIES_MAX) { yearFillTried.clear(); if (fillYear()) yearRetries++; }
+        if (yearLoaded && !yearFilling) fillYear(true);
         return;
       }
       yearAsked = yearLoading = true;
@@ -1813,17 +1813,17 @@ window.addEventListener('storage', e => {
     // Finished months the backend has no summary for (from before summaries were kept, or one that didn't arrive):
     // worked out and sent one at a time, oldest first (each lands in the view as it is saved). Once the summaries have
     // been read; tried again when the month list changes (applyServerState), but each month once a session.
-    // True if a fill was started.
-    function fillYear() {
+    // True if a fill was started. `retry` (opening Year again) also takes months that failed, up to YEAR_RETRIES_MAX more times each.
+    function fillYear(retry = false) {
       if (yearFilling || !yearLoaded || !yearRows) return false;
       const have = new Set(yearRows.map(r => r.month));
-      const missing = finishedMonths().filter(m => !have.has(m) && !yearFillTried.has(m)).slice(0, YEAR_FILL_MAX).reverse();
-      missing.forEach(m => yearFillTried.add(m));
+      const missing = finishedMonths().filter(m => !have.has(m) && (yearFillTries.get(m) || 0) < (retry ? 1 + YEAR_RETRIES_MAX : 1)).slice(0, YEAR_FILL_MAX).reverse();
+      missing.forEach(m => yearFillTries.set(m, (yearFillTries.get(m) || 0) + 1));
       if (!missing.length) return false;
       yearFilling = true;
       freshCategoryChoices()
-        .then(ov => missing.reduce((p, m) => p.then(() => sendMonthSummary(m, ov)), Promise.resolve()))
-        .catch(() => {})   // (whatever failed is tried again by a later open of Year, within the cap)
+        .then(ov => missing.reduce((p, m) => p.then(() => sendMonthSummary(m, ov)).catch(() => {}), Promise.resolve()))   // (one month failing doesn't stop the rest)
+        .catch(() => {})   // (a failed month is tried again by a later open of Year, within the cap)
         .then(() => { yearFilling = false; if (spendTab === 'year') renderSpend(); });
       return true;
     }
@@ -3570,14 +3570,15 @@ window.addEventListener('storage', e => {
       if (personal) lb.setAttribute('aria-expanded', String(personalOpen)); else lb.removeAttribute('aria-expanded');
       const leftText = document.getElementById('whoLeftText');
       leftText.textContent = left;
+      // The icon and the line go in first: they take room, and a hidden line can't be measured.
+      document.getElementById('whoLeftIcon').innerHTML = leftIcon;
+      document.getElementById('whoLine').classList.toggle('hidden', !left && !tick);
       // A big figure may not fit beside the tick on a narrow screen: "Personal · £X off", then just "£X off".
       if (left.includes(' · ')) {
         const tooWide = () => leftText.getClientRects().length && leftText.scrollWidth > leftText.clientWidth + 1;
         if (tooWide()) leftText.textContent = left.replace('Personal items', 'Personal');
         if (tooWide()) leftText.textContent = left.split(' · ')[1];
       }
-      document.getElementById('whoLeftIcon').innerHTML = leftIcon;
-      document.getElementById('whoLine').classList.toggle('hidden', !left && !tick);
       renderPersonal(gross);
     }
     function renderPersonal(gross) {
