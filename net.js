@@ -500,7 +500,8 @@ async function sendOutboxRound() {
           break;   // try again later
         }
         freshSends.delete(item.id);
-        setSpendAside(item, plainError(err));
+        // (an Undo of a delete that the server refuses can never succeed on a retry: the spend stays deleted)
+        setSpendAside(item, plainError(err) + (item.payload.restore ? ' The spend stays deleted.' : ''));
         refresh = true;
         continue;
       }
