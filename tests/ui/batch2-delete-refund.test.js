@@ -78,11 +78,11 @@ uiSuite(async ({ open, step: step0, errors, dropExpectedSyncErrors }) => {
     assert.deepStrictEqual(await rowsOf(), before, 'rows or save times differ after Undo');
   });
 
-  await step('Delete, share paid back: asks first (Cancel leaves everything), Delete anyway keeps her paid row and sends no share', async () => {
+  await step('Delete, share paid back: asks first (Cancel leaves everything), Delete anyway keeps her paid row (sent as "keep", for the server to check)', async () => {
     await dismissToast();
     await seed('Waitrose C', 74.6, kimHalf(74.6, 32.3));
     await setRow('kim Waitrose C', { need: false });
-    const spend = await row('amex', 'Waitrose C');
+    const spend = await row('amex', 'Waitrose C'), paidShare = await row('checking', 'kim Waitrose C');
     await openEdit('amex', 'Waitrose C');
     const sent = (await calls(page, 'deleteSpend')).length;
     await page.click('#editTxModal [data-action="deleteCurrentTx"]');
@@ -94,7 +94,8 @@ uiSuite(async ({ open, step: step0, errors, dropExpectedSyncErrors }) => {
     assert.deepStrictEqual([await sheetShown('deleteAskModal'), await sheetShown('editTxModal'), (await calls(page, 'deleteSpend')).length], [false, true, sent], 'Cancel should leave the Edit sheet open and send nothing');
     await page.click('#editTxModal [data-action="deleteCurrentTx"]');
     const p = await sendsAndSettles(page, 'deleteSpend', () => page.click('#btnDeleteAnyway'));
-    assert.deepStrictEqual(p, { sheetName: 'Test Payday 2026', acct: 'amex', row: spend.row, expect: { desc: 'Waitrose C', amount: -74.6 }, shares: [] });
+    assert.deepStrictEqual(p, { sheetName: 'Test Payday 2026', acct: 'amex', row: spend.row, expect: { desc: 'Waitrose C', amount: -74.6 },
+      shares: [{ acct: 'checking', row: paidShare.row, expect: { desc: 'kim Waitrose C', amount: 32.3, need: false }, how: 'keep' }] });
     assert.strictEqual(await row('amex', 'Waitrose C'), null);
     assert.strictEqual((await row('checking', 'kim Waitrose C')).need, false, 'her paid row must stay, still paid');
     assert.deepStrictEqual(await toast(), ['Deleted Waitrose C', 'Undo']);
@@ -155,6 +156,94 @@ uiSuite(async ({ open, step: step0, errors, dropExpectedSyncErrors }) => {
     await sync();
     assert.ok(await row('amex', 'Waitrose E') && await row('checking', 'kim Waitrose E'), 'rows are gone although the server refused');
     for (let i = errors.length - 1; i >= 0; i--) if (/the deletion error: .*changed on another device/s.test(errors[i])) errors.splice(i, 1);   // the page logs a refused save
+    await dismissToast();
+  });
+
+  await step('Delete when another device added a share meanwhile: the server refuses (STALE), nothing is lost, the new share shows after the refresh', async () => {
+    await seed('Waitrose V', 74.6, kimHalf(74.6, 32.3));
+    const spend = await row('amex', 'Waitrose V'), share = await row('checking', 'kim Waitrose V');
+    await openEdit('amex', 'Waitrose V');
+    // the other device: Lee's share added to the same spend (this page has not read it)
+    await page.evaluate(([row, shareRow]) => apiCall('editSpendSplit', { sheetName: activeMonth, oldAcct: 'amex', newAcct: 'amex', row, newDesc: 'Waitrose V', newAmount: -74.6, expect: { desc: 'Waitrose V', amount: -74.6 },
+      oldShares: [{ acct: 'checking', row: shareRow, expect: { desc: 'kim Waitrose V', amount: 32.3, need: true } }], splits: [{ person: 'kim', amount: 32.3, need: true }, { person: 'lee', amount: 5, need: true }], marcusShare: 0, markNeed: true }),
+    [spend.row, share.row]);
+    await page.waitForFunction(() => apiInflight === 0 && MOCK.calls.every(c => c.end));
+    await sendsAndSettles(page, 'deleteSpend', () => page.click('#editTxModal [data-action="deleteCurrentTx"]'));
+    await toastSays(page, /changed on another device/);
+    await sync();
+    assert.ok(await row('amex', 'Waitrose V') && await row('checking', 'kim Waitrose V') && await row('checking', 'lee Waitrose V'), 'a row was lost although the server refused');
+    for (let i = errors.length - 1; i >= 0; i--) if (/the deletion error: .*changed on another device/s.test(errors[i])) errors.splice(i, 1);
+    await dismissToast();
+  });
+
+  await step('the question and the toast mention extra / refund lines only while they are still owed, for any person, and also when no share stays', async () => {
+    await dismissToast();
+    await seed('Dinner X', 60, { splits: [{ person: 'kim', amount: 20, need: true }, { person: 'lee', amount: 10, need: true }] });
+    await setRow('kim Dinner X', { need: false });
+    await page.evaluate(() => { MOCK.db.checking.push({ row: 150, desc: 'kim Dinner X extra', amount: 2, need: false }); });   // an extra line already paid back: not "in Owed"
+    await sync();
+    await openEdit('amex', 'Dinner X');
+    await page.click('#editTxModal [data-action="deleteCurrentTx"]');
+    assert.strictEqual(await text('#deleteAskText'), "Kim has paid this back. Delete anyway? Kim's payback stays in Paid back.");
+    await page.click('#deleteAskModal [data-action="closeDeleteAsk"]');
+    await closeAll();
+    await page.evaluate(() => { MOCK.db.checking.push({ row: 151, desc: 'lee Dinner X extra', amount: 3, need: true }); });   // another person's, still owed
+    await sync();
+    await openEdit('amex', 'Dinner X');
+    await page.click('#editTxModal [data-action="deleteCurrentTx"]');
+    assert.strictEqual(await text('#deleteAskText'), "Kim has paid this back. Delete anyway? Kim's payback stays in Paid back. Its extra and refund lines stay in Owed.");
+    await page.click('#deleteAskModal [data-action="closeDeleteAsk"]');
+    await closeAll();
+    await seed('Dinner Y', 60, kimHalf(60, 20));
+    await page.evaluate(() => { MOCK.db.checking.push({ row: 152, desc: 'kim Dinner Y extra', amount: 2, need: true }); });
+    await sync();
+    await openEdit('amex', 'Dinner Y');
+    await sendsAndSettles(page, 'deleteSpend', () => page.click('#editTxModal [data-action="deleteCurrentTx"]'));
+    assert.deepStrictEqual(await toast(), ["Deleted Dinner Y and Kim's share. Its extra and refund lines stay in Owed", 'Undo']);
+    await dismissToast();
+  });
+
+  await step('Delete with a typed part payment above her share ("(paid 50)"): trimmed to her whole share, and Undo writes the words back as "(paid 50.00)"', async () => {
+    await seed('Waitrose W', 74.6, kimHalf(74.6, 32.3));
+    await setRow('kim Waitrose W', { desc: 'kim Waitrose W (paid 50)' });
+    const share = await row('checking', 'kim Waitrose W (paid 50)');
+    await openEdit('amex', 'Waitrose W');
+    await page.click('#editTxModal [data-action="deleteCurrentTx"]');
+    assert.strictEqual(await text('#deleteAskText'), "Kim has paid part of this back. Delete anyway? Kim's payback stays in Paid back.");
+    const p = await sendsAndSettles(page, 'deleteSpend', () => page.click('#btnDeleteAnyway'));
+    assert.deepStrictEqual(p.shares, [{ acct: 'checking', row: share.row, expect: { desc: 'kim Waitrose W (paid 50)', amount: 32.3, need: true }, how: 'trim' }]);
+    const trimmed = await row('checking', 'kim Waitrose W');
+    assert.deepStrictEqual([trimmed.amount, trimmed.need], [32.3, false], 'trimmed to more than her share');
+    const u = await sendsAndSettles(page, 'restoreSpend', () => page.click('#toastAction'));
+    assert.deepStrictEqual(u.untrim, [{ row: share.row, expect: { desc: 'kim Waitrose W', amount: 32.3, need: false }, back: { desc: 'kim Waitrose W (paid 50)', amount: 32.3 } }]);
+    const back = await row('checking', 'kim Waitrose W (paid 50.00)');
+    assert.deepStrictEqual([back && back.amount, back && back.need], [32.3, true]);
+  });
+
+  await step('Undo of a delete with a part-paid share: her row shows as saving (not in Owed to tick or pay) until saved; a refused restore puts it back trimmed and says the spend stays deleted', async () => {
+    await dismissToast();
+    await seed('Waitrose D2', 74.6, kimHalf(74.6, 32.3));
+    await setRow('kim Waitrose D2', { desc: 'kim Waitrose D2 (paid 20.00)' });
+    const from = errors.length;
+    await openEdit('amex', 'Waitrose D2');
+    await page.click('#editTxModal [data-action="deleteCurrentTx"]');
+    await sendsAndSettles(page, 'deleteSpend', () => page.click('#btnDeleteAnyway'));
+    await page.evaluate(() => { MOCK.failNext = 1; MOCK.nextLatencies = [800]; });
+    await page.click('#toastAction');
+    const during = await page.evaluate(() => {
+      const r = state.checking.find(x => x.desc === 'kim Waitrose D2 (paid 20.00)');
+      return { pending: !!r.pending, need: r.need, saved: owedLines(state).some(g => g.lines.some(l => /Waitrose D2/.test(l.desc))), shown: owedGroupsNow().some(g => g.lines.some(l => /Waitrose D2/.test(l.desc) && typeof l.row === 'string')) };
+    });
+    assert.deepStrictEqual(during, { pending: true, need: true, saved: false, shown: true }, 'the untrimmed row looks saved while the restore waits');
+    await toastSays(page, /Couldn't send Waitrose D2.*The spend stays deleted/s, 10000);
+    await page.waitForFunction(() => apiInflight === 0 && MOCK.calls.every(c => c.end));
+    await sync();
+    const now = await page.evaluate(() => { const r = state.checking.find(x => /^kim Waitrose D2/.test(x.desc) && !x.pending); return r && { desc: r.desc, amount: r.amount, need: !!r.need }; });
+    assert.deepStrictEqual(now, { desc: 'kim Waitrose D2', amount: 20, need: false }, 'her row is not back as the sheet has it');
+    assert.strictEqual(await row('amex', 'Waitrose D2'), null);
+    await page.evaluate(() => loadOutbox().forEach(x => removeSetAside(x.id)));   // Remove, as the toast offers
+    await sync();
+    dropExpectedSyncErrors(from);
     await dismissToast();
   });
 
@@ -234,6 +323,27 @@ uiSuite(async ({ open, step: step0, errors, dropExpectedSyncErrors }) => {
     await page.click('#whoListRows [data-arg="all"]');
     assert.strictEqual(await card(), null, 'who\'s paying was changed, so the share follows that, not this card');
     await closeAll();
+  });
+
+  await step('money in with a share (a refund passed on): no card when the amount changes (a refund\'s change is a new Refund)', async () => {
+    await page.evaluate(() => apiCall('addTransactionBundle', { sheetName: activeMonth, merchant: 'Refund Dress', grossAmount: 20, isRefund: true, account: 'amex', splits: [{ person: 'kim', amount: 5, need: true }], marcusShare: 0, markNeed: true, clientId: newClientId() }));
+    await sync();
+    assert.ok(await row('checking', 'kim Refund Dress'), 'the seed has no share');
+    await openEdit('amex', 'Refund Dress');
+    await typeAmount('25');
+    assert.strictEqual(await card(), null, 'the card shows on money in');
+    await closeAll();
+  });
+
+  await step('the amount falls below her share: her share is held at the new amount (never more than the spend), and the card says so', async () => {
+    await seed('Waitrose U', 74.6, kimHalf(74.6, 32.3));
+    await openEdit('amex', 'Waitrose U');
+    await typeAmount('10');
+    assert.deepStrictEqual(await card(), { head: 'Amount went down £64.60', l1: "Kim's share becomes £10.00", l2: '', button: 'Take off half −£32.30' });
+    assert.strictEqual((await whoRow()).sub, 'Kim owes £10.00');
+    const p = await saveEdit('editSpendSplit');
+    assert.deepStrictEqual([p.newAmount, p.splits], [-10, [{ person: 'kim', amount: 10, need: true }]]);
+    assert.strictEqual((await row('checking', 'kim Waitrose U')).amount, 10);
   });
 
   await step('after she paid in full: the card adds a line; Save sends editSpendLines (shares kept, one "extra" line), her paid row untouched', async () => {
@@ -388,6 +498,37 @@ uiSuite(async ({ open, step: step0, errors, dropExpectedSyncErrors }) => {
     p = await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnRefund'));
     assert.deepStrictEqual([p.splits, p.markNeed], [[{ person: 'kim', amount: 4, need: true }], true]);
     assert.strictEqual((await row('checking', 'kim Refund Waitrose P')).amount, -4);
+  });
+
+  await step('a refund of "Just Kim\'s" can\'t be more than what is left of her share after an earlier refund (£32.30 - £4.00)', async () => {
+    await refundOpen('amex', 'Waitrose P');
+    await page.fill('#refundAmt', '28.40');
+    await page.dispatchEvent('#refundAmt', 'input');
+    await page.click('#rfw_theirs');
+    const r = await refundNow();
+    assert.deepStrictEqual([r.result, r.disabled], ["That is more than Kim's £28.30 share", true]);
+    await page.fill('#refundAmt', '28.30');
+    await page.dispatchEvent('#refundAmt', 'input');
+    assert.strictEqual((await refundNow()).disabled, false);
+    await closeAll();
+  });
+
+  await step('a refund put on another card still counts against the spend (£50 on Barclays leaves £24.60 of £74.60)', async () => {
+    await seed('Waitrose CC', 74.6);
+    await refundOpen('amex', 'Waitrose CC');
+    await page.fill('#refundAmt', '50');
+    await page.dispatchEvent('#refundAmt', 'input');
+    await page.click('#rfx_barclays');
+    const p = await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnRefund'));
+    assert.deepStrictEqual([p.merchant, p.account, p.grossAmount], ['Refund Waitrose CC', 'barclays', 50]);
+    await refundOpen('amex', 'Waitrose CC');
+    await page.fill('#refundAmt', '30');
+    await page.dispatchEvent('#refundAmt', 'input');
+    assert.deepStrictEqual([(await refundNow()).result, (await refundNow()).disabled], ['Only £24.60 of this spend is left to refund.', true]);
+    await page.fill('#refundAmt', '24.60');
+    await page.dispatchEvent('#refundAmt', 'input');
+    assert.strictEqual((await refundNow()).disabled, false);
+    await closeAll();
   });
 
   await step('she had paid it back: the result says "You owe Kim £3.00 (they had paid this back)"', async () => {

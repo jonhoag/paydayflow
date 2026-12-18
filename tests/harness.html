@@ -297,6 +297,7 @@
     const paid = +Number(m[2]).toFixed(2);
     return paid > 0 ? { base: m[1].trim(), paid } : null;
   };
+  MOCK.partPaid = partPaid;   // (tests/private/mock-behaviour.test.js checks it against the backend's partPaid_)
   const withMarker = (base, paid) => paid > 0 ? `${base} (paid ${paid.toFixed(2)})` : base;
   const penniesOf = v => Math.round(Number(v) * 100);
   const MAX_SHARE_ROWS = 12, MAX_OWED_PAYMENT_ROWS = 60, MAX_TS_BACK = 2 + MAX_SHARE_ROWS;
@@ -328,6 +329,8 @@
     // Like the server: an optional clientId (fresh for each edit); a repeat of an edit already saved is ignored, before anything is looked at.
     if (repeatOfSaved(p)) return snapshot(d, n);
     const claimed = new Set(), e = planEdit(p, d, claimed);
+    // Extra / less lines are for a spend (money out, minus in the sheet), before and after: a refund's change is a new Refund.
+    if (lines && lines.length && !(e.newAmt < 0 && Number(e.it.amount) < 0)) throw new Error('Extra and less lines are for a spend, not money in.');
     const sent = Array.isArray(p.oldShares) ? p.oldShares : [];
     if (sent.length > 12) throw new Error('Too many shares.');
     const seen = [e.oldKey];
@@ -347,8 +350,11 @@
       if ((Array.isArray(p.splits) && p.splits.length) || Number(p.marcusShare) > 0) throw new Error('Kept shares come with no new split.');
       wanted = old.map(o => { o.taken = true; return { acct: o.acct, desc: o.desc, amount: o.amount, need: o.need, back: o.acct === 'marcus' ? SHARE_TS_BACK.marcus : /^savings\s/i.test(o.desc) ? SHARE_TS_BACK.savings : SHARE_TS_BACK.person + person++, from: o, keep: true }; });
     } else {
-      wanted = shareRows(e.newDesc, e.newAmt > 0 ? -1 : 1, readShares(p));
+      const shares = readShares(p);
+      wanted = shareRows(e.newDesc, e.newAmt > 0 ? -1 : 1, shares);
       if (wanted.length > 12) throw new Error('Too many shares.');
+      // The shares can't come to more than the spend (a share kept at £20 on a spend cut to £10 would owe more than was spent).
+      if (penniesOf(shares.mAmt) + shares.splits.reduce((t, sp) => t + penniesOf(sp.amount), 0) > Math.abs(penniesOf(e.newAmt))) throw new Error('The shares come to more than the spend.');
       if (wanted.length && e.newAmt === 0) throw new Error("A spend of £0 can't be split.");
       const take = (w, same) => {
         const o = old.find(x => !x.taken && x.acct === w.acct && (!same || (x.desc === w.desc && Math.abs(x.amount - w.amount) < 0.005)));
@@ -372,7 +378,7 @@
     });
     lineRows.forEach(l => putRow(d, 'checking', l.row, l.desc, l.amount, true, now));
     // Moved or not, the spend keeps its own save time (now if it has none); every share is stamped from it again.
-    const ts = timesOf(d), t = Number.isFinite(ts[e.oldKey]) ? ts[e.oldKey] : Date.now();
+    const ts = timesOf(d), t = Number.isFinite(ts[e.oldKey]) ? ts[e.oldKey] : now;
     cleared.forEach(o => { d[o.acct].splice(d[o.acct].indexOf(o.it), 1); delete ts[o.acct + '|' + o.row]; });
     delete ts[e.oldKey];
     ts[p.newAcct + '|' + e.targetRow] = t;
@@ -398,7 +404,8 @@
     // Like the server: editSpendSplit with the shares kept as they are, plus one owed Nationwide row per line ("<person> <description> extra" / "... less").
     editSpendLines: (p, d, n) => { const lines = readLines(p.lines); return editSplit({ ...p, keepShares: true }, d, n, lines); },
     // Like the server: a split spend and its shares gone in one save. Everything is checked first; a 'trim' share (part paid) becomes what has
-    // been paid (settled), a 'clear' share and the spend are emptied. No clientId: a repeat finds the rows gone or changed (STALE).
+    // been paid (at most the share, settled), a 'clear' share and the spend are emptied, a 'keep' share (settled) is only checked. A share
+    // stamped for the spend that was not sent is STALE. No clientId: a repeat finds the rows gone or changed (STALE).
     deleteSpend: (p, d, n) => {
       const rows = acctRows(d, p.acct), spendRow = txRow(d, p.row), spend = rows.find(r => r.row === spendRow);
       checkExpect(spend, p);
@@ -409,7 +416,7 @@
       const seen = [p.acct + '|' + spendRow];
       const shares = sent.map(sh => {
         if (!sh || !['checking', 'marcus'].includes(sh.acct)) throw new Error('Unknown account.');
-        if (sh.how !== 'clear' && sh.how !== 'trim') throw new Error('Unknown way to delete a share.');
+        if (sh.how !== 'clear' && sh.how !== 'trim' && sh.how !== 'keep') throw new Error('Unknown way to delete a share.');
         const r = txRow(d, sh.row), key = sh.acct + '|' + r;
         if (seen.includes(key)) throw new Error('A row was sent twice.');
         seen.push(key);
@@ -419,19 +426,34 @@
         if (sh.acct === 'checking' && need !== (sh.expect.need === true)) throw coded('STALE', STALE_ENTRY);
         return { acct: sh.acct, row: r, it, desc: String(it.desc).trim(), amount: Number(it.amount), need, how: sh.how };
       });
+      // A row stamped as one of the spend's shares (Marcus T-1, a "savings ..." row T-2, a person's row T-3-i) that the page did not send: STALE.
+      const ts = timesOf(d), T = ts[p.acct + '|' + spendRow];
+      if (Number.isFinite(T)) {
+        Object.keys(ts).forEach(key => {
+          const [a, r] = key.split('|'), gap = T - ts[key], row = Number(r);
+          if (seen.includes(key) || !Number.isInteger(gap) || gap < 1 || gap > 2 + MAX_SHARE_ROWS) return;
+          if (!((a === 'marcus' && gap === 1) || (a === 'checking' && gap >= 2))) return;
+          const it = d[a].find(x => x.row === row);
+          if (!it) return;
+          const desc = String(it.desc).trim(), words = desc.split(/\s+/), savings = /^savings\s/i.test(desc);
+          if (a === 'marcus' ? !!desc : gap === 2 ? savings : words.length > 1 && !savings) throw coded('STALE', STALE_ENTRY);
+        });
+      }
       const savingsCleared = shares.some(s => s.how === 'clear' && s.acct === 'checking' && /^savings\s/i.test(s.desc));
       shares.forEach(s => {
         const marker = s.acct === 'checking' ? partPaid(s.desc) : null;
-        if (s.how === 'clear') {
+        if (s.how === 'keep') {
+          if (s.need) throw coded('STALE', STALE_ENTRY);   // ticked as owed again since
+        } else if (s.how === 'clear') {
           if (s.acct === 'marcus') { if (!savingsCleared) throw new Error('A Marcus row goes only with its savings row.'); }
           else if (!s.need || marker) throw new Error("A share that has been paid, or part paid, can't be cleared.");
-        } else if (s.acct !== 'checking' || !s.need || !marker || !(s.amount > 0) || !(marker.paid < s.amount)) {
+        } else if (s.acct !== 'checking' || !s.need || !marker || !(s.amount > 0)) {
           throw new Error('Only a part-paid share can be trimmed.');
         }
       });
-      const ts = timesOf(d);
       shares.forEach(s => {
-        if (s.how === 'trim') { const m = partPaid(s.desc); s.it.desc = m.base; s.it.amount = m.paid; s.it.need = false; }   // keeps its row and its time
+        if (s.how === 'keep') return;   // stays as it is
+        if (s.how === 'trim') { const m = partPaid(s.desc); s.it.desc = m.base; s.it.amount = Math.min(m.paid, s.amount); s.it.need = false; }   // keeps its row and its time (at most the share)
         else { d[s.acct].splice(d[s.acct].indexOf(s.it), 1); delete ts[s.acct + '|' + s.row]; }
       });
       rows.splice(rows.indexOf(spend), 1);
@@ -477,8 +499,9 @@
         if (now.need || u.expect.need === true) throw coded('STALE', STALE_ENTRY);
         const backAmount = pennies_(u.back.amount, 'amount');
         const m = partPaid(u.back.desc);
-        if (!m || m.base !== now.desc || !sameAmount(m.paid, now.amount) || !(m.paid < backAmount)) throw new Error('Invalid share to put back.');
-        return { it: now.it, desc: String(u.back.desc).trim(), amount: backAmount };
+        // (the trim left min(paid, share): a hand-typed marker above the share was trimmed to the whole share)
+        if (!m || m.base !== now.desc || !sameAmount(Math.min(m.paid, backAmount), now.amount)) throw new Error('Invalid share to put back.');
+        return { it: now.it, desc: withMarker(now.desc, m.paid), amount: backAmount };
       });
       // Every row is claimed before anything is written, so a full account refuses with nothing changed.
       const claimed = new Set();

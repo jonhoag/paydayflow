@@ -200,6 +200,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => { MOCK.failNext = 1; MOCK.nextLatencies = [300]; });
     await page.click('#btnOwedPay');
     await page.waitForFunction(() => MOCK.calls.filter(c => c.action === 'owedPayment').length >= 3 && apiInflight === 0, null, { timeout: 8000 });
+    await toastSays(page, /Couldn't save the payback - refreshing/);   // it says so
     assert.deepStrictEqual(await dbAmelia(page), orig);
     assert.deepStrictEqual((await amelia(page)).map(r => r.slice(0, 3)).sort(), orig.map(([, d, a, n]) => [d, a, n]).sort());
     dropExpectedSyncErrors(from);
@@ -256,6 +257,21 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     const s = await sheet(page);
     assert.strictEqual(s.btn, 'Save £20.00 as paid back');
     await closeSheet(page);
+  });
+
+  await step('Start New Month preview: what carries over is what is LEFT (part payments off, what you owe counted minus), not the full amounts', async () => {
+    // worked out from the pretend sheet's own rows, not from the page's model
+    const want = await page.evaluate(() => {
+      const owed = MOCK.db.checking.filter(r => r.need && !/^(start|paycheck)$/i.test(r.desc.trim()));
+      const left = r => r.amount - (r.amount > 0 ? Number((/\(paid\s*£?\s*([\d.]+)\)\s*$/i.exec(r.desc) || [0, 0])[1]) : 0);
+      const sum = x => Math.round(x * 100) / 100;
+      return { n: owed.length, left: sum(owed.reduce((t, r) => t + left(r), 0)), full: sum(owed.reduce((t, r) => t + r.amount, 0)) };
+    });
+    assert.ok(Math.abs(want.full - want.left) > 19, 'the seed has no part payment to tell the two sums apart');
+    await page.evaluate(() => openNewMonthModal());
+    const t = await page.evaluate(() => document.getElementById('roSettle').textContent);
+    assert.strictEqual(t, want.n + ' items (+£' + want.left.toFixed(2) + ')');
+    await page.evaluate(() => { while (closeTopSheet()); setView('pending'); });
   });
 
   await step('Back closes the sheet (it is one step in the history like the others)', async () => {
