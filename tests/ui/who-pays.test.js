@@ -119,18 +119,19 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       document.querySelector('label[for="inpAmount"]').textContent, document.getElementById('btnSubmitTx').textContent]), [true, 'Whole bill (£)', 'Save: I owe Kim £20.00']);
   });
 
-  await step('Save sends addIOwe (your share only, no card); Owed shows "You owe £20.00" apart from what you are owed', async () => {
+  await step('Save sends addIOwe (your share only, no card); Owed nets it against what Kim owes you', async () => {
     const sentBundles = (await calls(page, 'addTransactionBundle')).length;
     const p = await sendsAndSettles(page, 'addIOwe', () => page.click('#btnSubmitTx'));
     assert.deepStrictEqual([p.iOwe, p.person, p.merchant, Number(p.grossAmount), !!p.clientId], [true, 'kim', 'Dinner', 20, true]);
     assert.strictEqual((await calls(page, 'addTransactionBundle')).length, sentBundles, 'an ordinary spend was sent too');
     assert.deepStrictEqual(await rowOf('checking', 'kim Dinner'), { row: (await rowOf('checking', 'kim Dinner')).row, amount: -20, need: true });
     const owed = await page.evaluate(() => ({
-      head: [...document.querySelectorAll('#sumPending span')].map(s => s.textContent),
+      head: document.getElementById('sumPending').textContent.trim(),
       kim: [...document.querySelectorAll('.owed-groups > div')].map(g => g.textContent.replace(/\s+/g, ' ')).find(t => / Kim /.test(' ' + t + ' ')),
     }));
-    assert.strictEqual(owed.head.length, 2, JSON.stringify(owed.head));
-    assert.ok(/ owed to you$/.test(owed.head[0]) && owed.head[1] === 'You owe £20.00', JSON.stringify(owed.head));
+    // Batch 2: Owed nets per person. Kim owes you £20 (Grocer) and you owe Kim £20 (Dinner): she nets to nothing, so the
+    // header has no "You owe" line and her £20 isn't in what you are owed.
+    assert.ok(/ owed to you$/.test(owed.head) && !/You owe/.test(owed.head), owed.head);
     // Kim is owed by you £20 for Dinner, and owes you £20 for Grocer: the line says the net in words.
     assert.ok(owed.kim, 'no Kim in Owed');
   });
