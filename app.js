@@ -1235,13 +1235,18 @@ window.addEventListener('storage', e => {
     // Segmented buttons: the chosen one gets the `on` classes, the rest `off`. `on` can be a function of the key, for
     // the buttons that colour their chosen state differently.
     // Small two-way switches inside a sheet or box (the Owed tabs, Mine | Total).
-    const SEG_ON = 'hit px-3 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white';
-    const SEG_OFF = 'hit px-3 py-1 rounded-lg text-slate-500 dark:text-slate-400';
+    // ONE "pick one" look everywhere: the options sit in a grey track (bg-slate-100 dark:bg-slate-800 p-1 rounded-xl, in
+    // the markup), off options are bare text, the chosen one has a soft green tint, a green inset ring and green text.
+    // Solid green is only for primary action buttons.
+    const PICKED = 'bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-700 dark:text-emerald-300';
+    const UNPICKED = 'text-slate-500 dark:text-slate-400';
+    const SEG_ON = 'hit px-3 py-1 rounded-lg ' + PICKED;
+    const SEG_OFF = 'hit px-3 py-1 rounded-lg ' + UNPICKED;
     // The round tick that marks a bill paid (Bills) or a share paid back (Owed); .hit gives it a 44px tap area.
     const TICK_BTN = 'hit w-8 h-8 shrink-0 rounded-full border inline-flex items-center justify-center border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950';
     // The two switches on one row in the Spending sheet: the same, with less padding.
-    const SEG_ON_TIGHT = 'hit px-2 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white';
-    const SEG_OFF_TIGHT = 'hit px-2 py-1 rounded-lg text-slate-500 dark:text-slate-400';
+    const SEG_ON_TIGHT = 'hit px-2 py-1 rounded-lg ' + PICKED;
+    const SEG_OFF_TIGHT = 'hit px-2 py-1 rounded-lg ' + UNPICKED;
     function markChoice(prefix, keys, chosen, on, off) {
       keys.forEach(k => {
         const el = document.getElementById(prefix + k);
@@ -1251,17 +1256,15 @@ window.addEventListener('storage', e => {
         el.setAttribute(el.getAttribute('role') === 'radio' ? 'aria-checked' : 'aria-pressed', String(k === chosen));
       });
     }
-    // The sheets' buttons, 44px tall everywhere: two-way toggles (TOGGLE_IN for a chosen "money in" side) and the card
-    // picker. markToggle marks a toggle whose `inKey` choice is money in.
-    const TOGGLE_ON = 'min-h-[44px] rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white';
-    const TOGGLE_IN = 'min-h-[44px] rounded-lg bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400';
-    const TOGGLE_OFF = 'min-h-[44px] rounded-lg text-slate-500 dark:text-slate-400';
-    const CARD_ON = 'min-h-[44px] rounded-xl bg-emerald-500 text-slate-950';
-    const CARD_OFF = 'min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
+    // The sheets' buttons, 44px tall everywhere: two-way toggles and the card picker (the same look, in their own track).
+    const TOGGLE_ON = 'min-h-[44px] rounded-lg ' + PICKED;
+    const TOGGLE_OFF = 'min-h-[44px] rounded-lg ' + UNPICKED;
+    const CARD_ON = TOGGLE_ON;
+    const CARD_OFF = TOGGLE_OFF;
     // A chosen / not chosen option in the Pay off sheet: an outline, so its Pay button stays the one solid green thing.
     const PICK_ON = 'rounded-xl border border-emerald-500 bg-emerald-500/10 text-slate-900 dark:text-white';
     const PICK_OFF = 'rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
-    const markToggle = (prefix, keys, chosen, inKey) => markChoice(prefix, keys, chosen, k => k === inKey ? TOGGLE_IN : TOGGLE_ON, TOGGLE_OFF);
+    const markToggle = (prefix, keys, chosen) => markChoice(prefix, keys, chosen, TOGGLE_ON, TOGGLE_OFF);
 
     // ---- Overflow menu (phone header) ----
     // Its button has data-stop, so the tap that opens the menu doesn't reach the page's close-on-tap below.
@@ -2584,7 +2587,7 @@ window.addEventListener('storage', e => {
     // ================= BUDGETS & EVENTS LOGIC =================
     // The Bills chips' looks: chosen, not chosen, and the What if chip while it is on (amber, like the What-If badge).
     const BILL_CHIP = 'hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg ';
-    const BILL_CHIP_ON = BILL_CHIP + 'bg-slate-900 dark:bg-white text-white dark:text-slate-900';
+    const BILL_CHIP_ON = BILL_CHIP + PICKED;
     const BILL_CHIP_OFF = BILL_CHIP + 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400';
     const WHAT_IF_ON = BILL_CHIP + 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
     // Phone Bills tab: the filter chips sit behind one button, like Activity's (renderTxFilterUi is the same for Activity: keep them alike). While they are folded away, any still on
@@ -2620,7 +2623,7 @@ window.addEventListener('storage', e => {
 
     function setBudFormSign(sign) {
       budFormSign = sign < 0 ? -1 : 1;
-      markToggle('bsign_', ['neg', 'pos'], budFormSign < 0 ? 'neg' : 'pos', 'pos');
+      markToggle('bsign_', ['neg', 'pos'], budFormSign < 0 ? 'neg' : 'pos');
     }
 
     // "What if": a chip in the Bills filter row. While it is on, each unpaid bill has a switch that leaves it out of
@@ -2925,7 +2928,7 @@ window.addEventListener('storage', e => {
       if (!QUICK_SPLIT && (formSplit === 'half' || formSplit === 'all')) selectSplit('100_me');
       else updateSplitSummary();
     }
-    const CHIP_ON = 'px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold';
+    const CHIP_ON = 'px-2.5 py-1 rounded-lg font-bold ' + PICKED;
     const chipOff = p => p === 'marcus'
       ? 'px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-amber-500/40 text-amber-600 dark:text-amber-400 font-medium'
       : 'px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-medium';
@@ -3305,7 +3308,7 @@ window.addEventListener('storage', e => {
     function markTxFilter(flt) {
       txFilter = flt;
       markChoice('txf_', ['all'].concat(ACCTS), flt,
-        'hit px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white', 'hit px-2.5 py-1 rounded-lg text-slate-500 dark:text-slate-400');
+        'hit px-2.5 py-1 rounded-lg ' + PICKED, 'hit px-2.5 py-1 rounded-lg ' + UNPICKED);
     }
     function setTxFilter(flt) {
       markTxFilter(flt);
@@ -3550,7 +3553,7 @@ window.addEventListener('storage', e => {
 
     function setTxDirection(dir) {
       txDirection = dir;
-      markToggle('dir_', ['spend', 'refund'], dir, 'refund');
+      markToggle('dir_', ['spend', 'refund'], dir);
       // "Someone paid for me" is for money out only: money in from a friend is just money in.
       if (dir === 'refund' && formSplit === 'iowe') selectSplit('100_me');
       else updateSplitSummary();
@@ -3577,7 +3580,8 @@ window.addEventListener('storage', e => {
       // Add has the segmented control, its line and Personal items; Edit keeps the one row.
       document.getElementById('whoRow').classList.toggle('hidden', where === 'add');
       document.getElementById('whoSeg').classList.toggle('hidden', where !== 'add');
-      if (where === 'edit') ['whoLine', 'personalBox'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById('whoLine').classList.toggle('hidden', where === 'edit');   // (Add shows it, even if empty: see renderWhoAdd)
+      if (where === 'edit') document.getElementById('personalBox').classList.add('hidden');
     }
     // Puts the Who's paying block in the sheet that is opening and clears everything it remembers from the last time:
     // the one place to reset it, so a new piece of this state only needs adding here. `shares` is the edited spend's
@@ -3707,8 +3711,8 @@ window.addEventListener('storage', e => {
     // ---- The Add sheet's Who's paying: Just me | Half with <name> | Other... ----
     // Other... opens the list; once something from it is chosen the third segment stays lit and a line under the control
     // says what (a tap on it opens the list again). Under Half the line carries Personal items instead.
-    const WHO_SEG_ON = 'px-2.5 whitespace-nowrap min-h-[44px] rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-300 dark:ring-slate-600 shadow-sm';
-    const WHO_SEG_OFF = 'px-2.5 whitespace-nowrap min-h-[44px] rounded-lg text-slate-500 dark:text-slate-400';
+    const WHO_SEG_ON = TOGGLE_ON + ' px-1.5 whitespace-nowrap truncate';
+    const WHO_SEG_OFF = TOGGLE_OFF + ' px-1.5 whitespace-nowrap truncate';
     let personalOpen = false;   // Personal items box showing (its two amounts are in the boxes themselves)
     const personalActive = () => whoSheet === 'add' && formSplit === 'half' && !!QUICK_SPLIT && !splitIsRefund();
     // What the Personal items boxes hold: the pence, what is wrong ('' if nothing), and the other person's share in pence.
@@ -3747,16 +3751,17 @@ window.addEventListener('storage', e => {
       if (personalActive()) togglePersonal();
       else openWhoList();
     }
-    // Half's name must fit its button: "Half with <name>", else "Half <name>" (a long name, or a bigger text size).
+    // Half's name must fit its button (the three are equal width, so a long name overflows its own button): "Half with
+    // <name>", else "Half <name>" (a long name, or a bigger text size).
     function fitWhoSeg() {
-      const seg = document.getElementById('whoSeg'), btn = document.getElementById('whoSeg_half');
-      if (!QUICK_SPLIT || !seg.getClientRects().length) return;
+      const btn = document.getElementById('whoSeg_half');
+      if (!QUICK_SPLIT || !btn.getClientRects().length) return;
       btn.textContent = whoWords('half', splitIsRefund(), 0).main;
-      if (seg.scrollWidth > seg.clientWidth + 1) btn.textContent = 'Half ' + nameOf(QUICK_SPLIT);
+      if (btn.scrollWidth > btn.clientWidth + 1) btn.textContent = 'Half ' + nameOf(QUICK_SPLIT);
     }
     function renderWhoAdd(isRefund, gross) {
       const seg = document.getElementById('whoSeg'), half = !!QUICK_SPLIT;
-      seg.classList.toggle('grid-cols-[auto_1fr_auto]', half);
+      seg.classList.toggle('grid-cols-3', half);   // three equal choices: the highlight never changes size
       seg.classList.toggle('grid-cols-2', !half);
       document.getElementById('whoSeg_me').textContent = whoWords('100_me', isRefund, 0).main;
       const on = formSplit === '100_me' ? 'me' : formSplit === 'half' ? 'half' : 'other';
@@ -3793,7 +3798,9 @@ window.addEventListener('storage', e => {
       leftText.textContent = left;
       // The icon and the line go in first: they take room, and a hidden line can't be measured.
       document.getElementById('whoLeftIcon').innerHTML = leftIcon;
-      document.getElementById('whoLine').classList.toggle('hidden', !left && !tick);
+      // Empty, the line keeps its 44px (invisible, not hidden): the sheet is bottom-anchored, so a line that came and went
+      // would make everything above it jump when switching Just me / Half / Other.
+      document.getElementById('whoLine').classList.toggle('invisible', !left && !tick);
       // A big figure may not fit beside the tick on a narrow screen: "Personal · £X off", then just "£X off".
       if (left.includes(' · ')) {
         const tooWide = () => leftText.getClientRects().length && leftText.scrollWidth > leftText.clientWidth + 1;
@@ -4215,7 +4222,7 @@ window.addEventListener('storage', e => {
       if (!payCard) return;
       const amt = payAmountNow(), name = a => accountCard(a).name;
       document.getElementById('payWholeAmt').textContent = fmtGBP(cardOwes(payCard));
-      markChoice('payHow_', ['whole', 'part'], payWhole ? 'whole' : 'part', PICK_ON + ' min-h-[44px] whitespace-nowrap', PICK_OFF + ' min-h-[44px] whitespace-nowrap');
+      markChoice('payHow_', ['whole', 'part'], payWhole ? 'whole' : 'part', TOGGLE_ON + ' whitespace-nowrap', TOGGLE_OFF + ' whitespace-nowrap');
       document.getElementById('payAmountBox').classList.toggle('hidden', payWhole);
       document.querySelectorAll('#payFromList [role="radio"]').forEach(row => {
         const a = row.dataset.arg, on = a === payFrom, tick = row.querySelector('.pay-tick');
@@ -4300,7 +4307,7 @@ window.addEventListener('storage', e => {
 
     function setEditTxSign(sign) {
       editTxSign = sign < 0 ? -1 : 1;
-      markToggle('etsign_', ['neg', 'pos'], editTxSign < 0 ? 'neg' : 'pos', 'pos');
+      markToggle('etsign_', ['neg', 'pos'], editTxSign < 0 ? 'neg' : 'pos');
       if (whoSheet === 'edit') updateSplitSummary();
     }
 
