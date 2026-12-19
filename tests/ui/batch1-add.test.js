@@ -19,7 +19,10 @@ uiSuite(async ({ open, step }) => {
     return {
       labels: ['me', 'half', 'other'].filter(k => b(k).getClientRects().length).map(k => b(k).textContent),
       on: ['me', 'half', 'other'].filter(k => b(k).getAttribute('aria-checked') === 'true'),
-      fits: s.scrollWidth <= s.clientWidth + 1,
+      // (the three buttons are equal width, so a label too long for its own button is what spills)
+      segFits: s.scrollWidth <= s.clientWidth + 1,
+      // (the half label sits in an unpadded span: the button's padding would hide a clip)
+      fits: s.scrollWidth <= s.clientWidth + 1 && ['me', 'half', 'other'].every(k => { const t = k === 'half' ? b(k).firstElementChild : b(k); return t.scrollWidth <= t.clientWidth + 1; }),
       oneLine: ['me', 'half', 'other'].every(k => !b(k).getClientRects().length || r(b(k)).height < 50),
       tall: ['me', 'half', 'other'].every(k => !b(k).getClientRects().length || r(b(k)).height >= 43.5),
       rowHidden: document.getElementById('whoRow').classList.contains('hidden'),
@@ -53,14 +56,16 @@ uiSuite(async ({ open, step }) => {
       const l = await lineFits(page);
       assert.deepStrictEqual(l, { height: 44, inside: true, oneLine: true, clipped: false, overlap: false });
     });
-    await step(`${w}px: a long name keeps its button whole ("Half with Annabelle", or "Half <name>" when that cannot fit)`, async () => {
+    await step(`${w}px: a long name keeps its button whole ("Half with <name>", else "Half <name>", else "\u00BD <name>": in an equal third)`, async () => {
       await page.evaluate(() => { PEOPLE.push('annabelle', 'wilhelmina-rose'); QUICK_SPLIT = 'annabelle'; selectSplit('half'); });
       let s = await seg(page);
-      assert.deepStrictEqual([s.labels[1], s.fits], ['Half with Annabelle', true]);
+      // (at 344 "Half Annabelle" is still too wide for a third, so the last fallback "\u00BD Annabelle" is used: whole, no ellipsis)
+      assert.deepStrictEqual([s.labels[1], s.fits], [w === 344 ? '\u00BD Annabelle' : 'Half Annabelle', true]);
       await page.evaluate(() => { QUICK_SPLIT = 'wilhelmina-rose'; selectSplit('half'); });
       s = await seg(page);
-      assert.ok(s.fits && s.oneLine, 'the control spills: ' + JSON.stringify(s));
-      if (w === 344) assert.strictEqual(s.labels[1], 'Half Wilhelmina-Rose', 'the shorter wording was not used');
+      // Too long even as "\u00BD <name>" for a third: the label is cut with an ellipsis inside its own button, the control never spills.
+      assert.ok(s.segFits && s.oneLine, 'the control spills: ' + JSON.stringify(s));
+      assert.strictEqual(s.labels[1], '\u00BD Wilhelmina-Rose', 'the shortest wording that fits was not used');
       assert.deepStrictEqual(await lineFits(page), { height: 44, inside: true, oneLine: true, clipped: false, overlap: false });
     });
     await step(`${w}px: shut Personal items with big figures ("Personal items · £1,000.00 off", or just "£1,000.00 off" when it won't fit) and the tick share one line, nothing cut off`, async () => {
@@ -81,7 +86,7 @@ uiSuite(async ({ open, step }) => {
       // Just me: the Personal line and the tick are hidden. Figures left in the boxes (set directly, as a redraw could meet them)
       // must still be measured with the chevron and the line showing, or the text is cut off once Half unhides them.
       await page.evaluate(() => { document.getElementById('personalMine').value = '1000'; });
-      assert.strictEqual(await page.evaluate(() => document.getElementById('whoLine').classList.contains('hidden')), true);
+      assert.strictEqual(await page.evaluate(() => document.getElementById('whoLine').classList.contains('invisible')), true);   // (empty, but it keeps its 44px)
       await page.evaluate(() => selectSplit('half'));
       const s = await seg(page);
       assert.strictEqual(s.left, w === 344 ? '£1,000.00 off' : 'Personal items · £1,000.00 off', JSON.stringify(s));

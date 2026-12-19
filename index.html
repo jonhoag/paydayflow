@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <!-- Styles are pre-built into tailwind.css (see build-css.js); the service worker keeps a copy for offline use. -->
-  <link rel="stylesheet" href="tailwind.css?v=b0ef7dac73">
+  <link rel="stylesheet" href="tailwind.css?v=a134460d1a">
   <style>
     /* Inter, served from this site (SIL Open Font License: fonts/OFL.txt): one variable file per set of characters,
        fetched only when the page uses them. Text shows in the fallback font until it arrives. */
@@ -406,12 +406,14 @@
               <!-- With the filters folded away (phone Bills tab), each one still on shows here; tap it to clear it -->
               <div id="bfActive" class="hidden flex flex-wrap gap-2"></div>
               <!-- Filter Chips -->
-              <div id="bfPanel"><div class="chip-row flex gap-1.5 text-xs font-semibold overflow-x-auto">
-                <button data-action="setBudFilter" data-arg="all" id="bf_all" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900">All</button>
-                <button data-action="setBudFilter" data-arg="recurring" id="bf_recurring" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="repeat" data-class="w-3 h-3"></span>Monthly</span></button>
-                <button data-action="setBudFilter" data-arg="events" id="bf_events" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="sparkle" data-class="w-3 h-3"></span>One-off</span></button>
+              <div id="bfPanel"><div class="chip-row flex items-center gap-2 text-xs font-semibold overflow-x-auto">
+                <div class="flex shrink-0 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button data-action="setBudFilter" data-arg="all" id="bf_all" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">All</button>
+                <button data-action="setBudFilter" data-arg="recurring" id="bf_recurring" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="repeat" data-class="w-3 h-3"></span>Monthly</span></button>
+                <button data-action="setBudFilter" data-arg="events" id="bf_events" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="sparkle" data-class="w-3 h-3"></span>One-off</span></button>
+                </div>
                 <!-- What if: while on, each bill gets a switch to leave it out of Money Left (nothing is saved) -->
-                <button data-action="toggleWhatIfMode" id="bf_whatif" aria-pressed="false" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">What if</button>
+                <button data-action="toggleWhatIfMode" id="bf_whatif" aria-pressed="false" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">What if</button>
               </div></div>
               <div id="whatIfHint" class="hidden text-xs text-slate-500 dark:text-slate-400" aria-live="polite">Switch bills off to see Money Left without them.</div>
 
@@ -449,10 +451,10 @@
 
           <div id="pendingBody" class="px-4 pb-4 space-y-3 border-t border-slate-100 dark:border-slate-800/80 pt-3">
             <div id="owedTabs" class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit text-xs font-semibold">
-              <button data-action="setSplitPanel" data-arg="pending" id="pill_pending" class="hit px-3 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+              <button data-action="setSplitPanel" data-arg="pending" id="pill_pending" class="hit px-3 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
                 Still owed
               </button>
-              <button data-action="setSplitPanel" data-arg="settled" id="pill_settled" class="hit px-3 py-1 rounded-lg text-slate-500 dark:text-slate-400">
+              <button data-action="setSplitPanel" data-arg="settled" id="pill_settled" class="hit px-3 py-1 rounded-lg text-slate-600 dark:text-slate-400">
                 Paid back
               </button>
             </div>
@@ -482,11 +484,11 @@
             <div id="txFilterPanel" class="hidden space-y-3">
             <div id="txFilters"><div class="chip-row overflow-x-auto">
               <div class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold w-max">
-                <button data-action="setTxFilter" data-arg="all" id="txf_all" class="hit px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">All</button>
-                <button data-action="setTxFilter" data-arg="amex" id="txf_amex" class="hit px-2.5 py-1 rounded-lg text-slate-500 dark:text-slate-400">Amex</button>
-                <button data-action="setTxFilter" data-arg="barclays" id="txf_barclays" class="hit px-2.5 py-1 rounded-lg text-slate-500 dark:text-slate-400">Barclays</button>
-                <button data-action="setTxFilter" data-arg="checking" id="txf_checking" class="hit px-2.5 py-1 rounded-lg text-slate-500 dark:text-slate-400">Nationwide</button>
-                <button data-action="setTxFilter" data-arg="marcus" id="txf_marcus" class="hit px-2.5 py-1 rounded-lg text-slate-500 dark:text-slate-400">Marcus</button>
+                <button data-action="setTxFilter" data-arg="all" id="txf_all" class="hit px-2.5 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">All</button>
+                <button data-action="setTxFilter" data-arg="amex" id="txf_amex" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Amex</button>
+                <button data-action="setTxFilter" data-arg="barclays" id="txf_barclays" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
+                <button data-action="setTxFilter" data-arg="checking" id="txf_checking" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Nationwide</button>
+                <button data-action="setTxFilter" data-arg="marcus" id="txf_marcus" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
               </div>
             </div></div>
             <input id="txSearch" type="text" aria-label="Search activity" placeholder="Filter merchant..." data-input="renderTransactions"
@@ -529,13 +531,13 @@
         <h3 id="spendTitle" class="sr-only">Spending</h3>
         <!-- This month or Year (renderSpend) -->
         <div role="group" aria-label="Spending for" class="shrink-0 flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-          <button data-action="setSpendTab" data-arg="month" id="stab_month" aria-pressed="true" class="hit px-2 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">This month</button>
-          <button data-action="setSpendTab" data-arg="year" id="stab_year" aria-pressed="false" class="hit px-2 py-1 rounded-lg text-slate-500 dark:text-slate-400">Year</button>
+          <button data-action="setSpendTab" data-arg="month" id="stab_month" aria-pressed="true" class="hit px-2 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">This month</button>
+          <button data-action="setSpendTab" data-arg="year" id="stab_year" aria-pressed="false" class="hit px-2 py-1 rounded-lg text-slate-600 dark:text-slate-400">Year</button>
         </div>
         <!-- Mine (your share of each spend) or Total (the cards as charged) -->
         <div role="group" aria-label="Show" class="ml-auto shrink-0 flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-          <button data-action="setSpendView" data-arg="mine" id="sv_mine" aria-pressed="true" class="hit px-2 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Mine</button>
-          <button data-action="setSpendView" data-arg="total" id="sv_total" aria-pressed="false" class="hit px-2 py-1 rounded-lg text-slate-500 dark:text-slate-400">Total</button>
+          <button data-action="setSpendView" data-arg="mine" id="sv_mine" aria-pressed="true" class="hit px-2 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">Mine</button>
+          <button data-action="setSpendView" data-arg="total" id="sv_total" aria-pressed="false" class="hit px-2 py-1 rounded-lg text-slate-600 dark:text-slate-400">Total</button>
         </div>
         <button data-action="closeSpendModal" aria-label="Close" class="hit w-10 h-10 -mr-3 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
@@ -616,10 +618,10 @@
 
       <!-- Spend (-) vs Refund / Money In (+) Toggle -->
       <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-        <button type="button" data-action="setTxDirection" data-arg="spend" id="dir_spend" class="min-h-[44px] rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+        <button type="button" data-action="setTxDirection" data-arg="spend" id="dir_spend" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="arrow-up-right" data-class="w-3.5 h-3.5"></span>Money out (−)</span>
         </button>
-        <button type="button" data-action="setTxDirection" data-arg="refund" id="dir_refund" class="min-h-[44px] rounded-lg text-slate-500 dark:text-slate-400">
+        <button type="button" data-action="setTxDirection" data-arg="refund" id="dir_refund" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="arrow-down-left" data-class="w-3.5 h-3.5"></span>Money in (+)</span>
         </button>
       </div>
@@ -642,11 +644,11 @@
 
       <div id="addAcctBlock">
         <p id="lblAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card / Account</p>
-        <div role="group" aria-labelledby="lblAcct" class="grid grid-cols-4 gap-1.5 text-xs font-semibold">
-          <button type="button" data-action="selectAcct" data-arg="amex" id="acct_amex" class="min-h-[44px] rounded-xl bg-emerald-500 text-slate-950">Amex</button>
-          <button type="button" data-action="selectAcct" data-arg="barclays" id="acct_barclays" class="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Barclays</button>
-          <button type="button" data-action="selectAcct" data-arg="checking" id="acct_checking" class="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Nationwide</button>
-          <button type="button" data-action="selectAcct" data-arg="marcus" id="acct_marcus" class="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Marcus</button>
+        <div role="group" aria-labelledby="lblAcct" class="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+          <button type="button" data-action="selectAcct" data-arg="amex" id="acct_amex" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">Amex</button>
+          <button type="button" data-action="selectAcct" data-arg="barclays" id="acct_barclays" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
+          <button type="button" data-action="selectAcct" data-arg="checking" id="acct_checking" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Nationwide</button>
+          <button type="button" data-action="selectAcct" data-arg="marcus" id="acct_marcus" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
         </div>
       </div>
 
@@ -662,10 +664,10 @@
             <span id="whoRight" class="shrink-0 ml-auto inline-flex items-center text-xs font-semibold"></span>
           </button>
           <!-- The Add sheet's own look (placeWho): Just me | Half with <name> | Other... Other opens the same list. The
-               buttons are drawn by renderWhoAdd; the grid is auto / 1fr / auto so each takes the room its words need. -->
+               buttons are drawn by renderWhoAdd; the three columns are equal, so switching never resizes the highlight. -->
           <div id="whoSeg" role="radiogroup" aria-labelledby="lblWho" class="hidden grid gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
             <button type="button" role="radio" id="whoSeg_me" data-action="pickWho" data-arg="100_me" class="px-2.5 whitespace-nowrap"></button>
-            <button type="button" role="radio" id="whoSeg_half" data-action="pickWho" data-arg="half" class="px-2.5 whitespace-nowrap"></button>
+            <button type="button" role="radio" id="whoSeg_half" data-action="pickWho" data-arg="half" class="px-2.5 whitespace-nowrap"><span class="block truncate"></span></button>
             <button type="button" role="radio" id="whoSeg_other" data-action="openWhoList" aria-haspopup="dialog" class="px-2.5 whitespace-nowrap">Other…</button>
           </div>
           <p id="whoNote" class="hidden mt-1.5 text-xs leading-snug"></p>
@@ -673,7 +675,7 @@
 
         <!-- Add sheet only, under the control: on the left the way back to the list ("Split with Robin ›") or, under Half,
              "Personal items"; on the right the "Add £X to Owed" tick. One 44px line. -->
-        <div id="whoLine" class="hidden flex items-center justify-between gap-3 -my-1.5">
+        <div id="whoLine" class="hidden flex items-center justify-between gap-3 -my-1.5 min-h-[44px]">
           <button type="button" id="whoLeft" data-action="whoLeftTap" class="min-w-0 min-h-[44px] inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200"><span id="whoLeftText" class="truncate"></span><span id="whoLeftIcon" class="shrink-0 inline-flex"></span></button>
           <div id="needToggleWrap" class="hidden shrink-0"><label class="min-h-[44px] flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-300 cursor-pointer font-medium whitespace-nowrap">
             <input id="chkNeed" type="checkbox" checked class="w-5 h-5 rounded accent-emerald-500" />
@@ -751,7 +753,7 @@
 
       <div>
         <p id="lblPayHow" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">How much?</p>
-        <div role="group" aria-labelledby="lblPayHow" class="grid grid-cols-2 gap-1.5 text-xs font-semibold">
+        <div role="group" aria-labelledby="lblPayHow" class="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
           <button type="button" data-action="setPayWhole" data-arg="whole" id="payHow_whole">Whole <span id="payWholeAmt" class="tabular-nums"></span></button>
           <button type="button" data-action="setPayWhole" data-arg="part" id="payHow_part">Part of it</button>
         </div>
@@ -823,10 +825,10 @@
 
       <!-- Sign Toggle for Edit Modal -->
       <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-        <button type="button" data-action="setEditTxSign" data-arg="-1" id="etsign_neg" class="min-h-[44px] rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+        <button type="button" data-action="setEditTxSign" data-arg="-1" id="etsign_neg" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="minus" data-class="w-3.5 h-3.5"></span>Money out (−)</span>
         </button>
-        <button type="button" data-action="setEditTxSign" data-arg="1" id="etsign_pos" class="min-h-[44px] rounded-lg text-slate-500 dark:text-slate-400">
+        <button type="button" data-action="setEditTxSign" data-arg="1" id="etsign_pos" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="plus" data-class="w-3.5 h-3.5"></span>Money in (+)</span>
         </button>
       </div>
@@ -849,11 +851,11 @@
 
       <div>
         <p id="lblEditAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card / Account</p>
-        <div role="group" aria-labelledby="lblEditAcct" class="grid grid-cols-4 gap-1.5 text-xs font-semibold">
-          <button type="button" data-action="selectEditTxAcct" data-arg="amex" id="etx_amex" class="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Amex</button>
-          <button type="button" data-action="selectEditTxAcct" data-arg="barclays" id="etx_barclays" class="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Barclays</button>
-          <button type="button" data-action="selectEditTxAcct" data-arg="checking" id="etx_checking" class="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Nationwide</button>
-          <button type="button" data-action="selectEditTxAcct" data-arg="marcus" id="etx_marcus" class="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Marcus</button>
+        <div role="group" aria-labelledby="lblEditAcct" class="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+          <button type="button" data-action="selectEditTxAcct" data-arg="amex" id="etx_amex" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Amex</button>
+          <button type="button" data-action="selectEditTxAcct" data-arg="barclays" id="etx_barclays" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
+          <button type="button" data-action="selectEditTxAcct" data-arg="checking" id="etx_checking" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Nationwide</button>
+          <button type="button" data-action="selectEditTxAcct" data-arg="marcus" id="etx_marcus" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
         </div>
       </div>
 
@@ -908,7 +910,7 @@
       </div>
       <div>
         <p id="lblRefundAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card / Account</p>
-        <div role="group" aria-labelledby="lblRefundAcct" class="grid grid-cols-4 gap-1.5 text-xs font-semibold">
+        <div role="group" aria-labelledby="lblRefundAcct" class="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
           <button type="button" data-action="pickRefundAcct" data-arg="amex" id="rfx_amex" class="min-h-[44px] rounded-xl">Amex</button>
           <button type="button" data-action="pickRefundAcct" data-arg="barclays" id="rfx_barclays" class="min-h-[44px] rounded-xl">Barclays</button>
           <button type="button" data-action="pickRefundAcct" data-arg="checking" id="rfx_checking" class="min-h-[44px] rounded-xl">Nationwide</button>
@@ -994,20 +996,20 @@
 
       <!-- A monthly bill rolls over to the next month; a one-off event doesn't -->
       <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-        <button type="button" data-action="setBudFormType" data-arg="false" id="btype_event" class="min-h-[44px] rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+        <button type="button" data-action="setBudFormType" data-arg="false" id="btype_event" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="sparkle" data-class="w-3.5 h-3.5"></span>One-off event</span>
         </button>
-        <button type="button" data-action="setBudFormType" data-arg="true" id="btype_bill" class="min-h-[44px] rounded-lg text-slate-500 dark:text-slate-400">
+        <button type="button" data-action="setBudFormType" data-arg="true" id="btype_bill" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="repeat" data-class="w-3.5 h-3.5"></span>Monthly bill</span>
         </button>
       </div>
 
       <!-- Money out or in, so the amount is always typed without a minus -->
       <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-        <button type="button" data-action="setBudFormSign" data-arg="-1" id="bsign_neg" class="min-h-[44px] rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+        <button type="button" data-action="setBudFormSign" data-arg="-1" id="bsign_neg" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="arrow-up-right" data-class="w-3.5 h-3.5"></span>Money out (−)</span>
         </button>
-        <button type="button" data-action="setBudFormSign" data-arg="1" id="bsign_pos" class="min-h-[44px] rounded-lg text-slate-500 dark:text-slate-400">
+        <button type="button" data-action="setBudFormSign" data-arg="1" id="bsign_pos" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="arrow-down-left" data-class="w-3.5 h-3.5"></span>Money in (+)</span>
         </button>
       </div>
@@ -1111,6 +1113,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=77fc2bcfc7"></script>
-  <script src="app.js?v=0c83f7c65d"></script>
+  <script src="app.js?v=ba2d743f3a"></script>
 </body>
 </html>
