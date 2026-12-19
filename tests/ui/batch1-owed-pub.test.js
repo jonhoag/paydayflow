@@ -299,7 +299,7 @@ uiSuite(async ({ open, step, errors }) => {
     await page.click('#whoListRows [data-arg="iowe"]');
     await page.evaluate(() => setPub(false));
     assert.ok((await page.textContent('#lblIOweShare')).includes('£40.00'), 'the I-owe step was not redrawn');
-    await page.evaluate(() => { setPub(true); closeWhoList(); closeAddModal(); openPayCard('amex'); });
+    await page.evaluate(() => { saveOutbox([]); setPub(true); closeWhoList(); closeAddModal(); openPayCard('amex'); });   // (the set-aside spend an earlier step left would now block Pay off for the card: F5)
     await page.evaluate(() => setPub(false));
     assert.ok(!(await page.textContent('#payWholeAmt')).includes('•'), 'the pay sheet was not redrawn');
     await page.evaluate(() => { closePayModal(); setPub(true); openNewMonthModal(); });

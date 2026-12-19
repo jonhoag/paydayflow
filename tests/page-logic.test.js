@@ -11,7 +11,7 @@ const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
 const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'isOwedLine'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -734,11 +734,33 @@ test('refundLeft: never below 0, none for money in, nothing refunded', () => {
   assert.strictEqual(refundLeft(shareMonth(refundCard), { acct: 'amex', desc: 'Waitrose', amount: 5 }).left, 0);
   assert.strictEqual(refundLeft(shareMonth([]), { acct: 'amex', desc: 'Tesco', amount: -20 }).left, 20);
 });
+test('refundLeft: a refund saving on screen and its queued copy count once; a different queued one counts too', () => {
+  const st = shareMonth([['amex', 1, 'Tesco', -50, 5000]]);
+  st.amex.unshift({ row: 99, acct: 'amex', desc: 'Refund Tesco', amount: 20, pending: true, clientId: 'b' });
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Tesco', amount: -50 }, [{ clientId: 'b', amount: 20 }]).refunded, 20, 'the same refund twice');
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Tesco', amount: -50 }, [{ clientId: 'a', amount: 20 }]).refunded, 40, 'A queued, B saving: both count');
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Tesco', amount: -50 }, [{ clientId: 'a', amount: 20 }, { clientId: 'b', amount: 20 }]).left, 10);
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Tesco', amount: -50 }).refunded, 20, 'nothing queued');
+});
 test('refundLeft: a second spend with the same words on another card is not used up by the first one\'s refund', () => {
   const rows = [['amex', 1, 'Amazon', -50, 5000], ['barclays', 2, 'Amazon', -30, 5100], ['amex', 3, 'Refund Amazon', 50, 6000]];
   assert.strictEqual(refundLeft(shareMonth(rows), { acct: 'barclays', desc: 'Amazon', amount: -30 }).left, 30);
   assert.strictEqual(refundLeft(shareMonth(rows), { acct: 'amex', desc: 'Amazon', amount: -50 }).left, 30, 'the refund names no card, so the other spend is what is left');
   assert.strictEqual(refundLeft(shareMonth(rows.concat([['barclays', 4, 'Refund Amazon', 30, 6100]])), { acct: 'barclays', desc: 'Amazon', amount: -30 }).left, 0);
+});
+test('refundLeft: a refund still saving (pending) counts, so a second one cannot be sent meanwhile (F3)', () => {
+  const st = shareMonth([['amex', 1, 'Amazon', -50, 5000]]);
+  st.amex.unshift({ acct: 'amex', row: 99, desc: 'Refund Amazon', amount: 50, pending: true, need: false, clientTs: 6000 });
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Amazon', amount: -50 }).left, 0);
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Amazon', amount: -50 }).refunded, 50);
+});
+test('R5: refunds waiting in the queue count too, and not twice with the same one still saving on screen', () => {
+  const st = shareMonth([['amex', 1, 'Amazon', -50, 5000]]);
+  const left = (s, q) => refundLeft(s, { acct: 'amex', desc: 'Amazon', amount: -50 }, q).left;
+  assert.strictEqual(left(st, [{ clientId: 'x', amount: 50 }]), 0);
+  assert.strictEqual(left(st, [{ clientId: 'x', amount: 20 }]), 30);
+  st.amex.unshift({ acct: 'amex', row: 99, desc: 'Refund Amazon', amount: 20, pending: true, need: false, clientTs: 6000, clientId: 'x' });
+  assert.strictEqual(left(st, [{ clientId: 'x', amount: 20 }]), 30, 'the pending row and its queued copy are one refund');
 });
 const waitrose = ['amex', 12, 'Waitrose', -74.6, 5000];
 test('sharesOf: an extra / less line (stamped later, or typed) is never a second share', () => {
@@ -810,6 +832,13 @@ test('paybacksByShop: a shop called "Extra" is not credited with "kim Tesco extr
 test('paybacksByShop: extra adds, less takes off (by words)', () => {
   same(shopBack([waitrose, ['checking', 41, 'kim Waitrose', 32.3, 4997, true], ['checking', 42, 'kim Waitrose extra', 2.5, 9000, true], ['checking', 43, 'kim Waitrose less', -1, 9100, true]]), { waitrose: 33.8 });
   same(shopBack([['checking', 42, 'kim Waitrose less', -1, 0, true]]), { waitrose: -1 });
+});
+test('R4: a settled \"kim Food less\" (need false) still takes money off the payback; a Nationwide spend \"The Food Less\" does not', () => {
+  same(shopBack([['checking', 41, 'kim Food less', -2, 0, false]], ['food']), { food: -2 });
+  same(shopBack([['checking', 41, 'The Food Less', -50, 0, false]], ['food']), {});
+});
+test('R4: a Nationwide \"Tesco Extra\" spend with its \"kim Tesco Extra\" share is no payback for a card \"Tesco\"', () => {
+  same(shopBack([['checking', 50, 'Tesco Extra', -30, 8000], ['checking', 51, 'kim Tesco Extra', 15, 7997, true]], ['tesco']), {});
 });
 test('paybacksByShop: a carried marker row that grew this month is not counted twice', () => {
   const prev = owedMonth([[41, 'kim Waitrose (paid 5.00)', 32.3, 0, true]]);
