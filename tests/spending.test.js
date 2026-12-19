@@ -277,4 +277,36 @@ test('a person share is not taken for the spend of a share stamped a few ms abov
   assert.deepStrictEqual(figs(st), [54, 6]);   // lee's minus share is found by time (against the card spend), not left to the words
 });
 
+// ---- F3: a Refund of a card spend takes off that shop (and sits in its category); the share passed on takes off what was paid back ----
+const tesco = (timed, extra) => ({
+  amex: [{ desc: 'Tesco', amount: -50, clientTs: timed ? 1000 : 0 }, { desc: 'Refund Tesco', amount: 10, clientTs: timed ? 2000 : 0 }],
+  checking: [{ desc: 'kim Tesco', amount: 25, need: false, clientTs: timed ? 997 : 0 }, { desc: 'kim Refund Tesco', amount: -5, need: true, clientTs: timed ? 1997 : 0 }].concat(extra || [])
+});
+[true, false].forEach(timed => test('Tesco -50, kim paid back 25, then a 10 refund with 5 passed to kim: Mine is 20, charged 40 (' + (timed ? 'timed rows' : 'rows typed in') + ')', () => {
+  const s = summariseSpend(tesco(timed), {});
+  assert.strictEqual([s.charged, s.share, s.paidBack].join(), '40,20,20');
+  assert.strictEqual(JSON.stringify(s.categories.map(c => c.merchants.map(m => [m.key, m.name, m.count]))), JSON.stringify([[['tesco', 'Tesco', 1]]]));   // one shop, not a "refund tesco" of its own
+}));
+test('a "Refund Tesco" landing on Nationwide (money in) is not a payback for Tesco', () => {
+  const st = { amex: [{ desc: 'Tesco', amount: -50 }], checking: [{ desc: 'Refund Tesco', amount: 10 }] };
+  assert.strictEqual([summariseSpend(st, {}).share, summariseSpend(st, {}).paidBack].join(), '50,0');
+});
+test('a refund follows its shop into the category chosen for that shop', () => {
+  const s = summariseSpend(tesco(true), { tesco: 'Shopping' });
+  assert.strictEqual(JSON.stringify(s.categories.map(c => [c.cat, c.charged])), JSON.stringify([['Shopping', 40]]));
+});
+test('a card row that is only "Refund" (no shop words) stays a shop of its own', () => {
+  assert.deepStrictEqual(summariseSpend({ amex: [{ desc: 'Refund', amount: 5 }] }, {}).charged, -5);
+});
+
+// ---- F7: a Nationwide spend whose own name ends in Less / Extra is a spend, not a line of a payback ----
+test('a Nationwide spend called "The Food Less" is no payback reduction for a card shop "Food"', () => {
+  const st = { amex: [{ desc: 'Food', amount: -50 }], checking: [{ desc: 'The Food Less', amount: -50, need: false }] };
+  assert.strictEqual(summariseSpend(st, {}).share, 50);
+});
+test('a "less" line that is an Owed row still takes money off the payback', () => {
+  const st = { amex: [{ desc: 'Food', amount: -50 }], checking: [{ desc: 'kim Food', amount: 20, need: true }, { desc: 'kim Food less', amount: -5, need: true }] };
+  assert.strictEqual(summariseSpend(st, {}).share, 35);
+});
+
 finish();

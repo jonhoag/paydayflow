@@ -118,7 +118,7 @@ uiSuite(async ({ open, step }) => {
         closeEditTxModal();
       }
       return false;
-    }, ['rfx_amex', 'rfx_barclays', 'rfx_checking', 'rfx_marcus']],
+    }, ['rfx_amex', 'rfx_barclays', 'rfx_checking']],
     ['Refund whose', () => {
       for (const a of ACCTS) for (const r of state[a] || []) {
         if (r.pending) continue;

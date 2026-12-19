@@ -11,7 +11,7 @@ const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
 const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -739,6 +739,12 @@ test('refundLeft: a second spend with the same words on another card is not used
   assert.strictEqual(refundLeft(shareMonth(rows), { acct: 'barclays', desc: 'Amazon', amount: -30 }).left, 30);
   assert.strictEqual(refundLeft(shareMonth(rows), { acct: 'amex', desc: 'Amazon', amount: -50 }).left, 30, 'the refund names no card, so the other spend is what is left');
   assert.strictEqual(refundLeft(shareMonth(rows.concat([['barclays', 4, 'Refund Amazon', 30, 6100]])), { acct: 'barclays', desc: 'Amazon', amount: -30 }).left, 0);
+});
+test('refundLeft: a refund still saving (pending) counts, so a second one cannot be sent meanwhile (F3)', () => {
+  const st = shareMonth([['amex', 1, 'Amazon', -50, 5000]]);
+  st.amex.unshift({ acct: 'amex', row: 99, desc: 'Refund Amazon', amount: 50, pending: true, need: false, clientTs: 6000 });
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Amazon', amount: -50 }).left, 0);
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Amazon', amount: -50 }).refunded, 50);
 });
 const waitrose = ['amex', 12, 'Waitrose', -74.6, 5000];
 test('sharesOf: an extra / less line (stamped later, or typed) is never a second share', () => {

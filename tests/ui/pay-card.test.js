@@ -108,7 +108,7 @@ uiSuite(async ({ open, step }) => {
       await page.evaluate(() => { state = JSON.parse(JSON.stringify(state)); state.barclays = state.barclays.filter(r => !r.pending); renderAll(); });   // as after a sync
       await page.click('#payTileBarclays');
       assert.ok(!(await sheet()).open, 'a second payment was offered while the first waits');
-      assert.ok(/Barclays payment is still waiting to send/.test(await page.textContent('#toast')));
+      assert.ok(/Something for Barclays is still waiting to send/.test(await page.textContent('#toast')));
     } finally { await ctx.setOffline(false); }
     await page.waitForFunction(n => MOCK.calls.filter(c => c.action === 'addCardPayment').length > n && loadOutbox().length === 0, sent, { timeout: 10000 });
   });

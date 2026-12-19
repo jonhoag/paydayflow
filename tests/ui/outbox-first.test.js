@@ -38,10 +38,10 @@ uiSuite(async ({ open, step, PORT, dropExpectedSyncErrors, errors }) => {
     const s = await page.evaluate(() => {
       MOCK.nextLatencies = [3000];
       sendNewSpend({ sheetName: activeMonth, account: 'amex', payFrom: 'barclays', merchant: 'Amex CC Payment', grossAmount: 10, isRefund: true, splits: [], marcusShare: 0, markNeed: false, clientId: 'of2' });
-      return { blocked: !!payWaiting('amex'), waiting: waitingSpends().length };
+      return { blocked: !!queuedFor('amex'), waiting: waitingSpends().length };
     });
     assert.deepStrictEqual(s, { blocked: true, waiting: 0 }, JSON.stringify(s));
-    await settles(page, () => apiInflight === 0 && !payWaiting('amex'), 8000);
+    await settles(page, () => apiInflight === 0 && !queuedFor('amex'), 8000);
   });
 
   await step('a new spend the sheet was too busy for stays on this device with no "sent" time (nothing was done), and says so', async () => {
