@@ -25,14 +25,25 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     const look = await page.evaluate(() => {
       const m = document.getElementById('newMonthModal'), d = m.firstElementChild, r = d.getBoundingClientRect();
       return { align: getComputedStyle(m).alignItems, radius: getComputedStyle(d).borderTopLeftRadius, bottom: Math.round(innerHeight - r.bottom), top: Math.round(r.top),
-        title: document.getElementById('nmTitle').textContent, backdrop: m.hasAttribute('data-backdrop') };
+        title: document.getElementById('nmTitle').textContent };
     });
     assert.ok(['flex-end', 'flow-end', 'end'].includes(look.align), 'not a bottom sheet: ' + look.align);
     assert.strictEqual(look.radius, '24px');
     assert.ok(look.bottom <= 1, 'does not sit on the bottom: ' + look.bottom);
     assert.strictEqual(look.title, 'Start new month');
-    assert.ok(look.backdrop, 'a tap outside should close it, like the other sheets');
     assert.strictEqual((await text(page, '#nmCreateBtn')), 'Create month');
+  });
+
+  await step('a tap on the dark area does not close it or lose the typed pay and savings (like the Add sheet); X closes it', async () => {
+    await page.fill('#nmPaycheck', '3141.59');
+    await page.fill('#nmSavings', '271.82');
+    await page.mouse.click(200, 8);   // the dark area above the sheet
+    await page.waitForTimeout(150);
+    assert.ok(await shown(page), 'a tap on the dark area closed the sheet');
+    assert.deepStrictEqual(await page.evaluate(() => [nmPaycheck.value, nmSavings.value]), ['3141.59', '271.82']);
+    await page.click('#newMonthModal [aria-label="Close"]');
+    assert.ok(!(await shown(page)), 'X did not close it');
+    await page.evaluate(() => openNewMonthModal());
   });
 
   await step('Back closes it (one step in the history, like the other sheets)', async () => {
@@ -110,13 +121,22 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
   });
 
   await step('Pub mode: no £ figure shows in the sheet (balances, owed lines, bills), and they come back when it is off', async () => {
-    await page.evaluate(() => { while (closeTopSheet()); setPub(true); openNewMonthModal(); });
+    await page.evaluate(() => {
+      while (closeTopSheet());
+      state.budgets.push({ row: 70, name: 'Top up £50', amount: -50, originalBudget: -50, isRecurring: false });
+      state.checking.push({ row: 71, desc: 'annabelle Parking £5.50 fee', amount: 550, need: true, clientTs: 1 });
+      openNewMonthModal();
+    });
+    const shownOff = await text(page, '#newMonthModal');
+    assert.ok(shownOff.includes('Top up £50') && shownOff.includes('£5.50 fee'), 'the test lines are not in the sheet: ' + shownOff);
+    await page.evaluate(() => setPub(true));
     const hidden = await page.evaluate(() => document.getElementById('newMonthModal').textContent.replace(/\s+/g, ' '));
     assert.ok(!/£\s?\d/.test(hidden), 'a figure shows in Pub mode: ' + hidden.match(/£\s?\d[^ ]*/));
     assert.ok(/£•••/.test(hidden));
+    assert.ok(/Top up £•••/.test(hidden) && /Parking £••• fee/.test(hidden), 'a figure in a bill name or owed words is not masked: ' + hidden);
     await page.evaluate(() => setPub(false));
     assert.ok(/£\d/.test(await text(page, '#roNCA')) && /£\d/.test(await text(page, '#roSettle')) && /£\d/.test(await text(page, '#roBudgetChecklist')));
-    await page.evaluate(() => { while (closeTopSheet()); });
+    await page.evaluate(() => { while (closeTopSheet()); state.budgets = state.budgets.filter(b => b.row !== 70); state.checking = state.checking.filter(r => r.row !== 71); });
   });
 
   // ---- 344 px with a long owed list ----
@@ -142,6 +162,12 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     const clash = await p.evaluate(() => { const h = document.getElementById('roOwedHead').getBoundingClientRect(), s = document.getElementById('roSettle').getBoundingClientRect(); return { gap: Math.round(s.left - h.right), over: document.querySelector('#newMonthModal > div').scrollWidth - document.querySelector('#newMonthModal > div').clientWidth }; });
     assert.ok(clash.gap >= 0, 'the heading runs into the count: ' + JSON.stringify(clash));
     assert.ok(clash.over <= 0, 'the sheet scrolls sideways: ' + clash.over);
+    // what keeps them so: the amount may not wrap (nowrap) and the heading is cut with an ellipsis, not pushed over the count
+    const keep = await p.evaluate(() => ({ amt: getComputedStyle(document.querySelector('#roOwedList strong')).whiteSpace, head: getComputedStyle(document.getElementById('roOwedHead')).textOverflow, headMin: getComputedStyle(document.getElementById('roOwedHead')).minWidth,
+      box: [...document.querySelectorAll('.ro-bud-chk')].every(c => getComputedStyle(c.closest('label')).position === 'relative') }));
+    assert.strictEqual(keep.amt, 'nowrap', 'an owed amount may wrap');
+    assert.strictEqual(keep.head, 'ellipsis', 'the owed heading is not cut short with an ellipsis');
+    assert.ok(keep.box, 'a hidden tick box has no positioned row round it (it could land elsewhere on the page)');
     // labels above the two boxes, the button and every other label stay on one line too
     assert.deepStrictEqual((await lineCounts(p, ['label[for="nmPaycheck"]', 'label[for="nmSavings"]', '#nmCreateBtn', '#nmTitle'])).map(x => x.split(':')[1]), ['1', '1', '1', '1']);
     await p.evaluate(() => { while (closeTopSheet()); });
@@ -237,12 +263,82 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     dropExpectedSyncErrors(0);
   });
 
+  const addBill = (row, name, amount) => pg.evaluate(a => { MOCK.db.budgets.push({ row: a[0], name: a[1], amount: a[2], originalBudget: a[2], isRecurring: true }); forceSyncSheet(); }, [row, name, amount]);
+  const noTick = async why => assert.ok(!/Tick/.test(await toastText()), why + ': ' + await toastText());
+  const updates = () => calls(pg, 'updateBudgetRow').then(c => c.length);
+
+  await step('What if mode: no offer (the bills have no tick there); and one already offered is not ticked if What if is turned on before Tick', async () => {
+    await pg.evaluate(() => setWhatIfMode(true));
+    await addSpend('Optician');
+    await noTick('offered in What if mode');
+    await pg.evaluate(() => setWhatIfMode(false));
+    await addSpend('optician');
+    assert.ok(/Tick Optician paid\?/.test(await toastText()), 'the What if refusal used up the offer: ' + await toastText());
+    // an offer on screen, then What if is turned on: Tick does nothing
+    await addSpend('Energy');
+    assert.ok(/Tick Energy paid\?/.test(await toastText()));
+    const before = await updates();
+    await pg.evaluate(() => setWhatIfMode(true));
+    await pg.click('#toastAction');
+    await pg.waitForTimeout(300);
+    assert.strictEqual(await updates(), before, 'Tick ticked a bill in What if mode');
+    await pg.evaluate(() => setWhatIfMode(false));
+  });
+
+  await step('a bill that comes in (money in, above 0) is never offered', async () => {
+    await addBill(40, 'Cashback bonus', 30);
+    await pg.waitForFunction(() => state.budgets.some(x => x.name === 'Cashback bonus') && apiInflight === 0);
+    await addSpend('cashback bonus');
+    await noTick('money-in bill');
+  });
+
+  await step('two bills with the same name: no offer (it could tick the wrong one)', async () => {
+    await addBill(41, 'Gym', -20); await addBill(42, 'gym', -25);
+    await pg.waitForFunction(() => state.budgets.filter(x => /^gym$/i.test(x.name)).length === 2 && apiInflight === 0);
+    await addSpend('Gym');
+    await noTick('duplicate names');
+  });
+
+  await step('"once a month" survives a reload (kept on this device, pruned to the newest 3 months), and Start new month wipes the new month\'s', async () => {
+    const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem('pf_bill_offered')));
+    assert.ok(saved && saved[Object.keys(saved)[0]].includes('tv package'), JSON.stringify(saved));
+    await pg.goto(pg.url() + "&keep=1");   // opened again with what this device saved (the test page otherwise starts it empty)
+    await pg.waitForFunction(() => document.getElementById('kpiNCA') && /£\d/.test(document.getElementById('kpiNCA').textContent) && window.MOCK && apiInflight === 0 && MOCK.calls.every(c => c.end));
+    await addSpend('TV package');
+    await noTick('offered again after a reload');
+    // only the newest 3 months are kept
+    const kept = await pg.evaluate(() => { ['A 1', 'B 2', 'C 3', 'D 4'].forEach(m => markBillOffered(m, { name: 'Rent' })); return Object.keys(JSON.parse(localStorage.getItem('pf_bill_offered'))); });
+    assert.deepStrictEqual(kept, ['B 2', 'C 3', 'D 4']);
+  });
+
+  await step('Undo after Tick does nothing if the bill is no longer that bill, or is no longer ticked', async () => {
+    await addSpend('Fuel wk 2');
+    await pg.click('#toastAction');
+    await idle(pg);
+    assert.deepStrictEqual(await toastParts(pg), ['Ticked Fuel wk 2 paid', 'Undo']);
+    const before = await updates();
+    await pg.evaluate(() => { state.budgets.find(x => x.name === 'Fuel wk 2').name = 'Renamed since'; });   // as if it was edited meanwhile
+    await pg.click('#toastAction');
+    await pg.waitForTimeout(300);
+    assert.strictEqual(await updates(), before, 'Undo restored a bill that is no longer the one that was ticked');
+    // and a bill that is not paid any more (restored by hand meanwhile)
+    await addSpend('Groceries wk 3');
+    await pg.click('#toastAction');
+    await idle(pg);
+    const row = await pg.evaluate(() => state.budgets.find(x => x.name === 'Groceries wk 3').row);
+    await pg.evaluate(r => { const b = findBudget(r); b.amount = b.originalBudget; }, row);
+    const before2 = await updates();
+    await pg.click('#toastAction');
+    await pg.waitForTimeout(300);
+    assert.strictEqual(await updates(), before2, 'Undo sent a restore for a bill that is not paid');
+  });
+
   await step('a long bill name is cut in the middle of the toast; "Tick", "paid?" and the button stay on one line at 344', async () => {
     await pg.setViewportSize({ width: 344, height: 847 });
     await pg.evaluate(name => { MOCK.db.budgets.push({ row: 30, name, amount: -42, originalBudget: -42, isRecurring: true }); forceSyncSheet(); }, LONG_BILL);
     await pg.waitForFunction(n => state.budgets.some(x => x.name === n) && apiInflight === 0, LONG_BILL);
     await addSpend(LONG_BILL.toUpperCase());
-    assert.ok(/^Tick .* paid\?Tick$/.test((await pg.evaluate(() => document.getElementById('toast').textContent))) || /Tick .* paid\?/.test(await toastText()), await toastText());
+    assert.ok(/^Tick .* paid\?Tick$/.test(await pg.evaluate(() => document.getElementById('toast').textContent)), await toastText());
     const m = await pg.evaluate(() => {
       const t = document.getElementById('toast'), [pre, mid, post] = t.firstChild.children, btn = document.getElementById('toastAction'), r = x => x.getBoundingClientRect();
       const one = el => { const g = document.createRange(); g.selectNodeContents(el.id === 'toastAction' ? el.lastChild : el); return new Set([...g.getClientRects()].map(q => Math.round(q.top))).size; };
@@ -263,6 +359,16 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await addSpend('Top up £50');
     assert.ok(!/£\s?\d/.test(await toastText()) && /Tick Top up £••• paid\?/.test(await toastText()), await toastText());
     await pg.evaluate(() => setPub(false));
+  });
+  await step('a month made by Start new month starts with no bill offered (the other months keep theirs)', async () => {
+    await pg.setViewportSize({ width: 411, height: 847 });
+    await pg.evaluate(() => { markBillOffered('Fresh Payday 2027', { name: 'Rent' }); openNewMonthModal(); document.getElementById('nmName').value = 'Fresh Payday 2027'; updateNewMonthName(); });
+    await pg.click('#nmCreateBtn');
+    await pg.waitForFunction(() => activeMonth === 'Fresh Payday 2027' && apiInflight === 0, null, { timeout: 6000 });
+    const after = await pg.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('pf_bill_offered') || '{}')));
+    assert.ok(!after.includes('Fresh Payday 2027') && after.includes('D 4'), JSON.stringify(after));
+    await addSpend('Mortgage');
+    assert.ok(/Tick Mortgage paid\?/.test(await toastText()), 'the new month did not start with its bills offered: ' + await toastText());
   });
   await b.ctx.close();
 });

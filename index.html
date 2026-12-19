@@ -1041,8 +1041,8 @@
     </div>
   </div>
 
-  <!-- MODAL 3: START NEW MONTH (a bottom sheet: what carries over, then Create month) -->
-  <div id="newMonthModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4" data-action="closeNewMonthModal" data-backdrop>
+  <!-- MODAL 3: START NEW MONTH (a bottom sheet: what carries over, then Create month). A tap on the dark area does not close it, like the Add sheet: typed figures are not lost. X, Back and Escape close it. -->
+  <div id="newMonthModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div role="dialog" aria-modal="true" aria-labelledby="nmTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 id="nmTitle" class="text-sm font-bold text-slate-900 dark:text-white">Start new month</h3>
@@ -1121,6 +1121,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=77fc2bcfc7"></script>
-  <script src="app.js?v=cbbd38c0fa"></script>
+  <script src="app.js?v=15a573aed0"></script>
 </body>
 </html>

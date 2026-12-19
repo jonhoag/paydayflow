@@ -11,7 +11,7 @@ const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
 const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -1056,6 +1056,16 @@ test('the whole name matches, ignoring capitals, and spaces at the ends or doubl
 });
 test('a part of a name, a longer phrase, or nothing is no match', () => {
   ['Music', 'sub', 'Music sub 2', 'Pre Music sub', 'Music subs', 'Councilt tax', '', '   ', null, undefined].forEach(w => assert.strictEqual(billToTick(w, BILLS), null, String(w)));
+});
+test('money in (a bill that comes in, amount above 0) is never offered: only a bill still to pay can be ticked', () => {
+  const ins = [{ row: 8, name: 'Cashback', amount: 30 }, { row: 9, name: 'Refund due', amount: 0.01 }];
+  assert.strictEqual(billToTick('Cashback', ins), null);
+  assert.strictEqual(billToTick('refund due', ins), null);
+});
+test('two bills with the same name (or one of them still saving) are ambiguous: no offer', () => {
+  assert.strictEqual(billToTick('Gym', [{ row: 1, name: 'Gym', amount: -20 }, { row: 2, name: 'gym ', amount: -25 }]), null);
+  assert.strictEqual(billToTick('Gym', [{ row: 1, name: 'Gym', amount: -20 }, { row: 99, name: 'Gym', amount: -20, pending: true }]), null);
+  assert.strictEqual(billToTick('Gym', [{ row: 1, name: 'Gym', amount: -20 }, { row: 2, name: 'Gym', amount: 0, originalBudget: -20 }]).row, 1, 'a paid twin does not count');
 });
 test('a bill already ticked (shown as 0), one still saving, and no bills at all are never matched', () => {
   assert.strictEqual(billToTick('Rent', BILLS), null);
