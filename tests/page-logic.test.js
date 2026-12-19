@@ -10,8 +10,8 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -44,7 +44,7 @@ vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|
 const { spendFor, spendMonthTotals } = sandbox.api;
 vm.runInContext('this.spendWorld.resetAsked = () => { monthsAsked.clear(); fetchedMonths.clear(); };', sandbox);
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
-const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, spendLineKindOf, personShareOfSpend, billToTick } = sandbox.api;
+const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, spendLineKindOf, personShareOfSpend, billToTick, parseSigned, bankGap, isBankFix } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
@@ -55,6 +55,12 @@ Object.keys(amounts).forEach(t => test(`amount "${t}" is ${amounts[t]}`, () => a
 test('no amount at all is 0', () => { assert.strictEqual(parseAmount(null), 0); assert.strictEqual(parseAmount(undefined), 0); });
 ['12,50', '-4', '12.5e3', '1,23', '1,2345', 'abc', '1.2.3', '0x10', '1 000', '+5', 'Infinity'].forEach(t =>
   test(`amount "${t}" is not an amount (NaN, never some other number)`, () => assert.ok(Number.isNaN(parseAmount(t)), String(parseAmount(t)))));
+
+// ---- isBankFix: the row My bank says adds is neither spending nor a payback ----
+test('a Bank correction row is told by its words (case and spacing ignored), and SPEND_SKIP keeps it out of Spending', () => {
+  ['Bank correction', ' bank  CORRECTION ', 'BANK CORRECTION'].forEach(d => { assert.ok(isBankFix({ desc: d }), d); assert.ok(SPEND_SKIP.test(spendKey(d)), d); });
+  ['Bank correction fee', 'correction', 'kim bank correction', '', undefined].forEach(d => assert.ok(!isBankFix({ desc: d }), String(d)));
+});
 
 // ---- halfSharePence: the other person's share of a half split with Personal items ("Only mine" / "Only theirs"), in pence ----
 test('no personal items: plain half (74.60 -> 37.30)', () => assert.strictEqual(halfSharePence(7460, 0, 0), 3730));
@@ -421,7 +427,7 @@ test('a month with no figures at all gives nothing (and is asked for)', () => {
 sandbox.setMonths([]); world.setLive('M1', {});   // the page as the next tests expect it
 
 // ---- SPEND_SKIP (X4): the sheet's card payment rows are skipped, a spend that says "payment" is not ----
-['Payment', 'Amex payment', 'Barclays CC Payment', 'Amex CC Payment', 'cc payment', 'balance', 'start'].forEach(w =>
+['Payment', 'Amex payment', 'Barclays CC Payment', 'Amex CC Payment', 'cc payment', 'balance', 'start', 'bank correction'].forEach(w =>
   test(`"${w}" is not a spend`, () => assert.ok(SPEND_SKIP.test(w.toLowerCase()))));
 ['holiday payment', 'parking payment', 'payment plan', 'tesco'].forEach(w =>
   test(`"${w}" is a spend`, () => assert.ok(!SPEND_SKIP.test(w))));
@@ -1072,6 +1078,33 @@ test('a bill already ticked (shown as 0), one still saving, and no bills at all 
   assert.strictEqual(billToTick('Gym', BILLS), null);
   assert.strictEqual(billToTick('Music sub', []), null);
   assert.strictEqual(billToTick('Music sub', undefined), null);
+});
+
+// ---- My bank says: what was typed, and the gap in pence ----
+test('parseSigned: a minus (also − and –) turns it round; nothing typed is null; anything else that is not an amount is NaN', () => {
+  assert.deepStrictEqual(['-5', '−5', '–5', ' - 5.50 ', '-£5', '5', '£5', '1,234.5', '426.886'].map(parseSigned), [-5, -5, -5, -5.5, -5, 5, 5, 1234.5, 426.89]);
+  assert.deepStrictEqual(['', '  ', '£', null, undefined].map(parseSigned), [null, null, null, null, null]);
+  ['abc', '-', '--5', '1.2.3', '5-', '£-5', '1,0.2'].forEach(x => assert.ok(Number.isNaN(parseSigned(x)), x));
+  assert.ok(Object.is(parseSigned('-0'), 0), 'a negative zero');
+});
+const gapOf = (...a) => JSON.parse(JSON.stringify(bankGap(...a)));   // (a plain object: bankGap's own comes from the sandbox)
+test('bankGap, a card (said as what it owes): bank below PaydayFlow is money IN, above is money OUT; never a drifting penny', () => {
+  assert.deepStrictEqual(gapOf(-429.19, 426.88, true), { pf: 429.19, bank: 426.88, gap: -2.31, fix: 2.31 });
+  assert.deepStrictEqual(gapOf(-429.19, 431, true), { pf: 429.19, bank: 431, gap: 1.81, fix: -1.81 });
+  assert.deepStrictEqual(gapOf(-429.19, 429.19, true), { pf: 429.19, bank: 429.19, gap: 0, fix: 0 });
+  assert.deepStrictEqual(gapOf(-0.1 - 0.2, 0.3, true), { pf: 0.3, bank: 0.3, gap: 0, fix: 0 }, 'floating point sums');
+  assert.ok(Object.is(bankGap(-429.19, 429.19, true).fix, 0) && Object.is(bankGap(0, 0, false).gap, 0), 'a negative zero');
+});
+test('bankGap, an account (said as what it has): bank above PaydayFlow is money IN, below is money OUT', () => {
+  assert.deepStrictEqual(gapOf(3735.3, 3737.61, false), { pf: 3735.3, bank: 3737.61, gap: 2.31, fix: 2.31 });
+  assert.deepStrictEqual(gapOf(3550, 3549.99, false), { pf: 3550, bank: 3549.99, gap: -0.01, fix: -0.01 });
+  assert.deepStrictEqual(gapOf(3735.3, 3735.3, false).fix, 0);
+});
+test('bankGap with a minus: a card in credit and an overdrawn account', () => {
+  assert.deepStrictEqual(gapOf(-429.19, -25, true), { pf: 429.19, bank: -25, gap: -454.19, fix: 454.19 });   // the bank says it is owed £25: £454.19 more in
+  assert.deepStrictEqual(gapOf(25, 429.19, true), { pf: -25, bank: 429.19, gap: 454.19, fix: -454.19 });     // PaydayFlow has it in credit, the bank says it owes
+  assert.deepStrictEqual(gapOf(3735.3, -50, false).fix, -3785.3);
+  assert.deepStrictEqual(gapOf(-50, 10, false).fix, 60);
 });
 
   finish();
