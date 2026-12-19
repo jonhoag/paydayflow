@@ -2893,8 +2893,9 @@ window.addEventListener('storage', e => {
     // Each bill is offered once a month, even after a dismiss, and it is remembered across reloads (newest 3 months kept).
     const billOfferKey = bill => billPhrase(bill.name);
     const loadBillOffers = () => { const o = lsJson(BILL_OFFERED_KEY); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; };
+    const offeredIn = (all, month) => Array.isArray(all[month]) ? all[month] : [];   // (a damaged entry counts as none)
     function markBillOffered(month, bill) {
-      const all = loadBillOffers(), done = (all[month] || []).concat(billOfferKey(bill));
+      const all = loadBillOffers(), done = offeredIn(all, month).concat(billOfferKey(bill));
       delete all[month];
       all[month] = done;   // (newest last)
       Object.keys(all).slice(0, -3).forEach(m => delete all[m]);
@@ -2907,7 +2908,7 @@ window.addEventListener('storage', e => {
     function offerBillTick(month, words) {
       if (month !== activeMonth || whatIfMode) return;   // the screen has moved to another month meanwhile, or the bills have no tick
       const bill = billToTick(words, state.budgets);
-      if (!bill || (loadBillOffers()[month] || []).includes(billOfferKey(bill))) return;
+      if (!bill || offeredIn(loadBillOffers(), month).includes(billOfferKey(bill))) return;
       markBillOffered(month, bill);
       showToast('Tick ' + bill.name + ' paid?', { kind: 'info', cut: [5, 5 + bill.name.length], actionLabel: 'Tick', actionIcon: 'check', duration: 9000, keep: true,
         onAction: () => tickOfferedBill(month, bill.row, bill.name) });
@@ -2922,7 +2923,7 @@ window.addEventListener('storage', e => {
     // Undo of that Tick: only if it is the same month and bill and the bill is still paid (it may have been changed since).
     function undoOfferedTick(month, row, name) {
       const item = findBudget(row);
-      if (month !== activeMonth || !item || item.name !== name || !isPaidBill(item)) return;
+      if (month !== activeMonth || whatIfMode || !item || item.name !== name || !isPaidBill(item)) return;
       restoreBudget(row);
     }
     function restoreBudget(row) {
@@ -4997,7 +4998,7 @@ window.addEventListener('storage', e => {
       // A plain list (nothing to tick): who, what, what is left. Long words are cut; the amount never wraps.
       owedBox.innerHTML = owedGroups.flatMap(g => g.lines.map(l => `
         <div class="py-2 flex items-baseline gap-2">
-          <span class="shrink-0 max-w-[40%] truncate">${esc(g.name)}</span>
+          <span class="shrink-0 max-w-[40%] truncate">${esc(onScreen(g.name))}</span>
           <span class="min-w-0 flex-1 truncate text-slate-500 dark:text-slate-400">${esc(onScreen(l.what))}</span>
           <strong class="tabular-nums whitespace-nowrap shrink-0 ${amtTone(l.owed)}">${fmtSigned(l.owed)}</strong>
         </div>`)).join('');
@@ -5071,7 +5072,6 @@ window.addEventListener('storage', e => {
       const keepBudgetRows = Array.from(document.querySelectorAll('.ro-bud-chk:checked')).map(el => Number(el.value));
 
       closeNewMonthModal();
-      forgetBillOffers(newMonthName);   // a new (or replaced) month starts with no bill offered
       const finished = activeMonth;
       apiCall('startNewMonth', {
         sourceSheetName: activeMonth,
@@ -5081,11 +5081,13 @@ window.addEventListener('storage', e => {
         keepBudgetRows,
         replaceExisting
       }).then(s => {
+        forgetBillOffers(newMonthName);   // a new (or replaced) month starts with no bill offered (only once it is made)
         applyServerState(s);
         sendMonthSummary(finished);   // for the Year view
       }).catch(err => {
         // Made, but its figures couldn't be read back: open it, which fetches them.
         if (failureKind(err) === 'saved') {
+          forgetBillOffers(newMonthName);
           openMadeMonth(newMonthName);
           sendMonthSummary(finished);
         } else if (err && err.code === 'EXISTS') {

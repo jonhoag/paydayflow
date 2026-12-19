@@ -362,13 +362,19 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
   });
   await step('a month made by Start new month starts with no bill offered (the other months keep theirs)', async () => {
     await pg.setViewportSize({ width: 411, height: 847 });
-    await pg.evaluate(() => { markBillOffered('Fresh Payday 2027', { name: 'Rent' }); openNewMonthModal(); document.getElementById('nmName').value = 'Fresh Payday 2027'; updateNewMonthName(); });
+    await pg.evaluate(() => { markBillOffered('Fresh Payday 2027', { name: 'Mortgage' }); openNewMonthModal(); document.getElementById('nmName').value = 'Fresh Payday 2027'; updateNewMonthName(); });
     await pg.click('#nmCreateBtn');
     await pg.waitForFunction(() => activeMonth === 'Fresh Payday 2027' && apiInflight === 0, null, { timeout: 6000 });
     const after = await pg.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('pf_bill_offered') || '{}')));
     assert.ok(!after.includes('Fresh Payday 2027') && after.includes('D 4'), JSON.stringify(after));
     await addSpend('Mortgage');
     assert.ok(/Tick Mortgage paid\?/.test(await toastText()), 'the new month did not start with its bills offered: ' + await toastText());
+  });
+  await step('a damaged stored offer list (not a list) counts as none and breaks nothing', async () => {
+    await pg.evaluate(() => { const o = JSON.parse(localStorage.getItem('pf_bill_offered') || '{}'); o[activeMonth] = 7; localStorage.setItem('pf_bill_offered', JSON.stringify(o)); });
+    await addSpend('Broadband');
+    assert.ok(/Tick Broadband paid\?/.test(await toastText()), await toastText());
+    assert.ok(await pg.evaluate(() => JSON.parse(localStorage.getItem('pf_bill_offered'))[activeMonth].includes('broadband')));
   });
   await b.ctx.close();
 });
