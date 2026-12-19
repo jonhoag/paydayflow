@@ -364,6 +364,7 @@ uiSuite(async ({ open, step }) => {
           ['a card spend with a savings share', { ...base, account: 'barclays', marcusShare: 2 }, ['barclays', 'checking', 'marcus']],
           ['an I owe', { sheetName: activeMonth, merchant: 'Test item', person: 'Amelia', grossAmount: 5, iOwe: true }, ['checking']],
           ['an Undo of a delete (puts rows back)', { sheetName: activeMonth, restore: true, spend: { acct: 'barclays' }, rows: [{ acct: 'checking' }] }, ['barclays', 'checking']],
+          ['an Undo of a delete that puts a part-paid share back (on Nationwide)', { sheetName: activeMonth, restore: true, spend: { acct: 'barclays' }, rows: [], untrim: [{ row: 5 }] }, ['barclays', 'checking']],
         ];
         return table.map(([name, p, accts]) => {
           saveOutbox([]);
@@ -414,7 +415,7 @@ uiSuite(async ({ open, step }) => {
     await idle(page);
   });
 
-  await step('K3: the over-£100 question belongs to the gap it showed: a sync that moves the gap drops it; Yes right after it appears does nothing; focus is on Check it', async () => {
+  await step('K3: the over-£100 question belongs to the gap it showed: a sync that moves the gap drops it for good; Yes right after it appears does nothing; focus is on Check it', async () => {
     const before = (await fixes(page)).length;
     await openTile(page, 'Marcus', 'bank');
     await type(page, '2000');   // about £1,000 less than PaydayFlow says
@@ -427,6 +428,13 @@ uiSuite(async ({ open, step }) => {
     assert.ok(!b.ask && b.button, 'the question stayed up for a gap it did not ask about: ' + JSON.stringify(b));
     await page.evaluate(() => bankAskYes());   // (a late tap on a Yes that is no longer there)
     assert.strictEqual((await fixes(page)).length, before);
+    // the gap comes back to the one it asked about: the old question stays gone (it would have Yes live at once)
+    await page.evaluate(() => { state.marcus = state.marcus.filter(r => r.row !== 90); renderAll(); });
+    b = await bank(page);
+    assert.ok(!b.ask && b.button, 'the old question came back with the gap: ' + JSON.stringify(b));
+    await page.evaluate(() => bankAskYes());
+    assert.strictEqual((await fixes(page)).length, before, 'a Yes on the old question saved');
+    await page.evaluate(() => { state.marcus = state.marcus.concat([{ row: 90, desc: 'extra', amount: 60 }]); renderAll(); });
     // a double tap: the second tap lands on Yes within the guard time and is ignored
     await page.evaluate(() => { document.getElementById('btnBank').click(); document.getElementById('btnBankYes').click(); });
     assert.ok((await bank(page)).ask, 'the question went away');

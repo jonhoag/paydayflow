@@ -4418,7 +4418,7 @@ window.addEventListener('storage', e => {
     function queuedFor(acct) {
       return loadOutbox().find(x => {
         const p = x.payload || {}, marcus = Number(p.marcusShare) > 0, shares = (p.splits || []).length > 0 || p.iOwe || marcus;   // (a savings share is a Marcus row and a Nationwide one)
-        const accts = p.restore ? [p.spend && p.spend.acct, ...(p.rows || []).map(r => r.acct)] : [p.account || 'checking', p.payFrom, shares && 'checking', marcus && 'marcus'];
+        const accts = p.restore ? [p.spend && p.spend.acct, ...(p.rows || []).map(r => r.acct), (p.untrim || []).length > 0 && 'checking'] : [p.account || 'checking', p.payFrom, shares && 'checking', marcus && 'marcus'];
         return accts.includes(acct);
       });
     }
@@ -4434,15 +4434,19 @@ window.addEventListener('storage', e => {
     // The question is on screen only while the gap is still the one it asked about (a sync or a new figure drops it).
     const bankAskOpen = r => !!bankAsk && r.ok && !r.matches && !r.tooBig && r.g.fix === bankAsk.fix;
     // Brings the tab up to date (the figures can change underneath it): the sign switch, the words on the box, the three
-    // figures, what would be saved and the button, or "All matches", or the over-£100 question. It only draws.
+    // figures, what would be saved and the button, or "All matches", or the over-£100 question. It draws, and drops a
+    // question that no longer applies.
     function renderBankSays() {
       if (!acctSheet) return;
       const why = bankBlocked();
       document.getElementById('bankBlock').textContent = why;
       document.getElementById('bankBlock').classList.toggle('hidden', !why);
       document.getElementById('bankForm').classList.toggle('hidden', !!why);
-      if (why) return;
       const card = isCardSheet(), name = accountCard(acctSheet).name, r = bankRead(), g = r.g;
+      // A question whose gap has moved, or that a block has hidden, is gone for good: coming back to the same figure later
+      // asks again (with its own pause before Yes), rather than showing the old question with Yes already live.
+      if (bankAsk && (why || !bankAskOpen(r))) bankAsk = null;
+      if (why) return;
       document.getElementById('bankSign_pos').textContent = card ? 'I owe' : 'I have';
       document.getElementById('bankSign_neg').textContent = card ? 'In credit' : 'Overdrawn';
       markChoice('bankSign_', ['pos', 'neg'], bankNeg ? 'neg' : 'pos', TOGGLE_ON + ' whitespace-nowrap', TOGGLE_OFF + ' whitespace-nowrap');
