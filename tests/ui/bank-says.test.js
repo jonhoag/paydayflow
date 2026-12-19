@@ -16,13 +16,14 @@ uiSuite(async ({ open, step }) => {
   const text = (p, sel) => p.evaluate(s => document.querySelector(s).textContent.replace(/\s+/g, ' ').trim(), sel);
   const shown = p => p.evaluate(() => !document.getElementById('payModal').classList.contains('hidden'));
   const back = p => p.evaluate(() => new Promise(r => { addEventListener('popstate', () => setTimeout(r, 0), { once: true }); history.back(); }));
-  // Opens a tile's sheet by a real tap, on the tab given.
+  // Opens a tile's sheet by a real tap, then taps the tab given (none given: the tab it opened on is left alone).
   const openTile = async (p, id, tab) => {
     await p.evaluate(() => { if (!document.getElementById('payModal').classList.contains('hidden')) closePayModal(); });   // (a step that failed leaves it open)
     await p.click('#payTile' + id);
     if (tab === 'bank') await p.click('#payTab_bank');
-    else await p.click('#payTab_main');
+    else if (tab === 'main') await p.click('#payTab_main');
   };
+  const openTab = p => p.evaluate(() => payTab_bank.getAttribute('aria-pressed') === 'true' ? 'bank' : 'main');
   const type = (p, v) => p.fill('#bankAmount', v);
   // What the My bank says tab shows now.
   const bank = p => p.evaluate(() => ({
@@ -49,7 +50,7 @@ uiSuite(async ({ open, step }) => {
   await step('Nationwide and Marcus open a sheet too: Balance | My bank says', async () => {
     for (const [id, name] of [['Checking', 'Nationwide'], ['Marcus', 'Marcus']]) {
       await openTile(page, id, 'main');
-      assert.deepStrictEqual(await page.evaluate(() => [payTab_main.textContent, payTab_bank.textContent, payCard]), ['Balance', 'My bank says', null]);
+      assert.deepStrictEqual(await page.evaluate(() => [payTab_main.textContent, payTab_bank.textContent, isCardSheet()]), ['Balance', 'My bank says', false]);
       assert.strictEqual(await text(page, '#payTitle'), name);
       assert.ok(await visible(page, '#balTotal') && !(await visible(page, '#btnPay')) && !(await visible(page, '#bankAmount')));
       await closeSheet(page);
@@ -66,6 +67,28 @@ uiSuite(async ({ open, step }) => {
     const sums = await page.evaluate(() => ['checking', 'marcus', 'amex', 'barclays'].map(a => [balanceOf(a), +(sumAmounts(state[a].filter(isStartRow)) + sumAmounts(state[a].filter(r => !isStartRow(r)))).toFixed(2)]));
     sums.forEach(([a, b]) => assert.strictEqual(a, b));
     await closeSheet(page);
+  });
+
+  await step('a tap opens the right tab by itself: Pay off for a card that owes, My bank says for a card at £0 or in credit, Balance for Nationwide and Marcus', async () => {
+    await openTile(page, 'Amex');
+    assert.strictEqual(await openTab(page), 'main');
+    assert.ok(await visible(page, '#btnPay'));
+    await closeSheet(page);
+    for (const bal of [0, 25]) {   // at £0, then in credit
+      await page.evaluate(b => { state.amex = [{ row: 4, desc: 'Start', amount: b }]; renderAll(); }, bal);
+      await openTile(page, 'Amex');
+      assert.strictEqual(await openTab(page), 'bank', 'a card at ' + bal + ' did not open on My bank says');
+      assert.ok(await visible(page, '#bankAmount') && !(await visible(page, '#btnPay')));
+      await closeSheet(page);
+    }
+    for (const id of ['Checking', 'Marcus']) {
+      await openTile(page, id);
+      assert.strictEqual(await openTab(page), 'main');
+      assert.ok(await visible(page, '#balTotal'));
+      await closeSheet(page);
+    }
+    await page.evaluate(() => forceSyncSheet());
+    await idle(page);
   });
 
   await step('the gap, card: owe 426.88 against 429.19 is £2.31 less at the bank, so money IN on the card', async () => {
@@ -178,7 +201,7 @@ uiSuite(async ({ open, step }) => {
     const p = await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnBank'));
     assert.deepStrictEqual([p.account, p.merchant, Number(p.grossAmount), p.isRefund, p.splits, Number(p.marcusShare), p.markNeed], ['amex', 'Bank correction', 2.31, true, [], 0, false]);
     assert.ok(p.clientId, 'no clientId, so a resend could save it twice');
-    assert.ok(!(await shown(page)), 'the sheet stays open');
+    assert.ok(!(await shown(page)), 'the sheet closes');
     assert.deepStrictEqual(await rowsOf(page, 'amex'), [[2.31, false, false]]);
     assert.strictEqual(await page.evaluate(() => balanceOf('amex')), -426.88);
     assert.strictEqual(await text(page, '#kpiAmex'), '−£426.88');
@@ -214,8 +237,15 @@ uiSuite(async ({ open, step }) => {
     p = await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnBank'));
     assert.deepStrictEqual([p.account, Number(p.grossAmount), p.isRefund], ['marcus', 1.5, true]);
     assert.strictEqual(await page.evaluate(() => balanceOf('marcus')), 3551.5);
-    // a correction is no spending: it stays out of Spending's figures
-    assert.ok(await page.evaluate(() => SPEND_SKIP.test(spendKey('Bank correction'))));
+    // a correction is no spending: it stays out of Spending's real figures (the month's charged and each category's)
+    const spend = await page.evaluate(() => {
+      const sum = st => { const r = summariseSpend(st, {}, null); return [+r.charged.toFixed(2), JSON.stringify(r.categories.map(c => [c.cat, c.charged]))]; };
+      const withFix = sum({ ...state, amex: state.amex.concat([{ row: 90, desc: 'Bank correction', amount: -40 }, { row: 91, desc: 'bank  CORRECTION', amount: 7 }]) });
+      return { plain: sum(state), withFix, viaSpendFor: spendFor(activeMonth, {}, { field: 'charged' }).sum.charged };
+    });
+    assert.ok(spend.plain[0] > 0, 'no spending in the test month to compare');
+    assert.deepStrictEqual(spend.withFix, spend.plain);
+    assert.strictEqual(spend.viaSpendFor, spend.plain[0]);
     await page.evaluate(() => forceSyncSheet());
     await idle(page);
   });
@@ -245,6 +275,7 @@ uiSuite(async ({ open, step }) => {
     await type(page, '3001');   // typing again drops the question, as it is a different figure now
     assert.ok(!(await bank(page)).ask);
     await page.click('#btnBank');
+    await page.waitForTimeout(450);   // (a tap on Yes straight away is ignored, see the next steps)
     const p = await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnBankYes'));
     assert.deepStrictEqual([p.account, Number(p.grossAmount), p.isRefund], ['marcus', 550.5, false]);
     assert.strictEqual((await fixes(page)).length, before + 1, 'more than one row saved');
@@ -315,6 +346,192 @@ uiSuite(async ({ open, step }) => {
     assert.strictEqual((await fixes(page)).filter(x => x.account === 'amex' && Number(x.grossAmount) === 1.25).length, 1, 'sent more or less than once');
   });
 
+  // ---- fixes after the reviews (K1-K6) ----
+  await step('K1: while something for the account waits in the queue (sent or set aside) My bank says refuses, in plain words; Balance still shows', async () => {
+    const ctxPage = page.context();
+    await ctxPage.setOffline(true);   // (nothing waiting is sent meanwhile)
+    try {
+      // What each kind of waiting item touches: [payload, the accounts it is on]
+      const kinds = await page.evaluate(() => {
+        const base = { sheetName: activeMonth, merchant: 'Test item', grossAmount: 5, isRefund: false, splits: [], marcusShare: 0 };
+        const table = [
+          ['a spend on Amex', { ...base, account: 'amex' }, ['amex']],
+          ['a refund on Nationwide', { ...base, account: 'checking', isRefund: true }, ['checking']],
+          ['a correction on Marcus', { ...base, account: 'marcus', merchant: 'Bank correction' }, ['marcus']],
+          ['a payment of Amex from Barclays', { ...base, account: 'amex', payFrom: 'barclays', isRefund: true }, ['amex', 'barclays']],
+          ['a payment of Barclays from Nationwide', { ...base, account: 'barclays', payFrom: 'checking', isRefund: true }, ['barclays', 'checking']],
+          ['a card spend with a share (lands on Nationwide)', { ...base, account: 'amex', splits: [{ person: 'Amelia', amount: 2, need: true }] }, ['amex', 'checking']],
+          ['a card spend with a savings share', { ...base, account: 'barclays', marcusShare: 2 }, ['barclays', 'checking', 'marcus']],
+          ['an I owe', { sheetName: activeMonth, merchant: 'Test item', person: 'Amelia', grossAmount: 5, iOwe: true }, ['checking']],
+          ['an Undo of a delete (puts rows back)', { sheetName: activeMonth, restore: true, spend: { acct: 'barclays' }, rows: [{ acct: 'checking' }] }, ['barclays', 'checking']],
+        ];
+        return table.map(([name, p, accts]) => {
+          saveOutbox([]);
+          queueSpend({ ...p, clientId: newClientId() });
+          const set = ['amex', 'barclays', 'checking', 'marcus'].filter(a => queuedFor(a));
+          saveOutbox([]);
+          return [name, set, accts];
+        });
+      });
+      kinds.forEach(([name, set, accts]) => assert.deepStrictEqual(set, ['amex', 'barclays', 'checking', 'marcus'].filter(a => accts.includes(a)), name));
+      // on screen: a spend waiting for Nationwide
+      await page.evaluate(() => queueSpend({ sheetName: activeMonth, merchant: 'Test item', grossAmount: 5, isRefund: false, account: 'checking', splits: [], marcusShare: 0, clientId: newClientId() }));
+      await openTile(page, 'Checking', 'main');
+      assert.ok(await visible(page, '#balTotal'), 'the Balance tab is not shown');
+      await page.click('#payTab_bank');
+      assert.ok(await visible(page, '#bankBlock') && !(await visible(page, '#bankForm')) && !(await visible(page, '#bankAmount')) && !(await visible(page, '#btnBank')));
+      assert.strictEqual(await text(page, '#bankBlock'), 'Something for Nationwide is still waiting to send. Check against your bank once it has gone.');
+      const sentBefore = (await fixes(page)).length, rowsBefore = await rowsOf(page, 'checking');
+      await page.evaluate(() => { bankAmount.value = '9999'; submitBank(); });   // (a press that gets past the hidden button)
+      assert.strictEqual((await fixes(page)).length, sentBefore);
+      assert.deepStrictEqual(await rowsOf(page, 'checking'), rowsBefore);
+      // set aside: its own words
+      await page.evaluate(() => { const x = loadOutbox()[0]; updateOutboxItem(x.id, { setAside: 'Mock refusal', asideKind: 'refused' }); renderAll(); });
+      assert.ok(/set aside.*Not sent/.test(await text(page, '#bankBlock')), await text(page, '#bankBlock'));
+      // an item for another account does not stop it; once the queue is empty it works again
+      await page.evaluate(() => { saveOutbox([]); queueSpend({ sheetName: activeMonth, merchant: 'Test item', grossAmount: 5, isRefund: false, account: 'amex', splits: [], marcusShare: 0, clientId: newClientId() }); renderAll(); });
+      assert.ok(await visible(page, '#bankForm') && !(await visible(page, '#bankBlock')), 'an Amex item stopped Nationwide');
+      await page.evaluate(() => { saveOutbox([]); updateSyncUi(); renderAll(); });
+      assert.ok(await visible(page, '#bankForm'));
+    } finally { await page.evaluate(() => { saveOutbox([]); updateSyncUi(); }); await ctxPage.setOffline(false); }
+    await closeSheet(page);
+  });
+
+  await step('K2: a Nationwide money-in correction is not in Owed (Paid back) and counts as no payback', async () => {
+    await page.evaluate(() => { setSplitPanel('settled'); });
+    const before = await page.evaluate(() => document.getElementById('panel_settled').innerHTML);
+    const rowsBefore = await page.evaluate(() => state.checking.length);
+    await openTile(page, 'Checking', 'bank');
+    await type(page, String(await page.evaluate(() => +(balanceOf('checking') + 2.31).toFixed(2))));
+    const p = await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnBank'));
+    assert.deepStrictEqual([p.account, Number(p.grossAmount), p.isRefund], ['checking', 2.31, true]);
+    assert.strictEqual(await page.evaluate(() => state.checking.length), rowsBefore + 1);
+    assert.strictEqual(await page.evaluate(() => document.getElementById('panel_settled').innerHTML), before, 'Paid back changed');
+    assert.ok(!/bank correction/i.test(await page.evaluate(() => document.getElementById('panel_settled').textContent)));
+    // as the shop-by-shop payback: not a payback for a card shop called "Correction" either (the words end with its name)
+    assert.strictEqual(await page.evaluate(() => paybacksByShop(state, ['correction', 'lidl'], null)['correction']), undefined);
+    await page.evaluate(() => { setSplitPanel('pending'); forceSyncSheet(); });
+    await idle(page);
+  });
+
+  await step('K3: the over-£100 question belongs to the gap it showed: a sync that moves the gap drops it; Yes right after it appears does nothing; focus is on Check it', async () => {
+    const before = (await fixes(page)).length;
+    await openTile(page, 'Marcus', 'bank');
+    await type(page, '2000');   // about £1,000 less than PaydayFlow says
+    await page.click('#btnBank');
+    assert.ok((await bank(page)).ask);
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'btnBankNo', 'the focus is not on Check it');
+    // a sync lands and the gap is different (still over £100): the question goes, the button is back, and nothing is saved
+    await page.evaluate(() => { state.marcus = state.marcus.concat([{ row: 90, desc: 'extra', amount: 60 }]); renderAll(); });
+    let b = await bank(page);
+    assert.ok(!b.ask && b.button, 'the question stayed up for a gap it did not ask about: ' + JSON.stringify(b));
+    await page.evaluate(() => bankAskYes());   // (a late tap on a Yes that is no longer there)
+    assert.strictEqual((await fixes(page)).length, before);
+    // a double tap: the second tap lands on Yes within the guard time and is ignored
+    await page.evaluate(() => { document.getElementById('btnBank').click(); document.getElementById('btnBankYes').click(); });
+    assert.ok((await bank(page)).ask, 'the question went away');
+    await page.waitForTimeout(100);
+    assert.strictEqual((await fixes(page)).length, before, 'a double tap saved the correction');
+    // the same gap, after the guard: Yes saves one, for the figure that was asked about
+    await page.waitForTimeout(400);
+    const want = await page.evaluate(() => +(balanceOf('marcus') - 2000).toFixed(2));   // (the balance as the sync left it)
+    const p = await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnBankYes'));
+    assert.deepStrictEqual([p.account, Number(p.grossAmount), p.isRefund], ['marcus', want, false]);
+    assert.strictEqual((await fixes(page)).length, before + 1);
+    await page.evaluate(() => forceSyncSheet());
+    await idle(page);
+  });
+
+  await step('K4: Undo takes out the NEW row, not an older identical correction in a higher row', async () => {
+    // two identical corrections on Amex (£2.31 each); the first is then deleted, so the third goes into the first one's row, below the second
+    const fix231 = async () => {
+      const want = await page.evaluate(() => +(-balanceOf('amex') - 2.31).toFixed(2));
+      await openTile(page, 'Amex', 'bank');
+      await type(page, String(want));
+      return sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnBank'));
+    };
+    await fix231();
+    await fix231();
+    const rows = await page.evaluate(() => state.amex.filter(r => r.desc === 'Bank correction' && r.amount === 2.31).map(r => r.row).sort((a, b) => a - b));
+    assert.strictEqual(rows.length, 2);
+    await page.evaluate(r => apiCall('deleteTransactionRow', { sheetName: activeMonth, acct: 'amex', row: r, expect: { desc: 'Bank correction', amount: 2.31 } }).then(() => forceSyncSheet()), rows[0]);
+    await idle(page);
+    await fix231();
+    const now = await page.evaluate(() => state.amex.filter(r => r.desc === 'Bank correction' && r.amount === 2.31).map(r => r.row).sort((a, b) => a - b));
+    assert.deepStrictEqual(now, rows, 'the new correction should be in the freed lower row');
+    assert.deepStrictEqual(await toastParts(page), ['Added a £2.31 correction', 'Undo']);
+    const d = await sendsAndSettles(page, 'deleteTransactionRow', () => page.click('#toastAction'));
+    assert.strictEqual(d.row, rows[0], 'Undo deleted row ' + d.row + ', the older correction, not the new one in row ' + rows[0]);
+    assert.deepStrictEqual(await page.evaluate(() => state.amex.filter(r => r.desc === 'Bank correction' && r.amount === 2.31).map(r => r.row)), [rows[1]]);
+    // no Undo when the new row cannot be told: two new matching rows at once (offerUndo is watched for the call)
+    const offered = await page.evaluate(() => {
+      const known = new Set(state.amex.filter(r => !r.pending).map(r => r.row)), real = offerUndo;
+      let n = 0;
+      offerUndo = (...a) => { n++; return real(...a); };
+      try {
+        state.amex.push({ row: 150, desc: 'Bank correction', amount: 2.31 }, { row: 151, desc: 'Bank correction', amount: 2.31 });
+        offerBankUndo(activeMonth, 'amex', 2.31, known);
+        const two = n;
+        state.amex.pop();   // one new row only: Undo is offered
+        offerBankUndo(activeMonth, 'amex', 2.31, known);
+        return [two, n];
+      } finally { offerUndo = real; }
+    });
+    assert.deepStrictEqual(offered, [0, 1], 'Undo offered for a row it could not pick out, or not for a clear one');
+    await page.evaluate(() => forceSyncSheet());
+    await idle(page);
+  });
+
+  await step('K5: in an older month My bank says is a plain note, no box and no button', async () => {
+    await openTile(page, 'Checking', 'bank');
+    assert.ok(await visible(page, '#bankAmount'));
+    await page.evaluate(() => { window.__newest = activeMonth; activeMonth = 'Other Payday 2026'; renderAll(); });
+    try {
+      assert.ok(await visible(page, '#bankBlock') && !(await visible(page, '#bankAmount')) && !(await visible(page, '#btnBank')));
+      assert.strictEqual(await text(page, '#bankBlock'), 'Check against your bank in the newest month.');
+      await page.click('#payTab_main');   // the Balance tab still shows
+      assert.ok(await visible(page, '#balTotal'));
+    } finally { await page.evaluate(() => { activeMonth = window.__newest; renderAll(); }); }
+    await page.click('#payTab_bank');
+    assert.ok(await visible(page, '#bankAmount') && !(await visible(page, '#bankBlock')));
+    await closeSheet(page);
+  });
+
+  await step('K6: the sign switch gives what a typed minus gives (card: I owe | In credit; account: I have | Overdrawn), both ways round', async () => {
+    const same = async (id, figure, labels) => {
+      await openTile(page, id, 'bank');
+      assert.deepStrictEqual(await page.evaluate(() => [bankSign_pos.textContent, bankSign_neg.textContent, bankSign_pos.getAttribute('aria-pressed')]), [labels[0], labels[1], 'true']);
+      await type(page, '-' + figure);
+      const minus = await bank(page);
+      await type(page, figure);
+      assert.notDeepStrictEqual((await bank(page)).gap, minus.gap, 'plus and minus gave the same gap');
+      await page.click('#bankSign_neg');
+      const sw = await bank(page);
+      assert.strictEqual(await page.getAttribute('#bankSign_neg', 'aria-pressed'), 'true');
+      assert.deepStrictEqual([sw.says, sw.gap, sw.note, sw.btn], [minus.says, minus.gap, minus.note, minus.btn]);
+      await type(page, '-' + figure);   // a typed minus on top of the switch turns it back
+      assert.deepStrictEqual((await bank(page)).gap, (await (async () => { await page.click('#bankSign_pos'); await type(page, figure); return bank(page); })()).gap);
+      const box = await page.evaluate(() => [bankSign_pos, bankSign_neg].map(b => b.getBoundingClientRect().height));
+      box.forEach(h => assert.ok(h >= 44, 'a switch button is ' + h + 'px high'));
+      await closeSheet(page);
+    };
+    await same('Amex', '25', ['I owe', 'In credit']);
+    await same('Checking', '50', ['I have', 'Overdrawn']);
+    // the switch saves the same row a minus does, and a gap that was asked about is dropped when it is tapped
+    await openTile(page, 'Amex', 'bank');
+    await type(page, '25');
+    await page.click('#bankSign_neg');
+    await page.click('#btnBank');
+    assert.ok((await bank(page)).ask);
+    await page.click('#bankSign_pos');
+    assert.ok(!(await bank(page)).ask, 'the question outlived a change of sign');
+    await closeSheet(page);
+    // it starts at I owe / I have each time the sheet opens
+    await openTile(page, 'Amex', 'bank');
+    assert.strictEqual(await page.getAttribute('#bankSign_pos', 'aria-pressed'), 'true');
+    await closeSheet(page);
+  });
+
   // ---- widths and both colour schemes: nothing wraps or spills at 344 ----
   for (const scheme of ['dark', 'light']) {
     await step(`${scheme}, 344 px: no label, figure, tab or button wraps, and nothing spills sideways, on any tab of any sheet (even the widest gap)`, async () => {
@@ -339,6 +556,9 @@ uiSuite(async ({ open, step }) => {
           await p.click('#payTab_bank');
           await p.fill('#bankAmount', typed);
           assert.deepStrictEqual(await wraps(), [], id + ' bank tab, ' + typed);
+          await p.click('#bankSign_neg');
+          assert.deepStrictEqual(await wraps(), [], id + ' sign switch on the other side');
+          await p.click('#bankSign_pos');
           if (typed.length > 4) {   // over £100 away: the question, then the long button text
             await p.click('#btnBank');
             assert.ok((await bank(p)).ask);

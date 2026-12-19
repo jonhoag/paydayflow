@@ -808,6 +808,14 @@
       <!-- Second tab, every account: what the bank shows against what PaydayFlow shows, and one correction line for the gap
            (renderBankSays). A card is typed as what it OWES, the others as what they HAVE; a minus is the other way. -->
       <div id="payBankBody" class="hidden space-y-3">
+        <!-- Why a correction can't be made now (an older month, or something for this account still waiting to send). -->
+        <p id="bankBlock" class="hidden px-1 text-sm font-medium text-slate-700 dark:text-slate-200 leading-snug"></p>
+        <div id="bankForm" class="space-y-3">
+        <!-- Which way the figure is: I owe | In credit for a card, I have | Overdrawn for the others (a typed minus does the same). -->
+        <div role="group" aria-label="Which way" class="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+          <button type="button" data-action="setBankSign" data-arg="pos" id="bankSign_pos">I have</button>
+          <button type="button" data-action="setBankSign" data-arg="neg" id="bankSign_neg">Overdrawn</button>
+        </div>
         <div>
           <label id="bankLbl" for="bankAmount" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">My bank says I have (£)</label>
           <input id="bankAmount" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0.00" data-enter="btnBank" data-input="bankTyped"
@@ -831,6 +839,7 @@
         </div>
         <div id="bankFoot" class="sheet-foot">
           <button id="btnBank" data-action="submitBank" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">Add a correction</button>
+        </div>
         </div>
       </div>
     </div>
@@ -1178,6 +1187,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=77fc2bcfc7"></script>
-  <script src="app.js?v=12377e923c"></script>
+  <script src="app.js?v=4dba9145fa"></script>
 </body>
 </html>

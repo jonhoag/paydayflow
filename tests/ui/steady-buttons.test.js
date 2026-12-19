@@ -109,7 +109,7 @@ uiSuite(async ({ open, step }) => {
     ['Owed tabs', () => { setView('pending'); setSplitPanel('pending'); return true; }, ['pill_pending', 'pill_settled']],
     ['Activity cards', () => { setView('activity'); if (!txFiltersOpen) toggleTxFilters(); setTxFilter('all'); return true; }, ['txf_all', 'txf_amex', 'txf_barclays', 'txf_checking', 'txf_marcus']],
     ['Bills filter', () => { setView('budgets'); if (!bfOpen) toggleBudFilters(); setBudFilter('all'); return true; }, ['bf_all', 'bf_recurring', 'bf_events']],
-    ['Pay off how much', () => { openPayCard('amex'); return !!payCard; }, ['payHow_whole', 'payHow_part']],
+    ['Pay off how much', () => { openPayCard('amex'); return isCardSheet(); }, ['payHow_whole', 'payHow_part']],
     ['Refund card', () => {
       for (const a of ACCTS) for (const r of state[a] || []) {
         if (r.pending) continue;

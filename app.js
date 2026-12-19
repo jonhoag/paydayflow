@@ -1360,12 +1360,15 @@ window.addEventListener('storage', e => {
     // are "Payment", "Amex payment", "Amex CC Payment" and "Barclays CC Payment" (the one the page writes, see
     // submitPayCard); the other card names and "card payment" / "credit card payment" are ones typed by hand. Any other
     // words that include "payment" are spends ("Holiday payment", "Parking payment").
-    const SPEND_SKIP = /^(?:(?:amex|barclays|barclaycard|virgin|nationwide|marcus|card|credit card)(?: cc)? |cc )?payment$|^balance$|^start$|^bank correction$/;
+    const BANK_FIX_KEY = 'bank correction';   // spendKey of the row My bank says adds (isBankFix, SPEND_SKIP)
+    const SPEND_SKIP = new RegExp('^(?:(?:amex|barclays|barclaycard|virgin|nationwide|marcus|card|credit card)(?: cc)? |cc )?payment$|^balance$|^start$|^' + BANK_FIX_KEY + '$');
     function spendKey(desc) { return String(desc || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 60); }
     // The sheet's fixed rows: "start" holds the opening balances, "paycheck" the pay. (The backend trims descriptions, so
     // matching by spendKey, which trims and ignores case, is the same as the plain lower-case checks used before.)
     const isStartRow = r => spendKey(r.desc) === 'start';
     const isPayRow = r => spendKey(r.desc) === 'paycheck';
+    // A "Bank correction" row (My bank says): neither spending nor money paid back, so Spending and Owed leave it out.
+    const isBankFix = r => spendKey(r.desc) === BANK_FIX_KEY;
     function guessCategory(key) {
       for (const [cat, re] of SPEND_RULES) if (re.test(key) || (SPEND_EXTRA[cat] && SPEND_EXTRA[cat].test(key))) return cat;
       return 'Other';
@@ -1439,7 +1442,7 @@ window.addEventListener('storage', e => {
       const checking = st && st.checking || [];
       // Words without a part-paid marker; shop matching also drops an " extra" / " less" ending (those rows top a payback up or down).
       const keyOf = r => spendKey(partPaid(r.desc).base), shopKey = r => keyOf(r).replace(EXTRA_LESS, '');
-      const own = checking.filter(r => Number(r.amount || 0) < 0 && !extraLess(r.desc)).map(keyOf).filter(Boolean);
+      const own = checking.filter(r => Number(r.amount || 0) < 0 && !extraLess(r.desc) && !isBankFix(r)).map(keyOf).filter(Boolean);
       const shops = [...new Set(cardShops.concat(own))].sort((a, b) => b.length - a.length);
       const carried = Object.create(null);   // "words|amount" -> how many owed rows last month
       (prev && prev.checking || []).filter(r => r.need).forEach(r => {
@@ -1449,7 +1452,7 @@ window.addEventListener('storage', e => {
       const timed = ['amex', 'barclays', 'checking', 'marcus'].flatMap(a => (st && st[a] || []).filter(x => !x.pending && x.clientTs).map(x => ({ ...x, acct: a })));
       checking.forEach(r => {
         const amt = Number(r.amount || 0);
-        if (!amt) return;
+        if (!amt || isBankFix(r)) return;   // (a correction is no payback, whatever shop its words might match)
         const key = shopKey(r), less = extraLess(r.desc) === 'less';
         if (amt > 0 || less) {
           const ck = keyOf(r) + '|' + amt.toFixed(2);
@@ -3129,7 +3132,7 @@ window.addEventListener('storage', e => {
       const spends = ['amex', 'barclays', 'checking'].flatMap(acct => (state[acct] || []).filter(r => !r.pending).map(r => ({ ...r, acct })));
       const marcus = (state.marcus || []).filter(r => !r.pending).map(r => ({ ...r, acct: 'marcus' }));
       const reimb = state.checking.filter(r =>
-        (r.need || r.amount > 0 || (r.amount < 0 && isPassedOn(r, spends, marcus))) && !isStartRow(r) && !isPayRow(r)
+        (r.need || r.amount > 0 || (r.amount < 0 && isPassedOn(r, spends, marcus))) && !isStartRow(r) && !isPayRow(r) && !isBankFix(r)
       );
       const settled = reimb.filter(r => !r.need && (r.amount > 0 || SETTLED_PREFIX.test(r.desc.trim())));
       // One net per person (a line you owe them takes off what they owe you): the header, Home, the groups and the message all read it.
@@ -4225,16 +4228,19 @@ window.addEventListener('storage', e => {
     // twice like a spend. Both rows are named "<Card> CC Payment", which SPEND_SKIP keeps out of Spending. Once saved they are two ordinary rows, edited or deleted one at a time. PAY_FROM is the one list of
     // cards that can be paid off and where from; the first account in each is the usual one, picked when the sheet opens.
     const PAY_FROM = { barclays: ['checking', 'marcus'], amex: ['barclays', 'checking'] };
-    let payCard = null, payFrom = null, payWhole = true;   // payCard: the card whose sheet is open (null when closed, or when it is Nationwide's or Marcus's)
-    // The sheet is one for every account (the four tiles): acctSheet is the account it shows, sheetTab 'main' (a card's
-    // Pay off, the others' Balance) or 'bank' (My bank says, below), bankAsked the over-£100 question being on screen.
-    let acctSheet = null, sheetTab = 'main', bankAsked = false;
+    let payFrom = null, payWhole = true;   // the Pay off choices (only a card's sheet has them)
+    // The sheet is one for every account (the four tiles): acctSheet is the account it shows (null when closed) and the
+    // ONE thing the rest is worked out from, sheetTab 'main' (a card's Pay off, the others' Balance) or 'bank' (My bank
+    // says, below), bankAsk the over-£100 question being on screen ({ fix: the correction it asked about, at: when }),
+    // bankNeg the sign switch (the other way round: a card in credit, an account overdrawn).
+    let acctSheet = null, sheetTab = 'main', bankAsk = null, bankNeg = false;
+    const isCardSheet = () => !!acctSheet && !!PAY_FROM[acctSheet];
 
     const balanceOf = acct => sumAmounts(state[acct]);   // the same adder as sheetFigures, so to the penny
     // What the card owes (0 if nothing, or if it is in credit): what "Whole" pays, and the most a payment may be.
     const cardOwes = card => Math.max(0, -balanceOf(card));
     // The amount the sheet would pay now, to the penny: the whole balance, or what is typed (NaN if not an amount).
-    const payAmountNow = () => payWhole ? cardOwes(payCard) : amountIn('payAmount');
+    const payAmountNow = () => payWhole ? cardOwes(acctSheet) : amountIn('payAmount');
     // Any payment for that card in this device's queue, the one being sent right now included (a read that lands
     // meanwhile redraws the card as unpaid until its reply).
     const payWaiting = card => loadOutbox().find(x => x.payload && x.payload.payFrom && x.payload.account === card);
@@ -4253,16 +4259,15 @@ window.addEventListener('storage', e => {
     function openAcctSheet(acct, tab = 'main') {
       if (!ACCTS.includes(acct) || state.loading) return;
       acctSheet = acct;
-      payCard = PAY_FROM[acct] ? acct : null;
       sheetTab = tab;
-      bankAsked = false;
-      payFrom = payCard ? PAY_FROM[acct][0] : null;
-      payWhole = true;
+      bankAsk = null;
+      bankNeg = false;
+      if (isCardSheet()) { payFrom = PAY_FROM[acct][0]; payWhole = true; }   // (the Pay off choices start afresh)
       ['payAmount', 'bankAmount'].forEach(id => { document.getElementById(id).value = ''; clearFieldError(id); });
       document.getElementById('payLogo').innerHTML = getBankLogo(acct);
       document.getElementById('payTitle').textContent = accountCard(acct).name;
-      document.getElementById('payTab_main').textContent = payCard ? 'Pay off' : 'Balance';
-      if (payCard) {
+      document.getElementById('payTab_main').textContent = isCardSheet() ? 'Pay off' : 'Balance';
+      if (isCardSheet()) {
         // The rows are drawn once here; renderPaySheet only updates them, so a sync never moves the focus off one.
         document.getElementById('payFromList').innerHTML = PAY_FROM[acct].map(a => `<button type="button" role="radio" data-action="selectPayFrom" data-arg="${a}">
             ${getBankLogo(a)}<span class="text-sm font-semibold text-slate-900 dark:text-white">${accountCard(a).name}</span>
@@ -4275,13 +4280,13 @@ window.addEventListener('storage', e => {
     }
     function closePayModal() {
       document.getElementById('payModal').classList.add('hidden');
-      payCard = acctSheet = null;
-      bankAsked = false;
+      acctSheet = null;
+      bankAsk = null;
     }
     function setPayTab(tab) {
       if (!acctSheet || sheetTab === tab) return;
       sheetTab = tab;
-      bankAsked = false;
+      bankAsk = null;
       renderAcctSheet();
       if (tab === 'bank') document.getElementById('bankAmount').focus();
     }
@@ -4293,7 +4298,7 @@ window.addEventListener('storage', e => {
       if (!payWhole) document.getElementById('payAmount').focus();
     }
     function selectPayFrom(acct) {
-      if (!payCard || !PAY_FROM[payCard].includes(acct)) return;
+      if (!isCardSheet() || !PAY_FROM[acctSheet].includes(acct)) return;
       payFrom = acct;
       renderPaySheet();
     }
@@ -4301,8 +4306,8 @@ window.addEventListener('storage', e => {
     // Brings the open sheet up to date (the figures may have changed underneath it): the choices, each account's
     // balance, the "After this" line and the Pay button.
     function renderPaySheet() {
-      if (!payCard) return;
-      const amt = payAmountNow(), name = a => accountCard(a).name, owes = cardOwes(payCard) > 0;
+      if (!isCardSheet()) return;
+      const payCard = acctSheet, amt = payAmountNow(), name = a => accountCard(a).name, owes = cardOwes(payCard) > 0;
       document.getElementById('payOffForm').classList.toggle('hidden', !owes);
       const none = document.getElementById('payNothing');
       none.classList.toggle('hidden', owes);
@@ -4327,8 +4332,8 @@ window.addEventListener('storage', e => {
     }
 
     function submitPayCard() {
-      if (!payCard) return;
-      const owes = cardOwes(payCard);
+      if (!isCardSheet()) return;
+      const payCard = acctSheet, owes = cardOwes(payCard);
       if (!payWhole && checkedAmount('payAmount', true) === null) return;
       const amt = payAmountNow();   // to the penny, as the button shows it
       if (amt > owes) return showFieldError('payAmount', `That's more than ${accountCard(payCard).name} owes (${fmtGBP(owes)})`);
@@ -4348,10 +4353,11 @@ window.addEventListener('storage', e => {
       if (!acctSheet) return;
       const main = sheetTab === 'main';
       markChoice('payTab_', ['main', 'bank'], sheetTab, TOGGLE_ON + ' whitespace-nowrap', TOGGLE_OFF + ' whitespace-nowrap');
-      document.getElementById('payOffBody').classList.toggle('hidden', !(main && payCard));
-      document.getElementById('payBalBody').classList.toggle('hidden', !(main && !payCard));
+      const card = isCardSheet();
+      document.getElementById('payOffBody').classList.toggle('hidden', !(main && card));
+      document.getElementById('payBalBody').classList.toggle('hidden', !(main && !card));
       document.getElementById('payBankBody').classList.toggle('hidden', main);
-      if (main) { if (payCard) renderPaySheet(); else renderBalanceTab(); }
+      if (main) { if (card) renderPaySheet(); else renderBalanceTab(); }
       else renderBankSays();
     }
 
@@ -4367,11 +4373,15 @@ window.addEventListener('storage', e => {
     }
 
     // My bank says: the figure on the bank's own app against PaydayFlow's, and one correction line for the difference. It is
-    // an ordinary row (words "Bank correction", dated now, just you: no shares, nothing in Owed) saved the way a spend is,
-    // so it queues offline like one, shows in Activity and can be edited or deleted like any row.
+    // an ordinary row (words "Bank correction", dated now, just you: no shares, nothing in Owed or Spending) saved the way a
+    // spend is, so it queues offline like one, shows in Activity and can be edited or deleted like any row.
     const BANK_FIX = 'Bank correction';
     const BANK_ASK_OVER = 100;       // a gap bigger than this is asked about first (a missed decimal point is the likely cause)
-    const BANK_FIX_MAX = 1000000;    // the most one row may hold (the server refuses more)
+    const BANK_ASK_GUARD_MS = 400;   // "Yes" ignores taps this soon after the question appears (a double tap on the button below)
+    // The most one row may hold. The server's own limit (MAX_AMOUNT in Code.js), kept here on purpose so the page refuses
+    // before sending; the two must agree.
+    const BANK_FIX_MAX = 1000000;
+    const BANK_BAD = 'Type an amount, like 426.88', BANK_BIG = 'That is more than the £1,000,000 one line can hold';
     // What was typed as a signed amount: null for nothing typed, NaN for something that is not an amount, else the figure
     // to the penny. A minus (or a typographic one) turns it round: a card in credit, an account overdrawn.
     function parseSigned(raw) {
@@ -4390,74 +4400,120 @@ window.addEventListener('storage', e => {
       const have = pence(balance), pf = card ? -have : have, bank = pence(said), gap = bank - pf;
       return { pf: back(pf), bank: back(bank), gap: back(gap), fix: back(card ? -gap : gap) };
     }
-    // Brings the tab up to date (the figures can change underneath it): the words on the box, the three figures, what
-    // would be saved and the button, or "All matches", or the over-£100 question.
+    // Why a correction can't be made now (a plain line), or '' when it can. Only the newest month is checked against the
+    // bank (an older tab holds last month's figures). And nothing for the account may be waiting in this device's queue
+    // (sent or set aside): a sync leaves it out of the balance on screen, so the gap would hide it and, once it sent,
+    // the balance would be wrong again (or a queued correction would be made twice).
+    function bankBlocked() {
+      const months = state.availableMonths || [];
+      if (months.length && activeMonth !== newestMonth(months)) return 'Check against your bank in the newest month.';
+      const waiting = queuedFor(acctSheet);
+      if (!waiting) return '';
+      return 'Something for ' + accountCard(acctSheet).name + (waiting.setAside
+        ? " couldn't be sent and is set aside: send it again or remove it from Not sent (tap the red line at the top), then check against your bank."
+        : ' is still waiting to send. Check against your bank once it has gone.');
+    }
+    // The first thing in the queue that will change this account's rows when sent: a spend, refund, correction or payment on it
+    // (a payment's `payFrom` too), an I owe or shares (they land on Nationwide), a Marcus share, or an Undo that puts rows back.
+    function queuedFor(acct) {
+      return loadOutbox().find(x => {
+        const p = x.payload || {}, marcus = Number(p.marcusShare) > 0, shares = (p.splits || []).length > 0 || p.iOwe || marcus;   // (a savings share is a Marcus row and a Nationwide one)
+        const accts = p.restore ? [p.spend && p.spend.acct, ...(p.rows || []).map(r => r.acct)] : [p.account || 'checking', p.payFrom, shares && 'checking', marcus && 'marcus'];
+        return accts.includes(acct);
+      });
+    }
+    // What the box holds, worked out once for the drawing and for the button: the figure said (the sign switch turns it
+    // round, as a typed minus does), the gap, and what is wrong with it, if anything.
+    function bankRead() {
+      const typed = parseSigned(document.getElementById('bankAmount').value), ok = typed !== null && !Number.isNaN(typed);
+      const said = ok && bankNeg ? (-typed || 0) : typed;
+      const g = bankGap(balanceOf(acctSheet), ok ? said : 0, isCardSheet());
+      const matches = ok && g.fix === 0, tooBig = ok && Math.abs(g.fix) > BANK_FIX_MAX;
+      return { typed, ok, g, matches, tooBig, problem: typed === null ? 'Add what your bank says' : !ok ? BANK_BAD : tooBig ? BANK_BIG : '' };
+    }
+    // The question is on screen only while the gap is still the one it asked about (a sync or a new figure drops it).
+    const bankAskOpen = r => !!bankAsk && r.ok && !r.matches && !r.tooBig && r.g.fix === bankAsk.fix;
+    // Brings the tab up to date (the figures can change underneath it): the sign switch, the words on the box, the three
+    // figures, what would be saved and the button, or "All matches", or the over-£100 question. It only draws.
     function renderBankSays() {
       if (!acctSheet) return;
-      const card = !!payCard, name = accountCard(acctSheet).name, said = parseSigned(document.getElementById('bankAmount').value);
-      const ok = said !== null && !Number.isNaN(said);
-      const g = bankGap(balanceOf(acctSheet), ok ? said : 0, card);
+      const why = bankBlocked();
+      document.getElementById('bankBlock').textContent = why;
+      document.getElementById('bankBlock').classList.toggle('hidden', !why);
+      document.getElementById('bankForm').classList.toggle('hidden', !!why);
+      if (why) return;
+      const card = isCardSheet(), name = accountCard(acctSheet).name, r = bankRead(), g = r.g;
+      document.getElementById('bankSign_pos').textContent = card ? 'I owe' : 'I have';
+      document.getElementById('bankSign_neg').textContent = card ? 'In credit' : 'Overdrawn';
+      markChoice('bankSign_', ['pos', 'neg'], bankNeg ? 'neg' : 'pos', TOGGLE_ON + ' whitespace-nowrap', TOGGLE_OFF + ' whitespace-nowrap');
       document.getElementById('bankLbl').textContent = card ? 'My bank says I owe (£)' : 'My bank says I have (£)';
-      document.getElementById('bankHint').textContent = card ? 'A minus means the card is in credit.' : 'A minus means the account is overdrawn.';
+      document.getElementById('bankHint').textContent = card ? 'Tap In credit, or type a minus, if the card is in credit.' : 'Tap Overdrawn, or type a minus, if the account is overdrawn.';
       document.getElementById('bankPf').textContent = fmtGBP(g.pf);
-      document.getElementById('bankSays').textContent = ok ? fmtGBP(g.bank) : '—';
-      const matches = ok && g.fix === 0, tooBig = ok && Math.abs(g.fix) > BANK_FIX_MAX;
+      document.getElementById('bankSays').textContent = r.ok ? fmtGBP(g.bank) : '—';
       const gapEl = document.getElementById('bankGapText');   // green for money in (and All matches), red for money out
-      gapEl.textContent = !ok ? '—' : matches ? 'All matches' : fmtGBP(Math.abs(g.gap)) + (g.gap > 0 ? ' more' : ' less') + ' at the bank';
-      gapEl.className = 'font-semibold tabular-nums whitespace-nowrap ' + (!ok ? 'text-slate-900 dark:text-white' : matches || g.fix > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400');
-      const note = !ok ? (said === null ? 'Type what your bank shows.' : 'Type an amount, like 426.88')
-        : matches ? '' : tooBig ? 'That is more than the £1,000,000 one line can hold.'
+      gapEl.textContent = !r.ok ? '—' : r.matches ? 'All matches' : fmtGBP(Math.abs(g.gap)) + (g.gap > 0 ? ' more' : ' less') + ' at the bank';
+      gapEl.className = 'font-semibold tabular-nums whitespace-nowrap ' + (!r.ok ? 'text-slate-900 dark:text-white' : r.matches || g.fix > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400');
+      document.getElementById('bankNote').textContent = !r.ok ? (r.typed === null ? 'Type what your bank shows.' : r.problem)
+        : r.matches ? '' : r.tooBig ? r.problem + '.'
         : 'Records ' + fmtGBP(Math.abs(g.fix)) + (g.fix > 0 ? ' money in' : ' money out') + ' on ' + name + '.';
-      document.getElementById('bankNote').textContent = note;
-      const asking = bankAsked && ok && !matches && !tooBig && Math.abs(g.fix) > BANK_ASK_OVER;
-      if (!asking) bankAsked = false;
+      const asking = bankAskOpen(r);
       document.getElementById('bankAsk').classList.toggle('hidden', !asking);
-      document.getElementById('bankFoot').classList.toggle('hidden', matches || asking);
-      document.getElementById('btnBank').textContent = ok && !matches && !tooBig ? 'Add a ' + fmtGBP(Math.abs(g.fix)) + ' correction' : 'Add a correction';
+      document.getElementById('bankFoot').classList.toggle('hidden', r.matches || asking);
+      document.getElementById('btnBank').textContent = r.ok && !r.matches && !r.tooBig ? 'Add a ' + fmtGBP(Math.abs(g.fix)) + ' correction' : 'Add a correction';
       if (asking) document.getElementById('bankAskText').textContent = 'That is ' + fmtGBP(Math.abs(g.gap)) + ' away from what PaydayFlow says. Is that right?';
     }
-    // Typing changes the figures, so a question asked about the old ones is dropped.
+    // Typing, or the sign switch, changes the figures, so a question asked about the old ones is dropped.
     function bankTyped() {
-      bankAsked = false;
+      bankAsk = null;
       clearFieldError('bankAmount');
       renderBankSays();
     }
+    function setBankSign(which) {
+      bankNeg = which === 'neg';
+      bankTyped();
+    }
     function submitBank() {
       if (!acctSheet || sheetTab !== 'bank') return;
-      const said = parseSigned(document.getElementById('bankAmount').value);
-      if (said === null) return showFieldError('bankAmount', 'Add what your bank says');
-      if (Number.isNaN(said)) return showFieldError('bankAmount', 'Type an amount, like 426.88');
-      const { fix } = bankGap(balanceOf(acctSheet), said, !!payCard);
-      if (fix === 0) return renderBankSays();   // it matches now (the figures changed while the sheet was open)
-      if (Math.abs(fix) > BANK_FIX_MAX) return showFieldError('bankAmount', 'That is more than the £1,000,000 one line can hold');
-      if (Math.abs(fix) > BANK_ASK_OVER && !bankAsked) {
-        bankAsked = true;
-        renderBankSays();
-        return document.getElementById('btnBankYes').focus();
-      }
-      addBankCorrection(acctSheet, fix);
+      if (bankBlocked()) return renderBankSays();
+      const r = bankRead();
+      if (r.problem) return showFieldError('bankAmount', r.problem);
+      if (r.matches) return renderBankSays();   // it matches now (the figures changed while the sheet was open)
+      if (Math.abs(r.g.fix) <= BANK_ASK_OVER) return addBankCorrection(acctSheet, r.g.fix);
+      // Over £100: ask first, about this gap. (A second press while the question is up only takes you back to it.)
+      if (!bankAskOpen(r)) { bankAsk = { fix: r.g.fix, at: Date.now() }; renderBankSays(); }
+      document.getElementById('btnBankNo').focus();   // "Check it" is where a stray press lands, not "Yes"
+    }
+    // "Yes, add it": only for the gap that was asked about, and not for a tap that lands as the question appears.
+    function bankAskYes() {
+      if (!acctSheet || sheetTab !== 'bank' || !bankAsk || Date.now() - bankAsk.at < BANK_ASK_GUARD_MS) return;
+      if (bankBlocked()) return renderBankSays();
+      const r = bankRead();
+      if (!bankAskOpen(r)) return renderBankSays();   // the gap moved: it is asked again, not saved
+      addBankCorrection(acctSheet, r.g.fix);
     }
     function bankAskNo() {
-      bankAsked = false;
+      bankAsk = null;
       renderBankSays();
       document.getElementById('bankAmount').focus();
     }
     function addBankCorrection(acct, fix) {
       const month = activeMonth;
+      const known = new Set((state[acct] || []).filter(r => !r.pending).map(r => r.row));   // the saved rows before this one
       addPendingTx(acct, 99, BANK_FIX, fix, false, Date.now());   // a made-up row until the server says where it went
       closePayModal();
       savePhoneCache(activeMonth, state);
       renderAll();
       sendNewSpend({ sheetName: month, merchant: BANK_FIX, grossAmount: Math.abs(fix), isRefund: fix > 0, account: acct,
-        splits: [], marcusShare: 0, markNeed: false, clientId: newClientId() }, () => offerBankUndo(month, acct, fix));
+        splits: [], marcusShare: 0, markNeed: false, clientId: newClientId() }, () => offerBankUndo(month, acct, fix, known));
     }
-    // Once the correction is saved (so it has its row): Undo takes it out again, as deleting that row would.
-    function offerBankUndo(month, acct, fix) {
+    // Once the correction is saved (so it has its row): Undo takes it out again, as deleting that row would. The saved rows
+    // carry no clientId, so the new row is the one that was not there before the save: an older identical correction is
+    // never taken for it, and if no single new row can be told, no Undo is offered.
+    function offerBankUndo(month, acct, fix, known) {
       if (month !== activeMonth) return;
-      const mine = (state[acct] || []).filter(r => !r.pending && r.desc === BANK_FIX && Number(r.amount) === fix);
-      const item = mine.reduce((a, r) => !a || r.row > a.row ? r : a, null);
-      if (!item) return;
-      const expect = { desc: item.desc, amount: Number(item.amount) };
+      const fresh = (state[acct] || []).filter(r => !r.pending && !known.has(r.row) && isBankFix(r) && Number(r.amount) === fix);
+      if (fresh.length !== 1) return;
+      const item = fresh[0], expect = { desc: item.desc, amount: Number(item.amount) };
       offerUndo('Added a ' + fmtGBP(Math.abs(fix)) + ' correction', Promise.resolve(true), () => {
         const now = month === activeMonth ? findEditedTx(acct, item.row, expect) : null;
         if (!now) return showToast("That line has changed, so it was left as it is.", { kind: 'info' });
@@ -5486,7 +5542,8 @@ window.addEventListener('storage', e => {
       setPayTab: el => setPayTab(el.dataset.arg),
       bankTyped: () => bankTyped(),
       submitBank: () => submitBank(),
-      bankAskYes: () => submitBank(),
+      bankAskYes: () => bankAskYes(),
+      setBankSign: el => setBankSign(el.dataset.arg),
       bankAskNo: () => bankAskNo(),
       closePayModal: () => closePayModal(),
       setPayWhole: el => setPayWhole(el.dataset.arg),
