@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <!-- Styles are pre-built into tailwind.css (see build-css.js); the service worker keeps a copy for offline use. -->
-  <link rel="stylesheet" href="tailwind.css?v=a134460d1a">
+  <link rel="stylesheet" href="tailwind.css?v=fa276aee15">
   <style>
     /* Inter, served from this site (SIL Open Font License: fonts/OFL.txt): one variable file per set of characters,
        fetched only when the page uses them. Text shows in the fallback font until it arrives. */
@@ -1041,9 +1041,9 @@
     </div>
   </div>
 
-  <!-- MODAL 3: START NEW MONTH (With Interactive Rollover Checklist) -->
-  <div id="newMonthModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-    <div role="dialog" aria-modal="true" aria-labelledby="nmTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+  <!-- MODAL 3: START NEW MONTH (a bottom sheet: what carries over, then Create month). A tap on the dark area does not close it, like the Add sheet: typed figures are not lost. X, Back and Escape close it. -->
+  <div id="newMonthModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="nmTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 id="nmTitle" class="text-sm font-bold text-slate-900 dark:text-white">Start new month</h3>
         <button data-action="closeNewMonthModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
@@ -1056,7 +1056,7 @@
 
       <div class="space-y-3 text-xs">
         <div>
-          <label for="nmName" class="font-medium text-slate-500 dark:text-slate-400 block mb-1">New Month Name</label>
+          <label for="nmName" class="font-medium text-slate-500 dark:text-slate-400 block mb-1">New month name</label>
           <input id="nmName" type="text" data-input="updateNewMonthName"
                  class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-semibold text-slate-900 dark:text-white" />
           <p id="nmExistsWarn" class="hidden mt-1.5 rounded-lg px-2.5 py-2 bg-rose-500/10 text-rose-600 dark:text-rose-400"></p>
@@ -1064,40 +1064,48 @@
 
         <div class="grid grid-cols-2 gap-2.5">
           <div>
-            <label for="nmPaycheck" class="font-medium text-slate-500 dark:text-slate-400 block mb-1">My Pay (£)</label>
+            <label for="nmPaycheck" class="font-medium text-slate-500 dark:text-slate-400 block mb-1 whitespace-nowrap">My pay (£)</label>
             <input id="nmPaycheck" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"
                    class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm tabular-nums font-semibold text-emerald-500" />
             <p id="nmPaycheckErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
           </div>
           <div>
-            <label for="nmSavings" class="font-medium text-slate-500 dark:text-slate-400 block mb-1">Moving to Marcus (£)</label>
+            <label for="nmSavings" class="font-medium text-slate-500 dark:text-slate-400 block mb-1 whitespace-nowrap">Moving to Marcus (£)</label>
             <input id="nmSavings" type="text" inputmode="decimal" autocomplete="off" placeholder="0"
                    class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm tabular-nums font-semibold text-amber-700 dark:text-amber-400" />
             <p id="nmSavingsErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
           </div>
         </div>
 
-        <div class="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1">
-          <div class="font-semibold text-slate-500 dark:text-slate-400 mb-1">Balances Rolling Over:</div>
-          <div class="flex justify-between"><span>Nationwide:</span><strong id="roNCA" class="tabular-nums">£—</strong></div>
-          <div class="flex justify-between"><span>Marcus:</span><strong id="roMarcus" class="tabular-nums">£—</strong></div>
-          <div class="flex justify-between"><span>Amex:</span><strong id="roAmex" class="tabular-nums text-slate-900 dark:text-white">£—</strong></div>
-          <div class="flex justify-between"><span>Barclays:</span><strong id="roBarclays" class="tabular-nums text-slate-900 dark:text-white">£—</strong></div>
-          <div class="flex justify-between pt-1 mt-1 border-t border-slate-200/70 dark:border-slate-700/70 text-emerald-600 dark:text-emerald-400">
-            <span>Still owed, carrying over:</span>
-            <strong id="roSettle" class="tabular-nums">—</strong>
+        <!-- What carries over: balances and what is still owed (plain lists), then the bills (the one list you can change) -->
+        <section aria-labelledby="roBalHead">
+          <div class="flex items-baseline justify-between gap-2 mb-1.5"><h4 id="roBalHead" class="font-bold text-slate-900 dark:text-white truncate min-w-0">Balances carrying over</h4></div>
+          <div class="bg-slate-50 dark:bg-slate-800/80 px-3 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/70 dark:divide-slate-700/70">
+            <div class="py-2 flex justify-between gap-2"><span>Nationwide</span><strong id="roNCA" class="tabular-nums whitespace-nowrap">£—</strong></div>
+            <div class="py-2 flex justify-between gap-2"><span>Marcus</span><strong id="roMarcus" class="tabular-nums whitespace-nowrap">£—</strong></div>
+            <div class="py-2 flex justify-between gap-2"><span>Amex</span><strong id="roAmex" class="tabular-nums whitespace-nowrap">£—</strong></div>
+            <div class="py-2 flex justify-between gap-2"><span>Barclays</span><strong id="roBarclays" class="tabular-nums whitespace-nowrap">£—</strong></div>
           </div>
-        </div>
+          <p class="mt-1.5 text-slate-500 dark:text-slate-400">Each account starts on today's balance.</p>
+        </section>
 
-        <!-- Explicit Checklist of Which Bills & Events Roll Over -->
-        <details class="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 group" open>
-          <summary class="font-semibold text-slate-700 dark:text-slate-200 cursor-pointer flex items-center justify-between select-none">
-            <span>Bills Pulling Into New Month (<span id="roBudCount">0</span> selected)</span>
-            <span class="text-xs text-slate-500 dark:text-slate-400 group-open:rotate-180 transition">▼</span>
-          </summary>
-          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 inline-flex items-center gap-1 flex-wrap"><span data-icon="repeat" data-class="w-3 h-3 text-indigo-400"></span> Monthly Bills are ticked by default; <span data-icon="sparkle" data-class="w-3 h-3 text-amber-400"></span> One-Off Events are unticked.</p>
-          <div id="roBudgetChecklist" class="mt-2 space-y-1.5 max-h-40 overflow-y-auto divide-y divide-slate-200/50 dark:divide-slate-700/50"></div>
-        </details>
+        <section aria-labelledby="roOwedHead">
+          <div class="flex items-baseline justify-between gap-2 mb-1.5">
+            <h4 id="roOwedHead" class="font-bold text-slate-900 dark:text-white truncate min-w-0">Still owed, carrying over</h4>
+            <span id="roSettle" class="tabular-nums whitespace-nowrap shrink-0 text-slate-500 dark:text-slate-400">—</span>
+          </div>
+          <div id="roOwedList" class="hidden bg-slate-50 dark:bg-slate-800/80 px-3 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/70 dark:divide-slate-700/70"></div>
+          <p id="roOwedNote" class="mt-1.5 text-slate-500 dark:text-slate-400">Lines you're still owed come across as they are.</p>
+        </section>
+
+        <section aria-labelledby="roBillsHead">
+          <div class="flex items-baseline justify-between gap-2 mb-1.5">
+            <h4 id="roBillsHead" class="font-bold text-slate-900 dark:text-white truncate min-w-0">Bills coming in</h4>
+            <span class="tabular-nums whitespace-nowrap shrink-0 text-slate-500 dark:text-slate-400"><span id="roBudCount">0</span> ticked</span>
+          </div>
+          <div id="roBudgetChecklist" class="bg-slate-50 dark:bg-slate-800/80 px-3 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/70 dark:divide-slate-700/70"></div>
+          <p class="mt-1.5 text-slate-500 dark:text-slate-400">Monthly bills ticked, one-offs not. Tap to change.</p>
+        </section>
       </div>
 
       <div class="sheet-foot">
@@ -1113,6 +1121,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=77fc2bcfc7"></script>
-  <script src="app.js?v=ba2d743f3a"></script>
+  <script src="app.js?v=7dfa9226e8"></script>
 </body>
 </html>

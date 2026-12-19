@@ -270,7 +270,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.ok(Math.abs(want.full - want.left) > 19, 'the seed has no part payment to tell the two sums apart');
     await page.evaluate(() => openNewMonthModal());
     const t = await page.evaluate(() => document.getElementById('roSettle').textContent);
-    assert.strictEqual(t, want.n + ' items (+£' + want.left.toFixed(2) + ')');
+    assert.strictEqual(t, want.n + ' items · +£' + want.left.toFixed(2));
     await page.evaluate(() => { while (closeTopSheet()); setView('pending'); });
   });
 

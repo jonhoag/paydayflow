@@ -27,6 +27,7 @@ const OLD_TX_TS_PREFIX = 'pf_tx_ts_';
 const CONFIG_KEY = 'pf_config';                        // the names the backend last sent (see applyConfig)
 const SPEND_OVERRIDES_KEY = 'pf_cat_overrides';        // your Spending category choices
 const SPEND_VIEW_KEY = 'pf_spend_view';                // Spending shows "mine" (your share) or "total"
+const BILL_OFFERED_KEY = 'pf_bill_offered';            // { month: [bills already offered "Tick paid?"] }, the newest 3 months
 const OUTBOX_KEY = 'pf_outbox';                        // spends saved offline, still to send
 const LAST_ACCT_KEY = 'pf_last_acct';                  // the card the last spend went on (the Add form starts there)
 const SIGNED_OUT_FLAG = 'pf_signed_out';               // sessionStorage: this tab has just signed out
@@ -2412,7 +2413,7 @@ window.addEventListener('storage', e => {
       };
     }
 
-    // opts: { kind: 'info' | 'error' (default), actionLabel, actionIcon (default 'undo'), onAction, duration, keep }
+    // opts: { kind: 'info' | 'error' (default), cut: [from, to] (the part of the message to cut short with an ellipsis), actionLabel, actionIcon (default 'undo'), onAction, duration, keep }
     // There is one toast on screen. A `keep` toast (an Undo) that a newer toast covers is put aside, with the time it
     // had left, and comes back once the newer one has gone, so an Undo is never lost unseen. Returns withdraw(): takes
     // this toast away, on screen or put aside (as when what it would undo didn't go through).
@@ -2455,7 +2456,13 @@ window.addEventListener('storage', e => {
         + (opts.kind === 'info' ? 'bg-slate-800 border border-slate-600' : 'bg-rose-600');
       el.innerHTML = '<span class="flex-1 text-left"></span>'
         + (opts.actionLabel ? '<button id="toastAction" class="hit font-bold text-emerald-300 px-2.5 h-9 -my-1.5 -mr-2 rounded-lg inline-flex items-center gap-1">' + icon(opts.actionIcon || 'undo', 'w-3.5 h-3.5') + esc(opts.actionLabel) + '</button>' : '');
-      el.firstChild.textContent = pubOn ? maskMoney(msg) : msg;   // a safety net: a figure written into a message by hand
+      if (opts.cut) {
+        // opts.cut = [from, to] in the message: only that part (a name) is cut with an ellipsis, so the rest and the button stay on one line.
+        const [from, to] = opts.cut, [before, mid, after] = [msg.slice(0, from), msg.slice(from, to), msg.slice(to)].map(onScreen), box = el.firstChild;   // (the spaces round the middle are in the outer parts)
+        box.className = 'flex-1 min-w-0 flex text-left';
+        box.innerHTML = '<span class="whitespace-pre"></span><span class="truncate min-w-0"></span><span class="whitespace-pre"></span>';
+        [before, mid, after].forEach((x, i) => { box.children[i].textContent = x; });
+      } else el.firstChild.textContent = onScreen(msg);   // (masked as a safety net: a figure written into a message by hand)
       clearTimeout(toastTimer);
       if (opts.actionLabel) {
         document.getElementById('toastAction').onclick = () => { closeToast(); opts.onAction(); };
@@ -2869,7 +2876,55 @@ window.addEventListener('storage', e => {
     function markBudgetPaid(row) {
       skippedBudgetRows.delete(row);   // a paid bill has nothing left to leave out (and comes back counted if restored)
       const item = findBudget(row);
-      if (item) setBudgetAmount(item, 0, Number(item.amount));
+      if (item) return setBudgetAmount(item, 0, Number(item.amount));
+    }
+    // ---- "Tick <bill> paid?": after a money-out spend is saved whose words are an unpaid bill's whole name ----
+    // Case and extra spaces don't matter; a longer phrase ("Rent car" for a bill "Rent") or a part of one is no match.
+    // Only a bill still to pay (money out, not ticked, not still saving) can be ticked. Two bills with the same name
+    // (or one still saving) are ambiguous, so nothing is offered. Not in What if mode (the bills have no tick there).
+    const billPhrase = text => String(text == null ? '' : text).trim().replace(/\s+/g, ' ').toLowerCase();
+    const isTickableBill = b => !!b && !b.pending && Number(b.amount) < 0;   // "to pay", as the Bills header counts it
+    function billToTick(words, budgets) {
+      const phrase = billPhrase(words);
+      const same = phrase ? (budgets || []).filter(b => billPhrase(b.name) === phrase) : [];
+      const open = same.filter(isTickableBill);
+      return open.length === 1 && !same.some(b => b.pending) ? open[0] : null;
+    }
+    // Each bill is offered once a month, even after a dismiss, and it is remembered across reloads (newest 3 months kept).
+    const billOfferKey = bill => billPhrase(bill.name);
+    const loadBillOffers = () => { const o = lsJson(BILL_OFFERED_KEY); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; };
+    const offeredIn = (all, month) => Array.isArray(all[month]) ? all[month] : [];   // (a damaged entry counts as none)
+    function markBillOffered(month, bill) {
+      const all = loadBillOffers(), done = offeredIn(all, month).concat(billOfferKey(bill));
+      delete all[month];
+      all[month] = done;   // (newest last)
+      Object.keys(all).slice(0, -3).forEach(m => delete all[m]);
+      lsSet(BILL_OFFERED_KEY, JSON.stringify(all));
+    }
+    function forgetBillOffers(month) {   // a month made or replaced by Start new month begins with none offered
+      const all = loadBillOffers();
+      if (delete all[month]) lsSet(BILL_OFFERED_KEY, JSON.stringify(all));
+    }
+    function offerBillTick(month, words) {
+      if (month !== activeMonth || whatIfMode) return;   // the screen has moved to another month meanwhile, or the bills have no tick
+      const bill = billToTick(words, state.budgets);
+      if (!bill || offeredIn(loadBillOffers(), month).includes(billOfferKey(bill))) return;
+      markBillOffered(month, bill);
+      showToast('Tick ' + bill.name + ' paid?', { kind: 'info', cut: [5, 5 + bill.name.length], actionLabel: 'Tick', actionIcon: 'check', duration: 9000, keep: true,
+        onAction: () => tickOfferedBill(month, bill.row, bill.name) });
+    }
+    // The bill's own tick (markBudgetPaid), if it is still that bill and still to pay; Undo puts it back as Restore does.
+    function tickOfferedBill(month, row, name) {
+      const item = findBudget(row);
+      if (month !== activeMonth || whatIfMode || !isTickableBill(item) || item.name !== name) return;
+      const done = markBudgetPaid(row);
+      offerUndo('Ticked ' + name + ' paid', done, () => undoOfferedTick(month, row, name));
+    }
+    // Undo of that Tick: only if it is the same month and bill and the bill is still paid (it may have been changed since).
+    function undoOfferedTick(month, row, name) {
+      const item = findBudget(row);
+      if (month !== activeMonth || whatIfMode || !item || item.name !== name || !isPaidBill(item)) return;
+      restoreBudget(row);
     }
     function restoreBudget(row) {
       const item = findBudget(row);
@@ -2879,7 +2934,7 @@ window.addEventListener('storage', e => {
     }
     function setBudgetAmount(item, newAmt, origAmt) {
       const expect = { name: item.name, amount: item.amount };
-      mutate('the bill update', () => {
+      return mutate('the bill update', () => {
         const undo = keepFields(item, ['amount', 'originalBudget']);
         if (newAmt === 0 && item.amount !== 0) item.originalBudget = item.amount;
         item.amount = newAmt;
@@ -3103,7 +3158,7 @@ window.addEventListener('storage', e => {
       const summary = `<div class="owed-summary">${groups.map(g => `
           <button data-action="setView" data-arg="pending" class="w-full py-2 flex items-center gap-3 text-left">
             ${avatar(g)}
-            <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-900 dark:text-white truncate">${esc(g.name)}</span>
+            <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-900 dark:text-white truncate">${esc(onScreen(g.name))}</span>
               <span class="block text-xs text-slate-600 dark:text-slate-300">${g.net <= -0.005 ? 'You owe ' + esc(g.name) : count(g)}</span></span>
             <span class="tabular-nums text-sm font-semibold ${amtTone(g.net)}">${fmtSigned(g.net)}</span>
             <span class="text-slate-400">${icon('chevron_right', 'w-4 h-4')}</span>
@@ -4121,6 +4176,7 @@ window.addEventListener('storage', e => {
       const data = buildSplitData();
       const { gross, isRefund, need, splits, marcusShare } = data;
       lsSet(LAST_ACCT_KEY, formAcct);
+      const sheetName = activeMonth;
 
       const now = Date.now();
       // Made-up row numbers (99 and up) until the server says where each entry went.
@@ -4134,7 +4190,7 @@ window.addEventListener('storage', e => {
       renderAll();
 
       sendNewSpend({
-        sheetName: activeMonth,
+        sheetName,
         merchant,
         grossAmount: gross,
         isRefund,
@@ -4143,7 +4199,7 @@ window.addEventListener('storage', e => {
         marcusShare,
         markNeed: need,
         clientId: newClientId()
-      });
+      }, isRefund ? undefined : () => offerBillTick(sheetName, merchant));
     }
     // Someone paid and you owe them your share: one Nationwide row "<person> <what>" with minus your share, in Owed
     // (the row a split refund writes for "Pay Kim"), and nothing on a card. Sent as its own action (addIOwe), queued
@@ -4902,12 +4958,14 @@ window.addEventListener('storage', e => {
         const on = ticks && ticks.has(b.row + '|' + b.name) ? ticks.get(b.row + '|' + b.name) : b.isRecurring;
         const resetAmt = b.originalBudget !== 0 ? b.originalBudget : b.amount;
         return `
-          <label class="py-2.5 flex items-center justify-between gap-2 cursor-pointer">
+          <label class="relative min-h-11 py-1.5 flex items-center justify-between gap-2 cursor-pointer">
             <div class="flex items-center gap-2.5 min-w-0">
-              <input type="checkbox" class="ro-bud-chk w-5 h-5 rounded text-emerald-500" value="${b.row}" data-name="${esc(b.name)}" ${on ? 'checked' : ''} data-change="updateRolloverCount" />
-              <span class="truncate text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">${icon(b.isRecurring ? 'repeat' : 'sparkle', 'w-3.5 h-3.5 ' + (b.isRecurring ? 'text-indigo-400' : 'text-amber-400'))} ${esc(b.name)}</span>
+              <input type="checkbox" class="ro-bud-chk peer sr-only" value="${b.row}" data-name="${esc(b.name)}" ${on ? 'checked' : ''} data-change="updateRolloverCount" />
+              <span class="shrink-0 w-6 h-6 rounded-full border border-emerald-500/40 peer-checked:hidden peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500"></span>
+              <span class="shrink-0 w-6 h-6 rounded-full bg-emerald-500 text-slate-950 hidden peer-checked:inline-flex items-center justify-center peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-300">${icon('check', 'w-3.5 h-3.5')}</span>
+              <span class="min-w-0 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">${icon(b.isRecurring ? 'repeat' : 'sparkle', 'w-3.5 h-3.5 shrink-0 ' + (b.isRecurring ? 'text-indigo-400' : 'text-amber-400'))}<span class="truncate">${esc(onScreen(b.name))}</span></span>
             </div>
-            <span class="tabular-nums text-xs text-slate-500 shrink-0">${fmtGBP(resetAmt)}</span>
+            <span class="tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">${fmtGBP(resetAmt)}</span>
           </label>
         `;
       }).join('');
@@ -4930,13 +4988,20 @@ window.addEventListener('storage', e => {
 
       // What is still owed carries over to the new month: what is left on each line (a part payment is taken off, a line you owe
       // counts minus), as the Owed screen shows it.
-      const owedItems = owedGroupsNow().flatMap(g => g.lines), owedSum = money2(owedItems.reduce((t, l) => t + l.owed, 0));
-      const settleEl = document.getElementById('roSettle');
-      if (settleEl) {
-        settleEl.textContent = owedItems.length
-          ? `${owedItems.length} item${owedItems.length === 1 ? '' : 's'} (${fmtSigned(owedSum)})`
-          : 'None';
-      }
+      const owedGroups = owedGroupsNow(), owedItems = owedGroups.flatMap(g => g.lines), owedSum = money2(owedItems.reduce((t, l) => t + l.owed, 0));
+      document.getElementById('roSettle').textContent = owedItems.length
+        ? `${owedItems.length} item${owedItems.length === 1 ? '' : 's'} · ${fmtSigned(owedSum)}`
+        : 'None';
+      document.getElementById('roOwedNote').classList.toggle('hidden', !owedItems.length);
+      const owedBox = document.getElementById('roOwedList');
+      owedBox.classList.toggle('hidden', !owedItems.length);
+      // A plain list (nothing to tick): who, what, what is left. Long words are cut; the amount never wraps.
+      owedBox.innerHTML = owedGroups.flatMap(g => g.lines.map(l => `
+        <div class="py-2 flex items-baseline gap-2">
+          <span class="shrink-0 max-w-[40%] truncate">${esc(onScreen(g.name))}</span>
+          <span class="min-w-0 flex-1 truncate text-slate-500 dark:text-slate-400">${esc(onScreen(l.what))}</span>
+          <strong class="tabular-nums whitespace-nowrap shrink-0 ${amtTone(l.owed)}">${fmtSigned(l.owed)}</strong>
+        </div>`)).join('');
     }
 
     function updateRolloverCount() {
@@ -5016,11 +5081,13 @@ window.addEventListener('storage', e => {
         keepBudgetRows,
         replaceExisting
       }).then(s => {
+        forgetBillOffers(newMonthName);   // a new (or replaced) month starts with no bill offered (only once it is made)
         applyServerState(s);
         sendMonthSummary(finished);   // for the Year view
       }).catch(err => {
         // Made, but its figures couldn't be read back: open it, which fetches them.
         if (failureKind(err) === 'saved') {
+          forgetBillOffers(newMonthName);
           openMadeMonth(newMonthName);
           sendMonthSummary(finished);
         } else if (err && err.code === 'EXISTS') {
