@@ -4634,19 +4634,21 @@ window.addEventListener('storage', e => {
       if (parent) return Number(parent.amount) > 0;
       return !!m && spends.some(x => String(x.desc).trim().toLowerCase() === m[2].toLowerCase() && Number(x.amount) > 0);
     }
-    // What refunds of the spend called `desc` wait in this device's queue for the month on screen (sent or set aside), in pounds.
-    const queuedRefunds = desc => money2(loadOutbox().reduce((t, x) => { const p = x.payload || {}; return t + (!p.restore && !p.iOwe && p.isRefund && p.sheetName === activeMonth && spendKey(p.merchant) === spendKey('Refund ' + desc) ? Number(p.grossAmount) || 0 : 0); }, 0));
+    // The refunds of the spend called `desc` waiting in this device's queue for the month on screen (sent or set aside): { clientId, amount }.
+    const queuedRefunds = desc => loadOutbox().map(x => x.payload || {})
+      .filter(p => !p.restore && !p.iOwe && p.isRefund && p.sheetName === activeMonth && spendKey(p.merchant) === spendKey('Refund ' + desc))
+      .map(p => ({ clientId: p.clientId, amount: Number(p.grossAmount) || 0 }));
     // Refunds of a card spend: "Refund <words>" rows with money in, on any card (a refund may be put on another card than the
     // spend), the ones the Refund button writes and typed ones alike. Returns { total (the spend), refunded, left (never
     // below 0), rows }; money-in rows have nothing to refund.
-    // `queued`: refunds for this spend waiting in the outbox (see queuedRefunds); with the ones still saving on screen (the same
-    // refunds, until a sync drops them) the larger of the two counts, so nothing is counted twice.
-    function refundLeft(st, spend, queued = 0) {
+    // `queued`: refunds for this spend waiting in the outbox (see queuedRefunds). A refund still saving on screen carries the
+    // clientId it was sent with, so a queued one already shown as saving is counted once, and two different ones twice.
+    function refundLeft(st, spend, queued = []) {
       const total = Math.max(0, -Number(spend.amount || 0)), want = spendKey('Refund ' + spend.desc);
       const all = ['amex', 'barclays', 'checking'].flatMap(a => (st && st[a]) || []);   // (a refund still saving counts: a second one can't be sent meanwhile)
       const rows = all.filter(r => Number(r.amount) > 0 && spendKey(r.desc) === want);
-      const saving = rows.filter(r => r.pending).reduce((t, r) => t + Number(r.amount), 0);
-      const refunded = money2(rows.filter(r => !r.pending).reduce((t, r) => t + Number(r.amount), 0) + Math.max(saving, queued));
+      const shown = new Set(rows.filter(r => r.pending && r.clientId).map(r => r.clientId));
+      const refunded = money2(rows.reduce((t, r) => t + Number(r.amount), 0) + queued.filter(q => !shown.has(q.clientId)).reduce((t, q) => t + q.amount, 0));
       // Spends with the same words on other cards share the refunds (a refund names no card), so what is left is the spend itself or
       // what is left of all of them together, whichever is less: a second "Amazon" on another card is not blocked by the first's refund.
       const shopTotal = money2(all.filter(r => Number(r.amount) < 0 && spendKey(r.desc) === spendKey(spend.desc)).reduce((t, r) => t - Number(r.amount), 0));
@@ -4988,14 +4990,15 @@ window.addEventListener('storage', e => {
       const plan = refundPlan();
       if (plan.problem) return showFieldError('refundAmt', plan.problem);
       const now = Date.now(), month = c.month, card = c.card, splits = plan.splits;
+      const clientId = newClientId();
       if (month === activeMonth) {
-        addPendingTx(card, 99, desc, plan.amt, false, now);
+        addPendingTx(card, 99, desc, plan.amt, false, now).clientId = clientId;   // (refundLeft tells it from a queued copy)
         addPendingShares(desc, { isRefund: true, need: true, splits, marcusShare: 0 }, 100, now);
         savePhoneCache(activeMonth, state);
       }
       closeRefundModal();
       renderAll();
-      sendNewSpend({ sheetName: month, merchant: desc, grossAmount: plan.amt, isRefund: true, account: card, splits, marcusShare: 0, markNeed: splits.length > 0, clientId: newClientId() });
+      sendNewSpend({ sheetName: month, merchant: desc, grossAmount: plan.amt, isRefund: true, account: card, splits, marcusShare: 0, markNeed: splits.length > 0, clientId });
     }
 
     // Under the row in the Edit sheet: why it can't be changed, or what saving will do to Owed.

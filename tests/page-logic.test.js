@@ -734,6 +734,14 @@ test('refundLeft: never below 0, none for money in, nothing refunded', () => {
   assert.strictEqual(refundLeft(shareMonth(refundCard), { acct: 'amex', desc: 'Waitrose', amount: 5 }).left, 0);
   assert.strictEqual(refundLeft(shareMonth([]), { acct: 'amex', desc: 'Tesco', amount: -20 }).left, 20);
 });
+test('refundLeft: a refund saving on screen and its queued copy count once; a different queued one counts too', () => {
+  const st = shareMonth([['amex', 1, 'Tesco', -50, 5000]]);
+  st.amex.unshift({ row: 99, acct: 'amex', desc: 'Refund Tesco', amount: 20, pending: true, clientId: 'b' });
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Tesco', amount: -50 }, [{ clientId: 'b', amount: 20 }]).refunded, 20, 'the same refund twice');
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Tesco', amount: -50 }, [{ clientId: 'a', amount: 20 }]).refunded, 40, 'A queued, B saving: both count');
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Tesco', amount: -50 }, [{ clientId: 'a', amount: 20 }, { clientId: 'b', amount: 20 }]).left, 10);
+  assert.strictEqual(refundLeft(st, { acct: 'amex', desc: 'Tesco', amount: -50 }).refunded, 20, 'nothing queued');
+});
 test('refundLeft: a second spend with the same words on another card is not used up by the first one\'s refund', () => {
   const rows = [['amex', 1, 'Amazon', -50, 5000], ['barclays', 2, 'Amazon', -30, 5100], ['amex', 3, 'Refund Amazon', 50, 6000]];
   assert.strictEqual(refundLeft(shareMonth(rows), { acct: 'barclays', desc: 'Amazon', amount: -30 }).left, 30);
@@ -749,10 +757,10 @@ test('refundLeft: a refund still saving (pending) counts, so a second one cannot
 test('R5: refunds waiting in the queue count too, and not twice with the same one still saving on screen', () => {
   const st = shareMonth([['amex', 1, 'Amazon', -50, 5000]]);
   const left = (s, q) => refundLeft(s, { acct: 'amex', desc: 'Amazon', amount: -50 }, q).left;
-  assert.strictEqual(left(st, 50), 0);
-  assert.strictEqual(left(st, 20), 30);
-  st.amex.unshift({ acct: 'amex', row: 99, desc: 'Refund Amazon', amount: 20, pending: true, need: false, clientTs: 6000 });
-  assert.strictEqual(left(st, 20), 30, 'the pending row and its queued copy are one refund');
+  assert.strictEqual(left(st, [{ clientId: 'x', amount: 50 }]), 0);
+  assert.strictEqual(left(st, [{ clientId: 'x', amount: 20 }]), 30);
+  st.amex.unshift({ acct: 'amex', row: 99, desc: 'Refund Amazon', amount: 20, pending: true, need: false, clientTs: 6000, clientId: 'x' });
+  assert.strictEqual(left(st, [{ clientId: 'x', amount: 20 }]), 30, 'the pending row and its queued copy are one refund');
 });
 const waitrose = ['amex', 12, 'Waitrose', -74.6, 5000];
 test('sharesOf: an extra / less line (stamped later, or typed) is never a second share', () => {
