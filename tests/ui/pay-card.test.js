@@ -21,15 +21,15 @@ uiSuite(async ({ open, step }) => {
   // Every request answered: a sheet fetched afresh can't land later and overwrite figures a step sets by hand.
   const settled = () => page.waitForFunction(() => apiInflight === 0 && MOCK.calls.every(c => c.end), null, { timeout: 10000 });
 
-  await step('card tiles: tappable with a › while they owe something, the same height as the other tiles', async () => {
+  await step('all four tiles: tappable with a ›, the same height', async () => {
     const r = await page.evaluate(() => ({
-      enabled: ['payTileAmex', 'payTileBarclays'].map(id => !document.getElementById(id).disabled),
+      enabled: ['payTileAmex', 'payTileBarclays', 'payTileChecking', 'payTileMarcus'].map(id => !document.getElementById(id).disabled),
       heights: ['payTileAmex', 'payTileBarclays', 'kpiNCA', 'kpiMarcus'].map(id => Math.round((document.getElementById(id).closest('#tilesSection > *')).getBoundingClientRect().height)),
       label: document.getElementById('payTileBarclays').getAttribute('aria-label'),
     }));
-    assert.deepStrictEqual(r.enabled, [true, true]);
+    assert.deepStrictEqual(r.enabled, [true, true, true, true]);
     assert.strictEqual(new Set(r.heights).size, 1, JSON.stringify(r.heights));
-    assert.ok(/^Barclays −£[\d,.]+, pay it off$/.test(r.label), r.label);
+    assert.ok(/^Barclays −£[\d,.]+, pay it off or check it against your bank$/.test(r.label), r.label);
     assert.ok(await visible(page, '#payTileBarclays .pay-cue'), 'no › on the Barclays tile');
   });
 
@@ -37,7 +37,7 @@ uiSuite(async ({ open, step }) => {
     const due = await owes('barclays');
     await page.click('#payTileBarclays');
     const s = await sheet();
-    assert.deepStrictEqual([s.open, s.title, s.how, s.from], [true, 'Pay off Barclays', ['whole'], ['checking*', 'marcus']]);
+    assert.deepStrictEqual([s.open, s.title, s.how, s.from], [true, 'Barclays', ['whole'], ['checking*', 'marcus']]);
     assert.ok(s.pay === 'Pay ' + await page.evaluate(n => fmtGBP(n), due), s.pay);
     assert.ok(/^After this: Barclays £0\.00 • Nationwide /.test(s.after), s.after);
     await page.click('#payFromList [data-arg="marcus"]');
@@ -54,8 +54,8 @@ uiSuite(async ({ open, step }) => {
     assert.ok(p.clientId, 'no clientId, so a resend could save it twice');
     assert.ok(!(await sheet()).open, 'the sheet stays open');
     const r = await page.evaluate(() => ({ owes: cardOwes('barclays'), nw: balanceOf('checking'), tile: document.getElementById('payTileBarclays').disabled }));
-    assert.deepStrictEqual(r, { owes: 0, nw: +(nwBefore - due).toFixed(2), tile: true });
-    assert.ok(!(await visible(page, '#payTileBarclays .pay-cue')), 'the › stays on a card that owes nothing');
+    assert.deepStrictEqual(r, { owes: 0, nw: +(nwBefore - due).toFixed(2), tile: false });   // (still tappable: My bank says)
+    assert.ok(await visible(page, '#payTileBarclays .pay-cue'), 'the › goes from a card that owes nothing');
     assert.ok(await page.evaluate(() => SPEND_SKIP.test(spendKey('Barclays CC Payment'))), 'a payment would count as spending');
   });
 
@@ -132,14 +132,17 @@ uiSuite(async ({ open, step }) => {
     }
   });
 
-  await step('a card at £0 or in credit: no ›, the tile does nothing, and the sheet will not open', async () => {
+  await step('a card at £0 or in credit: the sheet opens on My bank says, and says there is nothing to pay off', async () => {
     await settled();   // the step before fetches the sheet afresh; its reply would replace the figures set below
     for (const amount of [0, 25]) {
       await page.evaluate(a => { state.amex = [{ row: 4, desc: 'start', amount: a }]; renderAll(); }, amount);
-      assert.ok(await page.evaluate(() => document.getElementById('payTileAmex').disabled), 'tappable at ' + amount);
-      assert.ok(!(await visible(page, '#payTileAmex .pay-cue')), '› shown at ' + amount);
+      assert.ok(!(await page.evaluate(() => document.getElementById('payTileAmex').disabled)), 'not tappable at ' + amount);
       await page.evaluate(() => openPayCard('amex'));
-      assert.ok(!(await sheet()).open, 'opened at ' + amount);
+      assert.ok((await sheet()).open, 'did not open at ' + amount);
+      assert.strictEqual(await page.evaluate(() => sheetTab), 'bank');
+      await page.click('#payTab_main');
+      assert.ok(/owes nothing, so there is nothing to pay off/.test(await page.textContent('#payNothing')) && !(await visible(page, '#btnPay')), 'Pay is offered at ' + amount);
+      await page.evaluate(() => closePayModal());
     }
     await page.evaluate(() => forceSyncSheet());
     await settled();
@@ -167,17 +170,17 @@ uiSuite(async ({ open, step }) => {
     } finally { await c2.close(); }
   });
 
-  await step('desktop: a mouse over a card tile lights its edge; not over one that cannot be paid', async () => {
+  await step('desktop: a mouse over a tile lights its edge; not over one that cannot be opened yet', async () => {
     const { ctx: c3, page: p3 } = await open(desk);
     try {
       const edge = id => p3.evaluate(i => getComputedStyle(document.getElementById(i)).borderTopColor, id);
       const before = await edge('payTileBarclays');
       await p3.hover('#payTileBarclays');
       assert.notStrictEqual(await edge('payTileBarclays'), before, 'no hover hint');
-      await p3.evaluate(() => { state.amex = [{ row: 4, desc: 'start', amount: 0 }]; renderAll(); });
+      await p3.evaluate(() => { state.loading = true; renderAll(); });
       const off = await edge('payTileAmex');
       await p3.hover('#payTileAmex');
-      assert.strictEqual(await edge('payTileAmex'), off, 'a card that owes nothing lights up');
+      assert.strictEqual(await edge('payTileAmex'), off, 'a tile that cannot be opened (still loading) lights up');
     } finally { await c3.close(); }
   });
 });
