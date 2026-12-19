@@ -396,7 +396,7 @@ const spendAction = payload => payload.iOwe ? 'addIOwe' : payload.payFrom ? 'add
 // Spends this page has just asked to send (sendNewSpend), until their first try is over: id -> { onSaved, tried }.
 // They are in the outbox already, so a page that goes away before the reply leaves them to be sent at the next
 // open; but to Jon they are being sent, not waiting, so the sync status, Sign out and Start New Month count only
-// the others (waitingSpends). A card payment's "one at a time" check (payWaiting) counts them too.
+// the others (waitingSpends). The queue checks on the account sheets (queuedFor) count them too.
 const freshSends = new Map();
 const waitingSpends = () => loadOutbox().filter(x => !freshSends.has(x.id));
 // The words when a spend couldn't be sent just now and is kept on this device to send later.

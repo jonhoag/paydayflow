@@ -187,6 +187,9 @@ uiSuite(async ({ open, step: step0 }) => {
     await page.evaluate(() => { openOwedPay('robin'); });
     await page.click('#owedPayModal button[data-action="closeOwedPay"]');
     assert.ok(await page.evaluate(() => owedPayModal.classList.contains('hidden')));
+    await page.evaluate(() => { openOwedPay('robin'); });
+    await page.evaluate(() => new Promise(r => { addEventListener('popstate', () => setTimeout(r, 0), { once: true }); history.back(); }));
+    assert.ok(await page.evaluate(() => owedPayModal.classList.contains('hidden')), 'Back did not close it');
   });
 
   await step('F11: the toast button is a plain button that never wraps or shrinks', async () => {
@@ -203,5 +206,30 @@ uiSuite(async ({ open, step: step0 }) => {
     await page.evaluate(() => saveOutbox([{ id: 'q2', payload: { sheetName: 'Some Older Month', account: 'amex', merchant: 'Cafe', grossAmount: 5, clientId: 'c2' } }]));
     assert.ok(await page.evaluate(() => !queuedFor('amex')), 'another month counted');
     await page.evaluate(() => { saveOutbox([]); closeToast(); });
+  });
+
+  await step('R5: a refund waiting in the queue counts: a second full refund of the same spend cannot be saved', async () => {
+    await seed('Gym R', 20, []);
+    await page.evaluate(() => saveOutbox([{ id: 'qr', payload: { sheetName: activeMonth, account: 'amex', merchant: 'Refund Gym R', grossAmount: 20, isRefund: true, splits: [], marcusShare: 0, markNeed: false, clientId: 'qr' } }]));
+    await refundOpen('amex', 'Gym R');
+    await page.fill('#refundAmt', '5');
+    assert.deepStrictEqual(await page.evaluate(() => [btnRefund.disabled, refundResult.textContent]), [true, 'Only £0.00 of this spend is left to refund.']);
+    await closeAll();
+    await page.evaluate(() => saveOutbox([]));
+  });
+
+  await step('R3: "Change amounts" on the half card brings the group box back with the held share, and the card steps aside', async () => {
+    await seed('Cafe Q', 100, [{ person: 'amelia', amount: 60, need: true }]);
+    await openEdit('amex', 'Cafe Q');
+    await typeAmount('50');
+    assert.ok(await visible(page, '#btnHalfChange'));
+    await page.click('#btnHalfChange');
+    assert.strictEqual(await card(), null);
+    assert.deepStrictEqual(await customBox(), { shown: true, fields: ['50'] }, 'prefilled with the stale or no figure');
+    await page.fill('#dynamicSplitRows .split-amt', '30');
+    await page.dispatchEvent('#dynamicSplitRows .split-amt', 'input');
+    const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
+    assert.deepStrictEqual(p.splits.map(x => [x.person, x.amount]), [['amelia', 30]]);
+    await closeAll();
   });
 });

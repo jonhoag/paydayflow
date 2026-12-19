@@ -296,7 +296,8 @@ test('a refund follows its shop into the category chosen for that shop', () => {
   assert.strictEqual(JSON.stringify(s.categories.map(c => [c.cat, c.charged])), JSON.stringify([['Shopping', 40]]));
 });
 test('a card row that is only "Refund" (no shop words) stays a shop of its own', () => {
-  assert.deepStrictEqual(summariseSpend({ amex: [{ desc: 'Refund', amount: 5 }] }, {}).charged, -5);
+  const s = summariseSpend({ amex: [{ desc: 'Refund', amount: 5 }] }, {});
+  assert.strictEqual(JSON.stringify(s.categories.map(c => c.merchants.map(m => [m.key, m.charged]))), JSON.stringify([[['refund', -5]]]));
 });
 
 // ---- F7: a Nationwide spend whose own name ends in Less / Extra is a spend, not a line of a payback ----
@@ -307,6 +308,25 @@ test('a Nationwide spend called "The Food Less" is no payback reduction for a ca
 test('a "less" line that is an Owed row still takes money off the payback', () => {
   const st = { amex: [{ desc: 'Food', amount: -50 }], checking: [{ desc: 'kim Food', amount: 20, need: true }, { desc: 'kim Food less', amount: -5, need: true }] };
   assert.strictEqual(summariseSpend(st, {}).share, 35);
+});
+
+// ---- Round 2: carried passed-on lines, refunds that landed on Nationwide ----
+const figsOf = (st, prev) => { const s = summariseSpend(st, {}, prev); return [s.charged, s.share, s.paidBack].join(); };
+test('R1: an unpaid passed-on refund line copied by Start New Month is not counted against the new month\'s shop', () => {
+  const row = { desc: 'kim Refund Tesco', amount: -5, need: true };
+  const st = { amex: [{ desc: 'Tesco', amount: -50 }, { desc: 'Refund Tesco', amount: 10 }], checking: [{ desc: 'kim Tesco', amount: 25, need: false }, { ...row }] };
+  assert.strictEqual(figsOf(st, { checking: [{ ...row }] }), '40,15,25');
+  assert.strictEqual(figsOf(st, null), '40,20,20', 'without last month the line counts (it is this month\'s then)');
+});
+test('R1: what is passed on from a refund never takes a shop\'s paid back below 0', () => {
+  const st = { amex: [{ desc: 'Tesco', amount: -50 }, { desc: 'Refund Tesco', amount: 10 }], checking: [{ desc: 'kim Refund Tesco', amount: -5, need: true }] };
+  assert.strictEqual(figsOf(st), '40,40,0');
+});
+test('R2: a "Refund Tesco" that landed on Nationwide, with its passed-on part, changes nothing on the cards (typed in or timed)', () => {
+  const base = timed => ({ amex: [{ desc: 'Tesco', amount: -50, clientTs: timed ? 1000 : 0 }],
+    checking: [{ desc: 'kim Tesco', amount: 25, need: false, clientTs: timed ? 997 : 0 }, { desc: 'Refund Tesco', amount: 10, need: false, clientTs: timed ? 2000 : 0 }, { desc: 'kim Refund Tesco', amount: -5, need: true, clientTs: timed ? 1997 : 0 }] });
+  assert.strictEqual(figsOf(base(false)), '50,25,25');
+  assert.strictEqual(figsOf(base(true)), '50,25,25');
 });
 
 finish();

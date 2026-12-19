@@ -1311,7 +1311,6 @@ window.addEventListener('storage', e => {
       if (sheetOpen('addModal') || sheetOpen('editTxModal')) updateSplitSummary();
       if (sheetOpen('whoListModal')) { if (document.getElementById('iOweStep').classList.contains('hidden')) showWhoStep(false); else renderIOweStep(); }
       if (sheetOpen('payModal')) renderAcctSheet();
-      if (sheetOpen('refundModal')) renderRefundSheet();
       if (sheetOpen('owedPayModal')) renderOwedPay();
       // A plain note written while figures were hidden has no real figures to show again: it goes. One with an action
       // (Undo) or an error stays, still masked, so nothing the user can act on is lost by looking.
@@ -1431,6 +1430,9 @@ window.addEventListener('storage', e => {
     }
     // A card refund's shop: "Refund Tesco" (money in, from the Refund button or typed) is Tesco's, not a shop of its own; the shop's
     // words without the "Refund " (or '' for anything else).
+    // The words a settled row starts with (a friend's name or savings): set from the config (applyConfig). With need, what makes a row an Owed line.
+    let SETTLED_PREFIX = /^savings\b/i;
+    const isOwedLine = r => !!r.need || SETTLED_PREFIX.test(String(r.desc).trim());
     const REFUND_WORDS = /^refund\s+(?=\S)/i;
     const refundShopOf = desc => REFUND_WORDS.test(String(desc || '').trim()) ? String(desc).trim().replace(REFUND_WORDS, '') : '';
     // Money paid back for a card spend, by the shop: a Nationwide row with money in whose words end with that
@@ -1447,11 +1449,13 @@ window.addEventListener('storage', e => {
       const checking = st && st.checking || [];
       // Words without a part-paid marker; shop matching also drops an " extra" / " less" ending (those rows top a payback up or down).
       const keyOf = r => spendKey(partPaid(r.desc).base), shopKey = r => keyOf(r).replace(EXTRA_LESS, '');
-      // An " extra" / " less" ending is a line of a payback only on an Owed row (still owed, or settled with a person's name first): "Tesco Extra" or "The Food Less" paid from Nationwide is a spend.
-      const owedLine = r => !!r.need || (typeof SETTLED_PREFIX !== 'undefined' && SETTLED_PREFIX.test(String(r.desc).trim()));
-      const own = checking.filter(r => Number(r.amount || 0) < 0 && !(extraLess(r.desc) && owedLine(r)) && !isBankFix(r)).map(keyOf).filter(Boolean);
+      // An " extra" / " less" ending is a line of a payback only on an Owed row (isOwedLine): "Tesco Extra" or "The Food Less" paid from Nationwide is a spend.
+      const own = checking.filter(r => Number(r.amount || 0) < 0 && !(extraLess(r.desc) && isOwedLine(r)) && !isBankFix(r)).map(keyOf).filter(Boolean);
       const shops = [...new Set(cardShops.concat(own))].sort((a, b) => b.length - a.length);
       const carried = Object.create(null);   // "words|amount" -> how many owed rows last month
+      // A card refund's shop, this month: only then is an untyped-time "<person> Refund <shop>" money-out its passed-on share.
+      const refunded = new Set(['amex', 'barclays'].flatMap(a => (st && st[a] || []).filter(r => Number(r.amount) > 0).map(r => refundShopOf(r.desc)).filter(Boolean).map(spendKey)));
+      const passed = Object.create(null);   // shop -> money passed on from its refunds (minus): never takes more off than was paid back
       (prev && prev.checking || []).filter(r => r.need).forEach(r => {
         const k = keyOf(r) + '|' + Number(r.amount || 0).toFixed(2);
         carried[k] = (carried[k] || 0) + 1;
@@ -1460,24 +1464,22 @@ window.addEventListener('storage', e => {
       checking.forEach(r => {
         const amt = Number(r.amount || 0);
         if (!amt || isBankFix(r)) return;   // (a correction is no payback, whatever shop its words might match)
-        const key = shopKey(r), less = extraLess(r.desc) === 'less' && owedLine(r);
-        if (amt > 0 || less) {
-          const ck = keyOf(r) + '|' + amt.toFixed(2);
-          if (carried[ck]) { carried[ck]--; return; }   // owed or paid back since: counted last month either way
-        }
+        const key = shopKey(r), less = extraLess(r.desc) === 'less' && isOwedLine(r);
+        const ck = keyOf(r) + '|' + amt.toFixed(2);
+        if (carried[ck]) { carried[ck]--; return; }   // owed or paid back since: counted last month either way (a passed-on refund line too)
         const parent = parentSpendOf(timed, { ...r, acct: 'checking' });
         if (parent) {
           // A found parent decides, whatever the words say. Only a card spend's shares count (either sign: a share of
           // a refund passed on is minus).
           if (parent.acct !== 'checking') {
             const pk = spendKey(refundShopOf(parent.desc) && Number(parent.amount) > 0 ? refundShopOf(parent.desc) : parent.desc);   // (a passed-on refund reduces its shop's paybacks)
-            out[pk] = (out[pk] || 0) + amt;
+            if (pk !== spendKey(parent.desc)) passed[pk] = (passed[pk] || 0) + amt; else out[pk] = (out[pk] || 0) + amt;
           }
           return;
         }
         // No time, or no spend in reach (older rows, times trimmed): the words, as before.
-        const whole0 = keyOf(r), passedOn = amt < 0 && !less ? shops.find(sh => whole0.endsWith(' refund ' + sh)) : '';   // "kim refund tesco" (no time): money passed on from Tesco's refund
-        if (passedOn) { out[passedOn] = (out[passedOn] || 0) + amt; return; }
+        const whole0 = keyOf(r), passedOn = amt < 0 && !less ? shops.find(sh => refunded.has(sh) && whole0.endsWith(' refund ' + sh)) : '';   // "kim refund tesco" (no time): money passed on from Tesco's refund
+        if (passedOn) { passed[passedOn] = (passed[passedOn] || 0) + amt; return; }
         if (!(amt > 0 || less)) return;   // a "less" line takes money off a payback
         if (amt > 0 && REFUND_WORDS.test(partPaid(r.desc).base.trim())) return;   // a "Refund <shop>" landing on Nationwide is money back to you, not a payback by someone
         // (a card spend really called "Tesco Extra" has its own share "kim Tesco Extra": a share of a shop is tried before an extra/less line of one)
@@ -1487,6 +1489,7 @@ window.addEventListener('storage', e => {
         const shop = plain && topped && key !== whole && topped.length + whole.length - key.length > plain.length ? topped : plain || topped;
         if (shop) out[shop] = (out[shop] || 0) + amt;   // only card shops are ever read back
       });
+      Object.keys(passed).forEach(k => { out[k] = (out[k] || 0) + Math.max(passed[k], -Math.max(out[k] || 0, 0)); });   // (a passed-on refund takes off at most what was paid back)
       return out;
     }
     // Amex and Barclays spending by category and shop, each with `charged` (as on the card) and `share` (yours: less
@@ -2970,7 +2973,6 @@ window.addEventListener('storage', e => {
     // keeps the last ones it was sent, so they are there offline too. Until the first reply, there are none.
     let PEOPLE = [];
     let QUICK_SPLIT = '';   // the person on the "Half w/ ..." and "All ...'s" buttons
-    let SETTLED_PREFIX = /^savings\b/i;
     let configShown = '';   // the names last applied: every reply carries them, but the chips are only rebuilt (which
                             // would interrupt typing in a split) when they have actually changed
     function applyConfig(cfg, remember) {
@@ -3763,7 +3765,7 @@ window.addEventListener('storage', e => {
       if (held) w.sub = nameOf(held.person) + ' owes ' + fmtGBP(held.amount);
       document.getElementById('lblWho').textContent = isRefund ? 'Whose money is it?' : "Who's paying?";
       // (the group box would show the old figure beside the half card, which is in charge until another choice is made)
-      document.getElementById('customSplitBox').classList.toggle('hidden', formSplit !== 'custom' || !!locked || !!halfCardState());
+      document.getElementById('customSplitBox').classList.toggle('hidden', formSplit !== 'custom' || !!locked || (whoSheet === 'edit' && !!halfCardState()));
       const row = document.getElementById('whoRow');
       row.disabled = !!locked;
       row.setAttribute('aria-label', (isRefund ? 'Whose money is it: ' : "Who's paying: ") + w.main + ', ' + w.sub + (locked ? '' : '. Change'));
@@ -4632,14 +4634,19 @@ window.addEventListener('storage', e => {
       if (parent) return Number(parent.amount) > 0;
       return !!m && spends.some(x => String(x.desc).trim().toLowerCase() === m[2].toLowerCase() && Number(x.amount) > 0);
     }
+    // What refunds of the spend called `desc` wait in this device's queue for the month on screen (sent or set aside), in pounds.
+    const queuedRefunds = desc => money2(loadOutbox().reduce((t, x) => { const p = x.payload || {}; return t + (!p.restore && !p.iOwe && p.isRefund && p.sheetName === activeMonth && spendKey(p.merchant) === spendKey('Refund ' + desc) ? Number(p.grossAmount) || 0 : 0); }, 0));
     // Refunds of a card spend: "Refund <words>" rows with money in, on any card (a refund may be put on another card than the
     // spend), the ones the Refund button writes and typed ones alike. Returns { total (the spend), refunded, left (never
     // below 0), rows }; money-in rows have nothing to refund.
-    function refundLeft(st, spend) {
+    // `queued`: refunds for this spend waiting in the outbox (see queuedRefunds); with the ones still saving on screen (the same
+    // refunds, until a sync drops them) the larger of the two counts, so nothing is counted twice.
+    function refundLeft(st, spend, queued = 0) {
       const total = Math.max(0, -Number(spend.amount || 0)), want = spendKey('Refund ' + spend.desc);
       const all = ['amex', 'barclays', 'checking'].flatMap(a => (st && st[a]) || []);   // (a refund still saving counts: a second one can't be sent meanwhile)
       const rows = all.filter(r => Number(r.amount) > 0 && spendKey(r.desc) === want);
-      const refunded = money2(rows.reduce((t, r) => t + Number(r.amount), 0));
+      const saving = rows.filter(r => r.pending).reduce((t, r) => t + Number(r.amount), 0);
+      const refunded = money2(rows.filter(r => !r.pending).reduce((t, r) => t + Number(r.amount), 0) + Math.max(saving, queued));
       // Spends with the same words on other cards share the refunds (a refund names no card), so what is left is the spend itself or
       // what is left of all of them together, whichever is less: a second "Amazon" on another card is not blocked by the first's refund.
       const shopTotal = money2(all.filter(r => Number(r.amount) < 0 && spendKey(r.desc) === spendKey(spend.desc)).reduce((t, r) => t - Number(r.amount), 0));
@@ -4658,7 +4665,7 @@ window.addEventListener('storage', e => {
       const parentOf = r => parentSpendOf(spends.concat(rows('marcus')), r);
       // A Nationwide row that is itself someone's share (stamped beside its spend, or "kim Tesco" signed against a
       // "Tesco"), or is still owed: nothing to split.
-      if (item.acct === 'checking' && (item.need || SETTLED_PREFIX.test(desc) || parentOf(item)
+      if (item.acct === 'checking' && (isOwedLine(item) || parentOf(item)
         || spends.some(r => same(r.desc, words(item)[1] || '\u0000') && Math.sign(r.amount) === -Math.sign(amount)))) return null;
       const sign = amount < 0 ? 1 : -1;   // the shares' sign: + on money out (they owe you), - on money in (you pass it on)
       const T = Number(item.clientTs) || 0;
@@ -4751,6 +4758,18 @@ window.addEventListener('storage', e => {
       const btn = document.getElementById('btnHalf'), money = (hc.up ? '+' : '−') + fmtGBP(hc.half);
       btn.textContent = halfTapped ? 'Added ' + money + ' · Undo' : (hc.up ? 'Add half ' : 'Take off half ') + money;
       btn.setAttribute('aria-pressed', String(halfTapped));
+      document.getElementById('btnHalfChange').classList.toggle('hidden', !(formSplit === 'custom' && !hc.locked));
+    }
+    // "Change amounts" on the half card (a group share): the group box comes back with the share as it would be saved, and the card steps aside.
+    function halfChangeAmounts() {
+      const held = heldShare();
+      if (!held) return;
+      editWhoPicked = true;
+      halfTapped = false;
+      autoEqualActive = false;
+      customSplitEntries = [{ person: held.person, amount: held.amount }];
+      renderDynamicSplitRows();
+      updateSplitSummary();
     }
     function toggleHalf() {
       halfTapped = !halfTapped;
@@ -4902,7 +4921,7 @@ window.addEventListener('storage', e => {
     // What the refund would do: the amount, how it splits, what Owed does, and what stops it (a red line, Save dimmed).
     function refundPlan() {
       const c = refundCtx, amt = amountIn('refundAmt'), one = c.people.length === 1;
-      const spend = { acct: c.acct, desc: c.desc, amount: c.amount }, left = refundLeft(state, spend);
+      const spend = { acct: c.acct, desc: c.desc, amount: c.amount }, left = refundLeft(state, spend, queuedRefunds(c.desc));
       const out = { amt, splits: [], text: '', problem: '' };
       if (Number.isNaN(amt) || !(amt > 0)) return out;
       if (amt - left.left > 0.005) {
@@ -5597,6 +5616,7 @@ window.addEventListener('storage', e => {
       saveEditedTx: () => saveEditedTx(),
       renderHalfCard: () => renderHalfCard(),
       toggleHalf: () => toggleHalf(),
+      halfChangeAmounts: () => halfChangeAmounts(),
       closeDeleteAsk: () => closeDeleteAsk(),
       confirmDeleteAnyway: () => confirmDeleteAnyway(),
       openRefund: () => openRefund(),
