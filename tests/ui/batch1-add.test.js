@@ -21,7 +21,8 @@ uiSuite(async ({ open, step }) => {
       on: ['me', 'half', 'other'].filter(k => b(k).getAttribute('aria-checked') === 'true'),
       // (the three buttons are equal width, so a label too long for its own button is what spills)
       segFits: s.scrollWidth <= s.clientWidth + 1,
-      fits: s.scrollWidth <= s.clientWidth + 1 && ['me', 'half', 'other'].every(k => b(k).scrollWidth <= b(k).clientWidth + 1),
+      // (the half label sits in an unpadded span: the button's padding would hide a clip)
+      fits: s.scrollWidth <= s.clientWidth + 1 && ['me', 'half', 'other'].every(k => { const t = k === 'half' ? b(k).firstElementChild : b(k); return t.scrollWidth <= t.clientWidth + 1; }),
       oneLine: ['me', 'half', 'other'].every(k => !b(k).getClientRects().length || r(b(k)).height < 50),
       tall: ['me', 'half', 'other'].every(k => !b(k).getClientRects().length || r(b(k)).height >= 43.5),
       rowHidden: document.getElementById('whoRow').classList.contains('hidden'),
@@ -55,16 +56,16 @@ uiSuite(async ({ open, step }) => {
       const l = await lineFits(page);
       assert.deepStrictEqual(l, { height: 44, inside: true, oneLine: true, clipped: false, overlap: false });
     });
-    await step(`${w}px: a long name keeps its button whole ("Half with Annabelle", or "Half <name>" when that cannot fit: in an equal third, that is both widths)`, async () => {
+    await step(`${w}px: a long name keeps its button whole ("Half with <name>", else "Half <name>", else "\u00BD <name>": in an equal third)`, async () => {
       await page.evaluate(() => { PEOPLE.push('annabelle', 'wilhelmina-rose'); QUICK_SPLIT = 'annabelle'; selectSplit('half'); });
       let s = await seg(page);
-      // (at 344 even that is cut with an ellipsis, inside its own button)
-      assert.deepStrictEqual([s.labels[1], w === 344 ? s.segFits : s.fits], ['Half Annabelle', true]);
+      // (at 344 "Half Annabelle" is still too wide for a third, so the last fallback "\u00BD Annabelle" is used: whole, no ellipsis)
+      assert.deepStrictEqual([s.labels[1], s.fits], [w === 344 ? '\u00BD Annabelle' : 'Half Annabelle', true]);
       await page.evaluate(() => { QUICK_SPLIT = 'wilhelmina-rose'; selectSplit('half'); });
       s = await seg(page);
-      // Too long even as "Half <name>" for a third: the label is cut with an ellipsis inside its own button, the control never spills.
+      // Too long even as "\u00BD <name>" for a third: the label is cut with an ellipsis inside its own button, the control never spills.
       assert.ok(s.segFits && s.oneLine, 'the control spills: ' + JSON.stringify(s));
-      assert.strictEqual(s.labels[1], 'Half Wilhelmina-Rose', 'the shorter wording was not used');
+      assert.strictEqual(s.labels[1], '\u00BD Wilhelmina-Rose', 'the shortest wording that fits was not used');
       assert.deepStrictEqual(await lineFits(page), { height: 44, inside: true, oneLine: true, clipped: false, overlap: false });
     });
     await step(`${w}px: shut Personal items with big figures ("Personal items · £1,000.00 off", or just "£1,000.00 off" when it won't fit) and the tick share one line, nothing cut off`, async () => {
