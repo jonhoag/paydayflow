@@ -58,7 +58,7 @@ uiSuite(async ({ open, step }) => {
     });
   }
 
-  await step('344px: a long name falls back "Half with X" -> "Half X" -> "½ X" and never shows an ellipsis', async () => {
+  await step('344px: a short name stays "Half with X", a long one becomes "½ X" whole (only an extreme name is cut short, inside its third)', async () => {
     const { page, ctx } = await open(at(344));
     await page.evaluate(() => { PEOPLE.push('annabelle', 'wilhelmina-rose'); openAddModal(); document.activeElement.blur(); });
     const label = name => page.evaluate(name => {
