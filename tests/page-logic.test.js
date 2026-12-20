@@ -10,7 +10,7 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix', 'activityPaidNote'];
 const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'isOwedLine'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
@@ -44,7 +44,7 @@ vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|
 const { spendFor, spendMonthTotals } = sandbox.api;
 vm.runInContext('this.spendWorld.resetAsked = () => { monthsAsked.clear(); fetchedMonths.clear(); };', sandbox);
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
-const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, spendLineKindOf, personShareOfSpend, billToTick, parseSigned, bankGap, isBankFix } = sandbox.api;
+const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, spendLineKindOf, personShareOfSpend, billToTick, parseSigned, bankGap, isBankFix, activityPaidNote } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
@@ -669,6 +669,17 @@ const markerCases = { 'kim Waitrose (paid 10.50)': ['kim Waitrose', 10.5], 'kim 
 Object.keys(markerCases).forEach(d => test(`partPaid("${d}")`, () => same(partPaid(d), { base: markerCases[d][0], paid: markerCases[d][1] })));
 // The same table the backend's partPaid_ and the test page's copy are checked against (tests/private/mock-behaviour.test.js): the three must agree.
 require('./lib/marker-cases').forEach(([input, words, paid]) => test(`partPaid agrees with the backend on "${input}"`, () => same(partPaid(input), { base: words, paid })));
+test('activityPaidNote: a part-paid share shows its words without the marker and what was paid (never more than the share)', () => {
+  same(activityPaidNote({ acct: 'checking', need: true, amount: 24, desc: 'amelia Tesco big shop (paid 10.00)' }), { base: 'amelia Tesco big shop', paid: 10 });
+  same(activityPaidNote({ acct: 'checking', need: true, amount: 24, desc: 'amelia Tesco (paid 30)' }), { base: 'amelia Tesco', paid: 24 });
+  same(activityPaidNote({ acct: 'checking', need: true, amount: 12.5, desc: 'amelia Takeaway' }), { base: 'amelia Takeaway', paid: 0 });
+});
+test('activityPaidNote: anything but an owed share on Nationwide keeps its words as saved', () => {
+  [{ acct: 'checking', need: false, amount: 24, desc: 'amelia Tesco (paid 10)' },
+   { acct: 'checking', need: true, amount: -24, desc: 'kim Lunch (paid 10)' },
+   { acct: 'amex', need: true, amount: 24, desc: 'Tesco (paid 10)' },
+   { acct: 'marcus', need: false, amount: 5, desc: 'Pot (paid 5)' }].forEach(r => same(activityPaidNote(r), { base: r.desc, paid: 0 }));
+});
 test('owedPerson ignores a marker', () => same(owedPerson('kim Waitrose (paid 10.50)'), { key: 'kim', name: 'Kim', what: 'Waitrose' }));
 const owedMonth = rows => shareMonth(rows.map(r => ['checking', ...r]));
 // the spec's example: Cinema 12.50 (oldest), Waitrose 32.30, Taxi 2.50 (newest), and a refund share -3.00 that you owe back

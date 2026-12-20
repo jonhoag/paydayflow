@@ -101,7 +101,7 @@ Every sheet is this wrapper (copy it, do not retype):
 - **Header:** title left (a bank logo may come first, in `inline-flex items-center gap-2`), close `✕` right. A sheet with a tab row (Spending) puts the close at the end of that row and a `sr-only` h3.
 - **Registration.** A new sheet needs: `kb-sheet`, an entry in `SHEETS` (topmost first; a test checks the two match), an open function that removes `hidden` then focuses, a close function. Back, Escape and the history step come from `SHEETS` / `closeTopSheet`; add no listeners of your own.
 - **Keyboard.** `.kb-sheet.fixed` ends where the keyboard starts (`--kb`, set by `followKeyboard`); a tall sheet scrolls. Never size a sheet in `vh` yourself.
-- **`.sheet-foot` must be a direct child of the dialog.** The rules `.kb-sheet > div:has(> .sheet-foot)` (no bottom padding, scroll padding so a focused box is not hidden) and `background: inherit` only work for a direct child. Put tab panels and forms above it, not round it. (Today the account sheet nests two footers: see exceptions.)
+- **`.sheet-foot` must be a direct child of the dialog.** The rules `.kb-sheet > div:has(> .sheet-foot)` (no bottom padding, scroll padding so a focused box is not hidden) and `background: inherit` only work for a direct child. Put tab panels and forms above it, not round it.
 - **Primary button strip:** the main button in `<div class="sheet-foot">`; it sticks to the bottom of a tall sheet. Two buttons: `sheet-foot flex gap-2`, main button `flex-1`.
 - **Backdrop tap.** Read-only or small sheets with nothing to type close on a backdrop tap (`data-action="closeX" data-backdrop` on the outer div): Spending, Sign out, Not sent. **Any sheet with a box to type in never does** (Add, Edit, Bill, Start new month, Account, Refund, Pay, Name paid, Delete ask): a stray tap must not lose typed figures.
 - **Stacking.** A second sheet over the first uses `z-[60]` and comes first in `SHEETS`.
@@ -258,15 +258,13 @@ Line numbers approximate.
 - Sheet spacing `space-y-3` (Spending ~531, Who's list ~1017) or `space-y-4` (Passkey ~553, Sign out ~575, Not sent ~603).
 - `gap-1.5` tracks: Money out/in (~623), ~896, ~1066, ~1076.
 - Close buttons without the dark hover (12 of them, e.g. ~619) and `owedPayModal` close (~857); several lack `type="button"`.
-- (Fixed in PR 86, drop once live) Nested `.sheet-foot`: Account sheet `#payOffForm` (~788) and `#bankForm`/`#bankFoot` (~843). Visual effect (fields showing behind the strip, bottom gap, focused box hidden under it) read from the CSS, not yet seen in a browser.
-- (Fixed in PR 86, drop once live) `#owedPayModal` closes on a backdrop tap although it has an amount box (~852). `#passkeyModal` has no backdrop close (no inputs; fine, but unlisted).
 - Indigo bill-kind icon (`text-indigo-400`, app ~2708, ~5175); amber `text-amber-400`.
 - Raw hex: sign-in screen, sync button, `#soSendBtn` and `#nmSendBtn` ("Send now", `#F59E0B`/`#0B0F19`), `.sidebar` dark `#1E2631` (idx ~34).
 - Start new month: pay box `text-emerald-500`, savings box `text-amber-700 dark:text-amber-400`, `#nmName` / `#nmPaycheck` / `#nmSavings` without a focus border or `data-enter`.
 - `#nmCreateBtn` uses `hit py-2.5` instead of `min-h-[44px]`; Sign out buttons use `h-11`.
 - Rose variants: `text-rose-600` (new-month warning, Sign out buttons); `#soEverywhereBtn` is a rose outline button, a fourth destructive look.
+- `#passkeyModal` has no backdrop close (no inputs; fine, but not listed in 5.1).
 - Sub-44px targets without a full `hit` area: close button 40px (relies on `.hit`); `#syncBtn` / `#menuBtn` `w-10 h-10` (~259, ~265); `#passkeyOffer` buttons `h-10` (~320-321, no `hit`); "Send now" `h-9` (`#soSendBtn` ~583, `#nmSendBtn` ~1121, no `hit`); person chips in `renderPersonChips` (`py-1`, about 24px, no `hit`; `CHIP_ON` / `chipOff`); toast action `h-9` has `hit`.
-- (Fixed in PR 86, drop once live) `#toastAction` (app ~2469) has no `shrink-0 whitespace-nowrap` and no `type="button"`: a multi-word label may wrap at 344px.
 - Pub mode: `displayName(r.desc)` on Activity rows (~3515), bill names (~2727-2741) and some Owed text are not passed through `onScreen`, so a description like "£50 cash" shows its figure.
 - Amber "careful" has three recipes (question box border, waiting banner fill, What if chip); move them to rule 9.13.
 - Outline secondary buttons (for example "Check it" in the question box) should become grey fill (9.14).
