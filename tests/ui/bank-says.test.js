@@ -12,6 +12,9 @@ const at = (width, scheme = 'dark') => ({ viewport: { width, height: 847 }, isMo
 
 uiSuite(async ({ open, step }) => {
   const { page } = await open(at(400));
+  // The demo's three Owed rows are not in the bank yet, so My bank says leaves them out (tests/ui/flight-fixes.test.js covers that). These
+  // tests are about the gap maths, so they start with them paid: the figures below are the whole balance.
+  await page.evaluate(() => { [MOCK.db.checking, state.checking].forEach(l => l.forEach(r => { r.need = false; })); renderAll(); });
   const idle = p => p.waitForFunction(() => apiInflight === 0 && MOCK.calls.every(c => c.end));
   const text = (p, sel) => p.evaluate(s => document.querySelector(s).textContent.replace(/\s+/g, ' ').trim(), sel);
   const shown = p => p.evaluate(() => !document.getElementById('payModal').classList.contains('hidden'));
@@ -517,8 +520,11 @@ uiSuite(async ({ open, step }) => {
       const sw = await bank(page);
       assert.strictEqual(await page.getAttribute('#bankSign_neg', 'aria-pressed'), 'true');
       assert.deepStrictEqual([sw.says, sw.gap, sw.note, sw.btn], [minus.says, minus.gap, minus.note, minus.btn]);
-      await type(page, '-' + figure);   // a typed minus on top of the switch turns it back
-      assert.deepStrictEqual((await bank(page)).gap, (await (async () => { await page.click('#bankSign_pos'); await type(page, figure); return bank(page); })()).gap);
+      await type(page, '-' + figure);   // a typed minus on top of the switch stays negative (F2: the two do not cancel out)
+      assert.deepStrictEqual([(await bank(page)).says, (await bank(page)).gap], [minus.says, minus.gap]);
+      await page.click('#bankSign_pos');   // the switch back to the plain side: the typed minus alone still makes it negative
+      assert.deepStrictEqual((await bank(page)).gap, minus.gap);
+      await type(page, figure);
       const box = await page.evaluate(() => [bankSign_pos, bankSign_neg].map(b => b.getBoundingClientRect().height));
       box.forEach(h => assert.ok(h >= 44, 'a switch button is ' + h + 'px high'));
       await closeSheet(page);
