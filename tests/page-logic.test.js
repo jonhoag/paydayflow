@@ -11,7 +11,7 @@ const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
 const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix', 'activityPaidNote'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'isOwedLine'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'isOwedLine', 'AMOUNT_HINT'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -33,9 +33,9 @@ const sandbox = { setTimeout0: f => setImmediate(f),  DOMException, window: { li
 vm.createContext(sandbox);
 // sharesOf reads the names the backend sent (applyConfig): here, the test page's.
 // monthBefore reads the page's month list (state); handleSaveError shows a toast and refreshes: stand-ins that count.
-const stubs = { toasts: [], refreshes: 0, laterRefreshes: [] };
+const stubs = { toasts: [], kinds: [], refreshes: 0, laterRefreshes: [] };
 sandbox.stubs = stubs;
-vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; stubs.laterRefreshes.push(t); return t; } function clearTimeout(t) { if (t) t.cleared = true; } let state = { availableMonths: [] }; function showToast(t) { stubs.toasts.push(t); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
+vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; stubs.laterRefreshes.push(t); return t; } function clearTimeout(t) { if (t) t.cleared = true; } let state = { availableMonths: [] }; function showToast(t, o) { stubs.toasts.push(t); stubs.kinds.push(o && o.kind); } function refreshFromSheet() { stubs.refreshes++; } function setMonths(m) { state = { availableMonths: m }; } this.setMonths = setMonths;", sandbox);
 // spendFor and askForMonth read the device's saved months, the Year summaries, the page's live month and the network:
 // stand-ins (asked = the months requested from the sheet; reply(i, s) answers the i-th request; token = signed in).
 vm.runInContext("const asked = [], pending = [], savedToDevice = []; const saved = {}; let yearRows = null, token = true; const savedMonth = m => saved[m] || null; const hasValidToken = () => token; const apiCall = (a, p) => { asked.push(p.sheetName); return new Promise(res => pending.push(res)); }; const savePhoneCache = (name) => savedToDevice.push(name); const document = { getElementById: () => ({ classList: { contains: () => true } }) }; const renderSpend = () => {}, renderActSpend = () => {}; const categoryFor = () => 'Other'; this.spendWorld = { asked, pending, saved, savedToDevice, reply(i, s) { pending[i](s); return new Promise(r => setTimeout0(r)); }, setToken(t) { token = t; }, setYear(r) { yearRows = r; }, setLive(name, st) { activeMonth = name; state = { ...st, availableMonths: state.availableMonths }; } };", sandbox);
@@ -526,21 +526,22 @@ test('a save that failed on sign-in neither refreshes nor toasts (the lock scree
   assert.deepStrictEqual([stubs.toasts.length, stubs.refreshes], [1, 1]);
 });
 test('a save that may have been sent and got no usable reply says it may still have saved, refreshes now and once more later; a refusal says it did not', () => {
-  stubs.toasts.length = 0; stubs.refreshes = 0; stubs.laterRefreshes.length = 0;
+  stubs.toasts.length = 0; stubs.kinds.length = 0; stubs.refreshes = 0; stubs.laterRefreshes.length = 0;
   handleSaveError('the bill', { network: true, timedOut: true, unsure: true });
-  assert.deepStrictEqual(stubs.toasts, ['No reply from your sheet - the bill may still have saved. Showing the latest.']);
+  assert.deepStrictEqual(stubs.toasts, ['No reply from your sheet, so the bill may still have saved. Showing the latest.']);
+  assert.deepStrictEqual(stubs.kinds, ['info'], 'may still have saved is a note, not a failure');
   assert.strictEqual(stubs.refreshes, 1);
   assert.deepStrictEqual(stubs.laterRefreshes.map(x => x.ms), [sandbox.api.LATE_LANDING_MS]);
   stubs.laterRefreshes[0].fn();
   assert.strictEqual(stubs.refreshes, 2, 'the later refresh');
-  stubs.toasts.length = 0; stubs.laterRefreshes.length = 0;
+  stubs.toasts.length = 0; stubs.kinds.length = 0; stubs.laterRefreshes.length = 0;
   handleSaveError('the bill', { code: 'ERROR' });
-  assert.deepStrictEqual([stubs.toasts, stubs.laterRefreshes.length], [["Couldn't save the bill - refreshing from your sheet."], 0]);
+  assert.deepStrictEqual([stubs.toasts, stubs.kinds, stubs.laterRefreshes.length], [["Couldn't save the bill. Refreshing from your sheet."], ['error'], 0]);
 });
 test('a plain failure to connect (nothing was sent) says it could not save, with no late read', () => {
   stubs.toasts.length = 0; stubs.refreshes = 0; stubs.laterRefreshes.length = 0;
   handleSaveError('the bill', { network: true, timedOut: false });
-  assert.deepStrictEqual([stubs.toasts, stubs.refreshes, stubs.laterRefreshes.length], [["Couldn't save the bill - refreshing from your sheet."], 1, 0]);
+  assert.deepStrictEqual([stubs.toasts, stubs.refreshes, stubs.laterRefreshes.length], [["Couldn't save the bill. Refreshing from your sheet."], 1, 0]);
 });
 test('the late read is for the own month of the save, only if it is still on screen, and a newer failure replaces a waiting one', () => {
   stubs.refreshes = 0; stubs.laterRefreshes.length = 0;
@@ -1147,5 +1148,28 @@ test('bankGap with a minus: a card in credit and an overdrawn account', () => {
   assert.deepStrictEqual(gapOf(-50, 10, false).fix, 60);
 });
 
+
+test('every showToast call passes a kind (a missing kind draws the red failure look: style guide 5.7)', () => {
+  // Each call's argument text, up to its closing bracket (strings skipped), found in net.js + app.js.
+  const callsMissingKind = [];
+  // Comments go first (an apostrophe in one would read as a string); strings are blanked before looking for "kind:".
+  // A comment is a whole line, or follows at least two spaces (the house style): "https://" in a string never matches.
+  const src = app.replace(/(^[ \t]*|[ \t]{2,})\/\/ .*$/gm, '$1');
+  for (const m of src.matchAll(/(^|[^\w.])showToast\(/g)) {
+    const start = m.index + m[0].length;
+    if (/function\s$/.test(src.slice(0, m.index + 1))) continue;   // the definition
+    let depth = 1, i = start, quote = null;
+    for (; i < src.length && depth; i++) {
+      const c = src[i];
+      if (quote) { if (c === '\\') i++; else if (c === quote) quote = null; continue; }
+      if (c === '"' || c === "'" || c === '`') quote = c;
+      else if (c === '(') depth++;
+      else if (c === ')') depth--;
+    }
+    const args = src.slice(start, i - 1).replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '""');
+    if (!/\bkind\s*:/.test(args)) callsMissingKind.push(src.slice(m.index, m.index + 70).replace(/\n/g, ' '));
+  }
+  assert.deepStrictEqual(callsMissingKind, []);
+});
   finish();
 })();

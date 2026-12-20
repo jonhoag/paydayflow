@@ -38,7 +38,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.click('#syncStatus');
     assert.ok(await modalOpen(page), 'the sheet did not open');
     assert.deepStrictEqual(await cards(page), [
-      { shop: 'Corner Cafe', amount: '−£8.40', line: 'Amex · No reply - may already be in your sheet', buttons: ['Send again', 'Remove'] },
+      { shop: 'Corner Cafe', amount: '−£8.40', line: 'Amex · No reply, may already be in your sheet', buttons: ['Send again', 'Remove'] },
       { shop: 'Test Garage', amount: '+£120.00', line: 'Amex · Your sheet turned down this payment', buttons: ['Send again', 'Remove'] }]);
     assert.ok((await page.textContent('#notSentModal')).includes('These are saved on this device only.'));
   });
@@ -140,7 +140,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await settles(page, () => /No reply/.test(document.querySelector('#nsList p').textContent) && apiInflight === 0, 8000);
     const o = await page.evaluate(() => loadOutbox().map(x => [x.id, x.setAside === REACH_ASIDE, x.asideKind]));
     assert.deepStrictEqual(o, [['ns4', true, 'noReply']]);
-    assert.strictEqual(await page.textContent('#nsMsg'), "Couldn't send it just now - it's still here.");
+    assert.strictEqual(await page.textContent('#nsMsg'), "Couldn't send it just now. It's still here.");
     assert.ok(await page.evaluate(() => document.getElementById('toast').classList.contains('hidden')), 'a toast showed over the sheet');
     assert.ok(!(await page.evaluate(() => REACH_ASIDE.includes('↻'))), 'the words still point at ↻');
     dropExpectedSyncErrors(from);
@@ -159,7 +159,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
 
   await step('spends stored with the old no-reply words are still shown as no reply', async () => {
     await page.evaluate(() => { saveOutbox([{ ...loadOutbox()[0], setAside: OLD_REACH_ASIDE, asideKind: undefined }]); updateSyncUi(); });
-    assert.strictEqual((await cards(page))[0].line, 'Amex · No reply - may already be in your sheet');
+    assert.strictEqual((await cards(page))[0].line, 'Amex · No reply, may already be in your sheet');
     await page.evaluate(() => { saveOutbox([]); updateSyncUi(); });
     assert.ok(!(await modalOpen(page)));
   });

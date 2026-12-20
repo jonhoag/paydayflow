@@ -126,7 +126,7 @@ async function apiCallNow(action, payload = {}, opts = {}) {
       if (!signedInSince) {
         if (!usedSession) stopGoogleAutoSignIn();
         // An expired fingerprint session is normal: go straight back to the fingerprint prompt.
-        showLockScreen(usedSession ? 'Session ended. Unlock to continue.' : 'Access Denied: ' + String(json.error || 'Unauthorised account.').replace(/^[A-Z_]+: /, ''), usedSession ? undefined : { noAuto: true });
+        showLockScreen(usedSession ? 'Session ended. Unlock to continue.' : 'Access denied: ' + String(json.error || 'Unauthorised account.').replace(/^[A-Z_]+: /, ''), usedSession ? undefined : { noAuto: true });
       }
     }
     apiErr.auth = !!json.authError;
@@ -246,7 +246,7 @@ function handleSaveError(what, err, month = activeMonth) {
   // change may still have saved, or Google may run the request a little later. Say so, show the sheet now, and once
   // more after a while if that month is still on screen. A plain failure to connect sent nothing: said as a failure.
   if (failureKind(err) === 'reach' && err && (err.unsure || err.timedOut || err.badReply)) {
-    showToast('No reply from your sheet - ' + what + ' may still have saved. Showing the latest.');
+    showToast('No reply from your sheet, so ' + what + ' may still have saved. Showing the latest.', { kind: 'info' });
     clearTimeout(lateReadTimer);
     lateReadTimer = setTimeout(() => { if (activeMonth === month) refreshFromSheet(); }, LATE_LANDING_MS);
     return refreshFromSheet();
@@ -255,7 +255,7 @@ function handleSaveError(what, err, month = activeMonth) {
   const stale = !!err && err.code === 'STALE';
   // A changed split with a share paid back meanwhile (on another device): the server says what to do.
   showToast(stale ? 'That entry changed on another device, so nothing was changed. Showing the latest.'
-    : err && err.code === 'SHARE_PAID_BACK' ? plainError(err) : "Couldn't save " + what + ' - refreshing from your sheet.');
+    : err && err.code === 'SHARE_PAID_BACK' ? plainError(err) : "Couldn't save " + what + '. Refreshing from your sheet.', { kind: stale ? 'info' : 'error' });
   refreshFromSheet();
 }
 
@@ -355,7 +355,7 @@ function setSpendAside(item, why, kind) {
   const p = spendFields(item.payload);
   const what = spendName(p) + (p.grossAmount ? ' ' + fmtGBP(p.grossAmount) : '');
   asideToastClose = showToast("Couldn't send " + what + ': ' + why, {
-    actionLabel: 'Remove', actionIcon: 'trash', duration: 9000,
+    kind: kind === 'noReply' ? 'info' : 'error', actionLabel: 'Remove', actionIcon: 'trash', duration: 9000,
     onAction: () => removeSetAside(item.id)
   });
 }
@@ -402,8 +402,8 @@ const waitingSpends = () => loadOutbox().filter(x => !freshSends.has(x.id));
 // The words when a spend couldn't be sent just now and is kept on this device to send later.
 function keptToast(err) {
   const offline = (err && err.network) || (!IS_GAS_ENV && navigator.onLine === false);
-  showToast(offline ? "No connection - saved on this device, it will send when you're back online."
-    : "Couldn't save it just now - kept on this device, it will send again shortly.", { kind: 'info' });
+  showToast(offline ? "No connection. Saved on this device, it will send when you're back online."
+    : "Couldn't save it just now. It's kept on this device and will send again shortly.", { kind: 'info' });
 }
 // A spend's first try from this page didn't save it: it stays in the outbox, sent again later (see OUTBOX_MAX_TRIES).
 // `err` is what stopped it (null: it was never tried); `quiet`: Jon has already been told this round. Returns
@@ -424,8 +424,8 @@ function firstTryFailed(id, err, quiet) {
 // keeps that to one save.)
 function sendNewSpend(payload, onSaved) {
   if (!IS_GAS_ENV && navigator.onLine === false) {
-    if (!queueSpend(payload)) return showToast("You're offline and this device couldn't keep that spend, so it isn't saved.");
-    showToast("You're offline - saved on this device, it will send when you're back online.", { kind: 'info' });
+    if (!queueSpend(payload)) return showToast("You're offline and this device couldn't keep that spend, so it isn't saved.", { kind: 'error' });
+    showToast("You're offline. Saved on this device, it will send when you're back online.", { kind: 'info' });
     return;
   }
   const id = payload.clientId;

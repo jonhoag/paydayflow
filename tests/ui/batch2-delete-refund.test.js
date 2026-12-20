@@ -606,7 +606,7 @@ uiSuite(async ({ open, step: step0, errors, dropExpectedSyncErrors }) => {
     await page.fill('#refundAmt', '6');
     await page.dispatchEvent('#refundAmt', 'input');
     await page.click('#btnRefund');
-    await toastSays(page, /offline - saved on this device/);
+    await toastSays(page, /offline. Saved on this device/);
     const queued = await page.evaluate(() => loadOutbox().map(x => [x.payload.merchant, x.payload.isRefund]));
     assert.deepStrictEqual(queued, [['Refund Waitrose T', true]]);
     // delete offline: the same words for a split and an unsplit spend, and the rows are back

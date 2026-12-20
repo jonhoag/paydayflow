@@ -186,7 +186,7 @@ function setLockMsg(text, isError, kind) {
 function showLockScreen(msg, opts) {
   if (IS_GAS_ENV) return;
   const lockEl = document.getElementById('authLockScreen');
-  if (msg) setLockMsg(msg, msg.indexOf('Access Denied') === 0 || msg.indexOf('Fingerprint') === 0);
+  if (msg) setLockMsg(msg, msg.indexOf('Access denied') === 0 || msg.indexOf('Fingerprint') === 0);
   if (lockEl) lockEl.style.display = 'flex';
   dropToasts();   // no Undo may come back over the lock screen
   lockAllowsAuto = !(opts && opts.noAuto);
@@ -257,7 +257,7 @@ function firstFiguresIn(s) {
 // A sign-in the server turned down: the lock screen says why (and which Google account), and doesn't ask by itself.
 function signInRefused(err, email) {
   const reason = String((err && err.message) || 'Sign-in failed.').replace(/^[A-Z_]+: /, '');
-  showLockScreen('Access Denied: ' + reason + (email ? ' (' + email + ')' : ''), { noAuto: true });
+  showLockScreen('Access denied: ' + reason + (email ? ' (' + email + ')' : ''), { noAuto: true });
 }
 
 function afterPasskeySignIn() {
@@ -270,7 +270,7 @@ function afterPasskeySignIn() {
       passkeyAutoTried = false;
       if (isConnectionError(err)) {
         // No signal yet, or the server hiccuped: the figures saved here stay, and are fetched again shortly.
-        showToast("Signed in, but couldn't reach the server. Showing the figures saved on this device.");
+        showToast("Signed in, but couldn't reach the server. Showing the figures saved on this device.", { kind: 'info' });
         setTimeout(forceSyncSheet, OFFLINE_RESYNC_MS);
       } else console.error(err);
     });
@@ -425,7 +425,8 @@ function describePasskeyError(err, auto) {
   if (err && err.finishLost) return { text: PASSKEY_FINISH_LOST_MSG, error: false };
   if (err && err.network) return { text: 'No connection yet. Try again in a moment.', error: false };
   if (isConnectionError(err)) return { text: 'The server didn\'t answer properly. Try again in a moment.', error: false };
-  return { text: "Fingerprint sign-in didn't work (" + ((err && err.message) || 'unknown error') + '). You can sign in with Google instead.', error: true };
+  console.error(err);   // the detail stays here; the words say what to do
+  return { text: "Fingerprint sign-in didn't work. You can sign in with Google instead.", error: true };
 }
 
 function updateLockPasskeyUi() {
@@ -704,6 +705,8 @@ function dismissPasskeyOffer() {
 
 // ---- the "Fingerprint sign-in" dialog ----
 let pkConfirmId = null, pkConfirmTimer = null;
+const AMOUNT_HINT = 'Type an amount, like 12.50';   // the one wording for an empty or unreadable amount box
+const ARMED = 'bg-rose-600 hover:bg-rose-500 text-white';   // the one look of a "tap again" button (Replace month, Remove)
 const PENDING_LOOK = 'bg-amber-500/15 text-amber-700 dark:text-amber-300';   // waiting for approval in the email
 const PK_MESSAGE_LOOKS = { error: 'bg-rose-500/10 text-rose-600 dark:text-rose-400', ok: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
   wait: PENDING_LOOK, info: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300' };
@@ -736,7 +739,7 @@ function renderPasskeyDevices() {
           <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0"><span class="font-medium text-slate-800 dark:text-slate-100 truncate min-w-0">${esc(d.label)}</span>${d.id === mine ? '<span class="text-xs px-1.5 py-0.5 rounded-full whitespace-nowrap bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">this device</span>' : ''}${d.pending ? `<span class="text-xs px-1.5 py-0.5 rounded-full whitespace-nowrap ${PENDING_LOOK}">waiting for approval</span>` : ''}</div>
           <div class="text-xs text-slate-500 dark:text-slate-400">Added ${esc(new Date(d.created).toLocaleDateString('en-GB'))}${d.lastUsed ? ' · last used ' + esc(relTime(new Date(d.lastUsed).getTime())) : ''}</div>
         </div>
-        <button data-id="${esc(d.id)}" data-action="removePasskeyDevice" class="h-10 px-3 rounded-lg text-xs font-semibold ${pkConfirmId === d.id ? 'bg-rose-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${pkConfirmId === d.id ? 'Tap again' : 'Remove'}</button>
+        <button data-id="${esc(d.id)}" data-action="removePasskeyDevice" class="h-10 px-3 rounded-lg text-xs font-semibold ${pkConfirmId === d.id ? ARMED : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${pkConfirmId === d.id ? 'Tap again' : 'Remove'}</button>
       </div>`).join('') : '<div class="py-3 text-xs text-slate-500 dark:text-slate-400">No devices yet.</div>';
 }
 async function refreshPasskeyDevices() {
@@ -970,19 +973,19 @@ const notSentShowing = () => !document.getElementById('notSentModal').classList.
 // The words kept with the spend, as a line of its own (REACH_ASIDE is worded for the toast).
 function notSentReason(x) {
   if (nsSending.has(x.id)) return 'Trying again';
-  if (isNoReply(x)) return 'No reply - may already be in your sheet';
+  if (isNoReply(x)) return 'No reply, may already be in your sheet';
   return capFirst(String(x.setAside || '').replace(/\.$/, ''));
 }
 function notSentCard(x) {
   const p = spendFields(x.payload), gross = Number(p.grossAmount || 0), sending = nsSending.has(x.id), armed = nsArmed === x.id;
   const btn = 'flex-1 min-w-0 h-11 rounded-xl text-sm font-bold whitespace-nowrap disabled:opacity-60';
   return '<div class="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3">'
-    + '<div class="flex items-center justify-between gap-3"><span class="font-semibold text-sm text-slate-900 dark:text-white truncate">' + esc(capFirst(spendName(p))) + '</span>'
+    + '<div class="flex items-center justify-between gap-3"><span class="font-semibold text-sm text-slate-900 dark:text-white truncate">' + esc(capFirst(onScreen(spendName(p)))) + '</span>'
     + '<span class="tabular-nums font-semibold text-sm whitespace-nowrap ' + moneyTone(p.isRefund ? gross : -gross) + '">' + fmtSigned(p.isRefund ? gross : -gross) + '</span></div>'
     + '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc((p.iOwe ? 'I owe' : accountCard(p.account).name) + ' · ' + notSentReason(x)) + '</p>'
     + '<div class="flex gap-2 mt-3">'
     + '<button data-action="nsSend" data-id="' + esc(x.id) + '" class="' + btn + ' bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"' + (sending ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send again') + '</button>'
-    + '<button data-action="nsRemove" data-id="' + esc(x.id) + '" class="' + btn + (armed ? ' bg-rose-600 text-white' : ' bg-rose-500/10 text-rose-700 dark:text-rose-400') + '"' + (sending ? ' disabled' : '') + '>' + (armed ? 'Tap again' : 'Remove') + '</button>'
+    + '<button data-action="nsRemove" data-id="' + esc(x.id) + '" class="' + btn + (armed ? ' ' + ARMED : ' bg-rose-500/10 text-rose-700 dark:text-rose-400') + '"' + (sending ? ' disabled' : '') + '>' + (armed ? 'Tap again' : 'Remove') + '</button>'
     + '</div></div>';
 }
 function renderNotSent() {
@@ -1027,7 +1030,7 @@ async function sendSetAsideAgain(id) {
   // A throw (the round failed outright) leaves us unable to tell what happened, so it counts as one put back: still here.
   try { const r = await resendSetAside(id); putBack = r.putBack; offline = r.offline; } catch (e) { putBack = 1; console.error('sending a spend again:', e); } finally { nsSending.delete(id); }
   if (offline) setSheetMessage('nsMsg', 'Still offline. Try again when you have signal.');
-  else if (putBack) setSheetMessage('nsMsg', "Couldn't send it just now - it's still here.");
+  else if (putBack) setSheetMessage('nsMsg', "Couldn't send it just now. It's still here.");
   updateSyncUi();   // redraws the sheet: the spend is gone if it was saved, or back with its new reason
 }
 // The first tap arms Remove for 4 s (red, "Tap again"); the second removes it from this device.
@@ -1312,6 +1315,8 @@ window.addEventListener('storage', e => {
       if (sheetOpen('whoListModal')) { if (document.getElementById('iOweStep').classList.contains('hidden')) showWhoStep(false); else renderIOweStep(); }
       if (sheetOpen('payModal')) renderAcctSheet();
       if (sheetOpen('owedPayModal')) renderOwedPay();
+      if (sheetOpen('budgetModal')) drawBudFormTitle();
+      if (sheetOpen('deleteAskModal')) drawDeleteAskTitle();
       // A plain note written while figures were hidden has no real figures to show again: it goes. One with an action
       // (Undo) or an error stays, still masked, so nothing the user can act on is lost by looking.
       if (toastShown && !on && toastShown.msg.includes(PUB_MASK) && toastShown.opts.kind === 'info' && !toastShown.opts.actionLabel) closeToast();
@@ -1590,7 +1595,7 @@ window.addEventListener('storage', e => {
         .catch(err => {
           console.error('category save error:', err);
           categoriesFetchedAt = 0;   // so the next open fetches the server's copy, as the message says
-          showToast("Couldn't save that category change - it will revert when you next open Spending.");
+          showToast("Couldn't save that category change. It will revert when you next open Spending.", { kind: 'error' });
         });
     }
     function toggleSpendCat(cat) { spendOpenCat = spendOpenCat === cat ? null : cat; renderSpend(); }
@@ -2134,9 +2139,9 @@ window.addEventListener('storage', e => {
         if (open) {
           html += '<div class="pl-12 pb-2 divide-y divide-slate-100 dark:divide-slate-800/70 text-sm">';
           c.merchants.slice().sort((a, b) => b[k] - a[k]).forEach(m => {
-            html += '<div class="py-2 flex items-center gap-2"><div class="min-w-0 flex-1"><div class="truncate text-slate-700 dark:text-slate-200">' + esc(displayName(m.name)) + (m.count > 1 ? ' <span class="text-slate-500 dark:text-slate-400">×' + m.count + '</span>' : '') + '</div></div>'
+            html += '<div class="py-2 flex items-center gap-2"><div class="min-w-0 flex-1"><div class="truncate text-slate-700 dark:text-slate-200">' + esc(onScreen(displayName(m.name))) + (m.count > 1 ? ' <span class="text-slate-500 dark:text-slate-400">×' + m.count + '</span>' : '') + '</div></div>'
               + '<span class="tabular-nums text-slate-700 dark:text-slate-200">' + fmtGBP(m[k]) + '</span>'
-              + '<select data-key="' + esc(m.key) + '" data-change="setSpendCategory" aria-label="Category for ' + esc(m.name) + '" class="h-9 max-w-[7.5rem] rounded-full bg-transparent text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 text-xs px-2">' + opts(overrides[m.key]) + '</select></div>';
+              + '<select data-key="' + esc(m.key) + '" data-change="setSpendCategory" aria-label="Category for ' + esc(onScreen(m.name)) + '" class="h-9 max-w-[7.5rem] rounded-full bg-transparent text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 text-xs px-2">' + opts(overrides[m.key]) + '</select></div>';
           });
           html += '</div>';
         }
@@ -2340,6 +2345,10 @@ window.addEventListener('storage', e => {
       return `<div class="${pad} text-xs text-slate-500 dark:text-slate-400 text-center inline-flex items-center justify-center gap-1.5 w-full">${icon('check', 'w-4 h-4 text-emerald-500')} ${text}</div>`;
     }
 
+    // A list with nothing to show that is not "all done" (a search or filter that matches nothing, nothing paid back yet):
+    // plain words with no tick, so it can't read as "All clear" (style guide 5.8). "Loading…" until the month is in.
+    const quietRow = text => state.loading ? emptyRow('', 'py-3') : `<p class="py-3 text-sm text-slate-500 dark:text-slate-400 text-center">${text}</p>`;
+
     // Display only: "sam Groceries" shows as "Sam Groceries". The sheet keeps whatever was typed.
     function displayName(s) {
       const t = String(s == null ? '' : s).trim();
@@ -2367,7 +2376,7 @@ window.addEventListener('storage', e => {
         .catch(err => {
           done();
           console.error(err);
-          if (err && !err.auth && !err.needsSignIn && activeMonth === monthName) showToast("Couldn't load " + monthName + '. Try again in a moment.');
+          if (err && !err.auth && !err.needsSignIn && activeMonth === monthName) showToast("Couldn't load " + monthName + '. Try again in a moment.', { kind: 'error' });
         });
     }
 
@@ -2723,15 +2732,15 @@ window.addEventListener('storage', e => {
       const kindTone = b => b.isRecurring ? 'text-indigo-400' : 'text-amber-400';
       const lead = (b, isSkipped) => !whatIfMode || b.pending
         ? `<span class="w-10 h-10 -ml-2 shrink-0 inline-flex items-center justify-center ${kindTone(b)}" aria-hidden="true">${kindIcon(b, 'w-4 h-4')}</span>`
-        : `<button data-action="toggleWhatIf" data-row="${b.row}" role="switch" aria-checked="${!isSkipped}" aria-label="Count ${esc(b.name)} in Money Left"
+        : `<button data-action="toggleWhatIf" data-row="${b.row}" role="switch" aria-checked="${!isSkipped}" aria-label="Count ${esc(onScreen(b.name))} in Money Left"
                    class="hit w-9 h-10 -ml-1 shrink-0 inline-flex items-center justify-end">
              <span class="w-8 h-5 rounded-full p-0.5 flex items-center transition-colors ${isSkipped ? 'bg-slate-300 dark:bg-slate-700' : 'bg-emerald-500 justify-end'}">
                <span class="w-4 h-4 rounded-full bg-white inline-flex items-center justify-center ${isSkipped ? 'text-slate-400' : kindTone(b)}">${kindIcon(b, 'w-2.5 h-2.5')}</span>
              </span>
            </button>`;
       const nameBtn = (b, cls) => b.pending
-        ? `<span class="min-w-0 truncate ${cls}">${esc(b.name)}</span>`
-        : `<button data-action="openBudgetFormForRow" data-row="${b.row}" aria-label="Edit ${esc(b.name)}" class="min-w-0 flex-1 truncate text-left py-2 ${cls}">${esc(b.name)}</button>`;
+        ? `<span class="min-w-0 truncate ${cls}">${esc(onScreen(b.name))}</span>`
+        : `<button data-action="openBudgetFormForRow" data-row="${b.row}" aria-label="Edit ${esc(onScreen(b.name))}" class="min-w-0 flex-1 truncate text-left py-2 ${cls}">${esc(onScreen(b.name))}</button>`;
       const billsTab = onPhoneTab('budgets');   // the phone's Bills tab lists every unpaid bill; Home the first few
       const shown = showAll.bills || billsTab ? upcoming : upcoming.slice(0, BILLS_PREVIEW);
       document.getElementById('upcomingBudgetsList').innerHTML = upcoming.length ? shown.map(b => {
@@ -2744,12 +2753,12 @@ window.addEventListener('storage', e => {
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <span class="tabular-nums font-semibold whitespace-nowrap ${isSkipped ? 'line-through text-slate-400 dark:text-slate-500' : moneyTone(b.amount)}">${fmtSigned(b.amount)}</span>
-              ${b.pending ? SAVING_TAG : whatIfMode ? '' : `<button data-action="markBudgetPaid" data-row="${b.row}" aria-label="Mark ${esc(b.name)} paid" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
+              ${b.pending ? SAVING_TAG : whatIfMode ? '' : `<button data-action="markBudgetPaid" data-row="${b.row}" aria-label="Mark ${esc(onScreen(b.name))} paid" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
             </div>
           </div>
         `;
       }).join('') + (billsTab ? '' : showMoreBtn('bills', upcoming.length, BILLS_PREVIEW))
-        : emptyRow('All clear', 'py-3');
+        : allUpcoming.length ? quietRow('No bills match') : emptyRow('All clear', 'py-3');
 
       document.getElementById('clearedBudgetsList').innerHTML = cleared.map(b => `
         <div class="py-1 flex items-center justify-between gap-2 text-sm text-slate-500 dark:text-slate-400">
@@ -2780,6 +2789,8 @@ window.addEventListener('storage', e => {
       showToast('Still loading your sheet. Try again in a moment.', { kind: 'info' });
       return false;
     }
+    // The bill form's title; budFormExpect holds the name only while a saved bill is open (setPub redraws it).
+    const drawBudFormTitle = () => { document.getElementById('budFormTitle').textContent = budFormExpect ? 'Edit ' + onScreen(displayName(budFormExpect.name)) : 'Add bill'; };
     function openBudgetForm(row = '', name = '', amount = '', isRecurring = false, restoreAmount = 0) {
       if (!needMonth()) return;
       ['inpBudAmt', 'inpBudName'].forEach(clearFieldError);   // filled in code below, which clears no old message by itself
@@ -2791,7 +2802,7 @@ window.addEventListener('storage', e => {
       document.getElementById('inpBudAmt').value = numAmt !== 0 ? Math.abs(numAmt) : '';
       setBudFormType(row ? isRecurring : false);
       setBudFormSign(numAmt > 0 ? 1 : -1);
-      document.getElementById('budFormTitle').textContent = row ? 'Edit ' + displayName(name) : 'Add bill';
+      drawBudFormTitle();
       document.getElementById('budPaidTag').classList.toggle('hidden', !budFormPaid);
       document.getElementById('budSaveBtn').textContent = row ? 'Save changes' : 'Save bill';
       document.getElementById('budDeleteBtn').classList.toggle('hidden', !row);
@@ -3069,7 +3080,7 @@ window.addEventListener('storage', e => {
     // net (before) }. Pass the person's name to put it in the message.
     function planPayment(lines, amount, name) {
       const toP = n => Math.round(n * 100), net = lines.reduce((t, l) => t + toP(l.owed), 0), want = toP(Number(amount));
-      if (!(want > 0)) return { ok: false, error: 'amount', message: 'Enter an amount above £0.00.', net: net / 100, rows: [], preview: [] };
+      if (!(want > 0)) return { ok: false, error: 'amount', message: AMOUNT_HINT, net: net / 100, rows: [], preview: [] };
       if (want > net) return { ok: false, error: 'over', net: net / 100, rows: [], preview: [],
         message: (name || 'They') + ' owe' + (name ? 's' : '') + ' ' + fmtGBPReal(net / 100) + ', so ' + fmtGBPReal(want / 100) + ' is more than that.' };
       const order = (a, b) => (a.ts && b.ts ? a.ts - b.ts : a.ts ? -1 : b.ts ? 1 : 0) || a.row - b.row;
@@ -3129,7 +3140,7 @@ window.addEventListener('storage', e => {
         await navigator.clipboard.writeText(text);
         showToast('Copied. Paste it into a message to ' + g.name + '.', { kind: 'info' });
       } catch (e) {
-        showToast("Couldn't copy the message.");
+        showToast("Couldn't copy the message.", { kind: 'error' });
       }
     }
     const amtTone = n => n < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400';
@@ -3194,11 +3205,11 @@ window.addEventListener('storage', e => {
             </div>
             ${g.lines.map(l => `
               <div class="pl-11 py-1.5 flex items-center gap-2 text-sm">
-                <span class="min-w-0 flex-1"><span class="block truncate text-slate-700 dark:text-slate-200">${esc(l.what)}</span>${lineNote(l)}</span>
+                <span class="min-w-0 flex-1"><span class="block truncate text-slate-700 dark:text-slate-200">${esc(onScreen(l.what))}</span>${lineNote(l)}</span>
                 <span class="tabular-nums ${amtTone(l.owed)}">${fmtSigned(l.owed)}</span>
                 ${lineSaving(l)
                   ? SAVING_TAG
-                  : `<button data-action="markPaidBack" data-row="${l.row}" aria-label="Mark ${esc(g.name)} ${esc(l.what)} paid back" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
+                  : `<button data-action="markPaidBack" data-row="${l.row}" aria-label="Mark ${esc(g.name)} ${esc(onScreen(l.what))} paid back" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
               </div>`).join('')}
             ${canPayBack(g) && g.lines.some(l => !lineSaving(l)) ? `<div class="pl-11"><button data-person="${esc(g.key)}" data-action="openOwedPay" aria-label="Record what ${esc(g.name)} paid"
                       class="${link}">${icon('pound', 'w-3.5 h-3.5')}${esc(g.name)} paid…</button></div>` : ''}
@@ -3212,14 +3223,14 @@ window.addEventListener('storage', e => {
       const settledShown = showAll.settled ? settled : settled.slice(0, SETTLED_PREVIEW);
       document.getElementById('panel_settled').innerHTML = '<div class="divide-y divide-slate-100 dark:divide-slate-800/70">' + settledShown.map(r => `
           <div class="py-1.5 flex items-center justify-between gap-2 text-sm text-slate-500 dark:text-slate-400">
-            <span class="min-w-0 flex items-start gap-1.5">${icon('check', 'w-3.5 h-3.5 mt-0.5 text-emerald-500')} <span class="min-w-0"><span class="block truncate">${esc(displayName(r.desc))}</span>${dateLine(r)}</span></span>
+            <span class="min-w-0 flex items-start gap-1.5">${icon('check', 'w-3.5 h-3.5 mt-0.5 text-emerald-500')} <span class="min-w-0"><span class="block truncate">${esc(onScreen(displayName(r.desc)))}</span>${dateLine(r)}</span></span>
             <div class="flex items-center gap-2 shrink-0">
               <span class="tabular-nums ${amtTone(r.amount)}">${fmtSigned(r.amount)}</span>
               ${r.pending ? SAVING_TAG
                 : `<button data-action="undoPaidBack" data-row="${r.row}" class="h-8 px-3 rounded-full border text-xs font-semibold border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300">Undo</button>`}
             </div>
           </div>
-        `).join('') + '</div>' + showMoreBtn('settled', settled.length, SETTLED_PREVIEW);
+        `).join('') + '</div>' + (settled.length ? '' : quietRow('Nothing paid back yet')) + showMoreBtn('settled', settled.length, SETTLED_PREVIEW);
     }
 
     // What a Nationwide row held when the screen showed it. The server refuses the change if it now holds something else.
@@ -3270,7 +3281,8 @@ window.addEventListener('storage', e => {
       const g = owedPayGroup();
       if (!g || !canPayBack(g)) return closeOwedPay();   // nothing owed any more
       const typed = amountIn('owedPayAmount'), has = document.getElementById('owedPayAmount').value.trim() !== '';
-      const plan = has && !Number.isNaN(typed) ? planPayment(g.lines, typed, g.name) : null;
+      const unreadable = has && Number.isNaN(typed);   // e.g. "12,50": say so rather than only greying Save
+      const plan = has && !unreadable ? planPayment(g.lines, typed, g.name) : null;
       const byRow = new Map(g.lines.map(l => [l.row, l]));
       const shown = plan && plan.ok ? plan.preview : g.lines.map(l => ({ row: l.row, state: 'untouched', left: l.owed, paid: l.paid }));
       const now = new Date();
@@ -3283,19 +3295,19 @@ window.addEventListener('storage', e => {
           : part ? '<span class="w-6 h-6 shrink-0 inline-flex items-center justify-center text-emerald-500">' + icon('contrast', 'w-6 h-6') + '</span>'
           : '<span class="w-6 h-6 shrink-0 rounded-full border border-slate-300 dark:border-slate-600"></span>';
         return `<div class="py-2 flex items-center gap-3 text-sm">
-            <span class="min-w-0 flex-1"><span class="block truncate font-medium ${done ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}">${esc(l.what)}</span>${note ? '<span class="block text-xs truncate text-slate-500 dark:text-slate-400">' + note + '</span>' : ''}</span>
+            <span class="min-w-0 flex-1"><span class="block truncate font-medium ${done ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}">${esc(onScreen(l.what))}</span>${note ? '<span class="block text-xs truncate text-slate-500 dark:text-slate-400">' + note + '</span>' : ''}</span>
             <span class="tabular-nums ${done ? 'line-through ' : ''}${amtTone(l.amount)}">${esc(fmtGBP(l.amount))}</span>${mark}
           </div>`;
       }).join('');
       const msg = document.getElementById('owedPayMsg'), partLine = plan && plan.ok && shown.find(p => p.state === 'part');
-      msg.textContent = plan && !plan.ok ? onScreen(plan.message) : '';
-      msg.classList.toggle('hidden', !(plan && !plan.ok));
+      msg.textContent = unreadable ? AMOUNT_HINT : plan && !plan.ok ? onScreen(plan.message) : '';
+      msg.classList.toggle('hidden', !(unreadable || (plan && !plan.ok)));
       const foot = document.getElementById('owedPayAfter');
       foot.classList.toggle('hidden', !(plan && plan.ok));
       if (plan && plan.ok) {
         const still = Math.round((plan.net - typed) * 100) / 100;
         document.getElementById('owedPayStill').textContent = still > 0.004 ? fmtGBP(still) + ' still owed' : 'Nothing left owed';
-        document.getElementById('owedPayStays').textContent = partLine ? byRow.get(partLine.row).what + ' stays on the list' : '';
+        document.getElementById('owedPayStays').textContent = partLine ? onScreen(byRow.get(partLine.row).what) + ' stays on the list' : '';
       }
       const btn = document.getElementById('btnOwedPay');
       btn.textContent = plan && plan.ok ? 'Save ' + fmtGBP(typed) + ' as paid back' : 'Save as paid back';
@@ -3406,7 +3418,7 @@ window.addEventListener('storage', e => {
       document.getElementById('txFilterPanel').classList.toggle('hidden', !txFiltersOpen);
       const chips = txFiltersOpen ? [] : [
         txFilter !== 'all' ? clearChip(ACCOUNT_CARDS[txFilter].name + ' only', 'showAllAccounts') : '',
-        q ? clearChip('“' + q + '”', 'clearTxSearch') : ''
+        q ? clearChip('"' + onScreen(q) + '"', 'clearTxSearch') : ''
       ].filter(Boolean);
       const box = document.getElementById('txActive');
       box.innerHTML = chips.join('');
@@ -3518,7 +3530,7 @@ window.addEventListener('storage', e => {
       // Like Bills: tap a row to edit it (no pencil). A row that is still saving can't be edited yet.
       const now = new Date();
       document.getElementById('txListContainer').innerHTML = visible.map(r => {
-        const note = activityPaidNote(r), words = displayName(note.base);
+        const note = activityPaidNote(r), words = onScreen(displayName(note.base));
         const date = dayLabel(r.clientTs, now), paidBack = note.paid > 0 ? fmtGBP(note.paid) + ' paid back' : '';
         // The day line: the date can shorten at 344px, "£X paid back" never does (whitespace-pre keeps the space before the dot).
         const day = !date && !paidBack ? '' : '<span class="truncate">' + date + '</span>' + (paidBack ? '<span class="shrink-0 whitespace-pre">' + (date ? ' · ' : '') + paidBack + '</span>' : '');
@@ -3537,7 +3549,8 @@ window.addEventListener('storage', e => {
             ${r.pending ? SAVING_TAG : ''}
           </span>
         </${r.pending ? 'div' : 'button'}>
-      `; }).join('') + (actCat && !visible.length ? '<p class="py-3 text-sm text-slate-500 dark:text-slate-400 text-center">Nothing in this category matches.</p>' : '')
+      `; }).join('') + (visible.length ? '' : actCat ? quietRow('Nothing in this category matches.') : q || txFilter !== 'all' ? quietRow('Nothing matches.')
+          : state.loading ? emptyRow('', 'py-3') : '')
         + (q || actCat || onTab ? '' : phoneHome ? seeAllActivityBtn(filtered.length) : showMoreBtn('tx', filtered.length, TX_PREVIEW));
     }
 
@@ -3555,8 +3568,8 @@ window.addEventListener('storage', e => {
     // An amount box that must hold a real amount: its value, or null after saying what is wrong (`needed`: 0 won't do).
     function checkedAmount(id, needed) {
       const v = amountIn(id);
-      if (Number.isNaN(v)) { showFieldError(id, 'Type an amount, like 12.50'); return null; }
-      if (needed && !(v > 0)) { showFieldError(id, 'Add the amount'); return null; }
+      if (Number.isNaN(v)) { showFieldError(id, AMOUNT_HINT); return null; }
+      if (needed && !(v > 0)) { showFieldError(id, AMOUNT_HINT); return null; }
       return v;
     }
 
@@ -3961,6 +3974,7 @@ window.addEventListener('storage', e => {
     let iOweDraft = null;
     function openIOweStep() {
       iOweDraft = { ...iOwe };
+      clearIOweWho();
       const typed = !!iOwe.person && !PEOPLE.includes(iOwe.person);
       const name = document.getElementById('iOweName'), amt = document.getElementById('iOweAmt');
       name.value = typed ? iOwe.person : '';
@@ -3981,8 +3995,13 @@ window.addEventListener('storage', e => {
       document.getElementById('iOweAmt').classList.toggle('hidden', d.share !== 'other');
     }
     // A name chip, or "＋ Other" (key ''), which opens a box for a name typed in (read on Done).
-    function pickIOwePerson(key) {
+    // Takes away "Pick who paid" (shown by the chips or under the name box) and its link from the chips.
+    function clearIOweWho() {
       clearFieldError('iOweName');
+      document.getElementById('iOweWho').removeAttribute('aria-describedby');
+    }
+    function pickIOwePerson(key) {
+      clearIOweWho();
       const box = document.getElementById('iOweName');
       box.classList.toggle('hidden', !!key);
       iOweDraft.person = key;
@@ -3998,7 +4017,16 @@ window.addEventListener('storage', e => {
     function doneIOwe() {
       const d = { ...iOweDraft }, name = document.getElementById('iOweName');
       if (!name.classList.contains('hidden')) d.person = splitPersonKey(name.value);
-      if (!d.person) return showFieldError('iOweName', name.classList.contains('hidden') ? 'Pick who paid' : 'Add their name');
+      if (!d.person && name.classList.contains('hidden')) {
+        // Nobody picked and the name box is hidden: say it by the chips and focus the first one (never a hidden box).
+        const note = document.getElementById('iOweNameErr'), first = document.querySelector('#iOweWho button');
+        note.textContent = 'Pick who paid';
+        note.classList.remove('hidden');
+        document.getElementById('iOweWho').setAttribute('aria-describedby', 'iOweNameErr');   // cleared by clearIOweWho
+        if (first) first.focus();
+        return;
+      }
+      if (!d.person) return showFieldError('iOweName', 'Add their name');
       if (!validSplitName(d.person)) return showFieldError('iOweName', 'Pick a person');
       if (d.share === 'other') {
         const amt = checkedAmount('iOweAmt', true);
@@ -4095,7 +4123,7 @@ window.addEventListener('storage', e => {
       const container = document.getElementById('dynamicSplitRows');
       customSplitEntries.forEach(e => { e.bad = false; });   // the boxes are redrawn from the amounts, so no bad text is left
       if (customSplitEntries.length === 0) {
-        container.innerHTML = '<div class="text-xs text-slate-500 dark:text-slate-400 py-1">Tap any name above to split this spend...</div>';
+        container.innerHTML = '<div class="text-xs text-slate-500 dark:text-slate-400 py-1">Tap any name above to split this spend…</div>';
         return;
       }
 
@@ -4235,7 +4263,7 @@ window.addEventListener('storage', e => {
     // offline and never saved twice like a spend.
     function submitIOwe(merchant) {
       const gross = amountIn('inpAmount'), share = iOweShareOf(gross);
-      if (!(share > 0)) return showFieldError('inpAmount', 'Add the amount');
+      if (!(share > 0)) return showFieldError('inpAmount', AMOUNT_HINT);
       if (share - gross > 0.005) return showFieldError('inpAmount', 'Your share (' + fmtGBP(share) + ') is more than the whole bill');
       const person = splitPersonKey(iOwe.person);
       if (!validSplitName(person)) { openWhoList(); return openIOweStep(); }   // (Done checks it, so only if that was skipped)
@@ -4363,7 +4391,7 @@ window.addEventListener('storage', e => {
       const ok = amt > 0;
       const after = (a, change) => `<span class="whitespace-nowrap">${name(a)} <strong class="tabular-nums">${fmtGBP(+(balanceOf(a) + change).toFixed(2))}</strong></span>`;
       document.getElementById('payAfter').innerHTML = ok
-        ? `<span class="text-slate-500 dark:text-slate-400">After this:</span> ${after(payCard, amt)} • ${after(payFrom, -amt)}`
+        ? `<span class="text-slate-500 dark:text-slate-400">After this:</span> ${after(payCard, amt)} · ${after(payFrom, -amt)}`
         : '<span class="text-slate-500 dark:text-slate-400">Type how much you paid.</span>';
       document.getElementById('btnPay').textContent = ok ? 'Pay ' + fmtGBP(amt) : 'Pay';
     }
@@ -4504,8 +4532,8 @@ window.addEventListener('storage', e => {
       const gapEl = document.getElementById('bankGapText');   // green for money in (and All matches), red for money out
       gapEl.textContent = !r.ok ? '—' : r.matches ? 'All matches' : fmtGBP(Math.abs(g.gap)) + (g.gap > 0 ? ' more' : ' less') + ' at the bank';
       gapEl.className = 'font-semibold tabular-nums whitespace-nowrap ' + (!r.ok ? 'text-slate-900 dark:text-white' : r.matches || g.fix > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400');
-      document.getElementById('bankNote').textContent = !r.ok ? (r.typed === null ? 'Type what your bank shows.' : r.problem)
-        : r.matches ? '' : r.tooBig ? r.problem + '.'
+      document.getElementById('bankNote').textContent = !r.ok ? (r.typed === null ? 'Type what your bank shows.' : onScreen(r.problem))
+        : r.matches ? '' : r.tooBig ? onScreen(r.problem) + '.'
         : 'Records ' + fmtGBP(Math.abs(g.fix)) + (g.fix > 0 ? ' money in' : ' money out') + ' on ' + name + '.';
       const asking = bankAskOpen(r);
       document.getElementById('bankAsk').classList.toggle('hidden', !asking);
@@ -4527,7 +4555,7 @@ window.addEventListener('storage', e => {
       if (!acctSheet || sheetTab !== 'bank') return;
       if (bankBlocked()) return renderBankSays();
       const r = bankRead();
-      if (r.problem) return showFieldError('bankAmount', r.problem);
+      if (r.problem) return showFieldError('bankAmount', onScreen(r.problem));
       if (r.matches) return renderBankSays();   // it matches now (the figures changed while the sheet was open)
       if (Math.abs(r.g.fix) <= BANK_ASK_OVER) return addBankCorrection(acctSheet, r.g.fix);
       // Over £100: ask first, about this gap. (A second press while the question is up only takes you back to it.)
@@ -4845,9 +4873,10 @@ window.addEventListener('storage', e => {
         + (topUps ? ' Its extra and refund lines stay in Owed.' : '');
     }
     let pendingDelete = null;   // the delete the open "Delete anyway?" question is about
+    const drawDeleteAskTitle = () => { if (pendingDelete) document.getElementById('deleteAskTitle').textContent = 'Delete ' + onScreen(pendingDelete.item.desc) + '?'; };
     function openDeleteAsk(job) {
       pendingDelete = job;
-      document.getElementById('deleteAskTitle').textContent = 'Delete ' + job.item.desc + '?';
+      drawDeleteAskTitle();
       document.getElementById('deleteAskText').textContent = deleteAskText(state, job.item, job.plan);
       document.getElementById('deleteAskModal').classList.remove('hidden');
       document.getElementById('btnDeleteAnyway').focus();
@@ -4974,7 +5003,7 @@ window.addEventListener('storage', e => {
       if (!c) return;
       const plan = refundPlan(), many = c.people.length > 1, one = c.people.length === 1;
       const day = c.ts ? dayLabel(c.ts, null, true) : '';
-      document.getElementById('refundLinked').innerHTML = 'Linked to <strong class="text-slate-900 dark:text-white">' + esc(c.desc) + '</strong>' + (day ? ' · <strong class="text-slate-900 dark:text-white">' + esc(day) + '</strong>' : '')
+      document.getElementById('refundLinked').innerHTML = 'Linked to <strong class="text-slate-900 dark:text-white">' + esc(onScreen(c.desc)) + '</strong>' + (day ? ' · <strong class="text-slate-900 dark:text-white">' + esc(day) + '</strong>' : '')
         + ' · <strong class="text-slate-900 dark:text-white">' + esc(fmtGBP(Math.abs(c.amount))) + '</strong> on ' + esc(accountCard(c.acct).name);
       document.getElementById('lblRefundDesc').textContent = 'Description · dated ' + dayLabel(Date.now(), null, true);
       markChoice('rfx_', ACCTS, c.card, TOGGLE_ON, TOGGLE_OFF);
@@ -5308,7 +5337,7 @@ window.addEventListener('storage', e => {
     function setNewMonthButton(label, danger) {
       const btn = document.getElementById('nmCreateBtn');
       btn.textContent = label;
-      btn.className = 'w-full py-2.5 rounded-xl font-bold text-sm transition disabled:opacity-60 ' + (danger ? 'bg-rose-500 hover:bg-rose-400 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950');
+      btn.className = 'hit w-full min-h-[44px] rounded-xl font-bold text-sm transition disabled:opacity-50 ' + (danger ? ARMED : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950');
     }
     function setNewMonthBusy(busy) {
       nmBusy = busy;
@@ -5369,12 +5398,16 @@ window.addEventListener('storage', e => {
           sendMonthSummary(finished);
         } else if (err && err.code === 'EXISTS') {
           // Another device made this month in the meantime: nothing was changed. Load the latest so the warning shows.
-          showToast('"' + newMonthName + '" already exists, so nothing was changed. Open Start new month again if you want to replace it.');
+          showToast('"' + newMonthName + '" already exists, so nothing was changed. Open Start new month again if you want to replace it.', { kind: 'info' });
           forceSyncSheet();
         } else if (failureKind(err) === 'reach') {
           checkNewMonthAfterNoReply(newMonthName, replaceExisting);
         } else {
-          showToast("Couldn't create the month: " + ((err && err.message) || 'unknown error'));
+          // The server answered and said no (or is busy, or wants a sign-in): say why in its own words, never a code.
+          const kind = failureKind(err);
+          showToast(kind === 'busy' ? 'Your sheet is busy. Try again in a moment.'
+            : kind === 'signin' ? 'Sign in again, then try Start new month once more.'
+            : "Couldn't create the month. " + plainError(err), { kind: 'error' });
         }
       });
     }
@@ -5386,18 +5419,18 @@ window.addEventListener('storage', e => {
     // No reply (no signal, or it took too long), yet the server may have finished the month anyway. Look at the sheet
     // before saying it failed, so you aren't sent to make (or replace) it a second time.
     function checkNewMonthAfterNoReply(newMonthName, replaceExisting) {
-      showToast('No reply yet about ' + newMonthName + '. Checking your sheet...', { kind: 'info' });
+      showToast('No reply yet about ' + newMonthName + '. Checking your sheet…', { kind: 'info' });
       apiCall('getCachedSheetState', { sheetName: activeMonth, forceRefresh: true }).then(s => {
         const there = !!(s && (s.availableMonths || []).includes(newMonthName));
         if (there && !replaceExisting) return openMadeMonth(newMonthName);
         applyServerState(s);
         if (there) {
-          showToast('No reply about replacing ' + newMonthName + '; it may have gone through. Open it to check before trying again.');
+          showToast('No reply about replacing ' + newMonthName + '; it may have gone through. Open it to check before trying again.', { kind: 'info' });
         } else {
-          showToast(newMonthName + " isn't in your sheet yet. It may still appear in a minute; check before trying again.");
+          showToast(newMonthName + " isn't in your sheet yet. It may still appear in a minute; check before trying again.", { kind: 'info' });
         }
       }).catch(() => {
-        showToast("Couldn't reach your sheet to check whether " + newMonthName + ' was made. Check again before trying again.');
+        showToast("Couldn't reach your sheet to check whether " + newMonthName + ' was made. Check again before trying again.', { kind: 'info' });
       });
     }
 

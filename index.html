@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <!-- Styles are pre-built into tailwind.css (see build-css.js); the service worker keeps a copy for offline use. -->
-  <link rel="stylesheet" href="tailwind.css?v=0be29b06e0">
+  <link rel="stylesheet" href="tailwind.css?v=f4b97622a1">
   <style>
     /* Inter, served from this site (SIL Open Font License: fonts/OFL.txt): one variable file per set of characters,
        fetched only when the page uses them. Text shows in the fallback font until it arrives. */
@@ -175,7 +175,7 @@
   <div id="authLockScreen" style="display:flex; position:fixed; inset:0; z-index:99999; background:#0B0F19; color:#F8FAFC; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; font-family:inherit;">
     <div style="background:#111827; border:1px solid #1E293B; border-radius:20px; padding:32px 24px; max-width:360px; width:100%; box-shadow:0 20px 50px rgba(0,0,0,0.5);">
       <div style="width:52px; height:52px; border-radius:14px; background:rgba(16,185,129,0.15); color:#10B981; display:flex; align-items:center; justify-content:center; font-size:24px; margin:0 auto 16px;"><span data-icon="lock" data-class="w-6 h-6"></span></div>
-      <h2 style="margin:0 0 8px; font-size:20px; font-weight:700;">PaydayFlow Locked</h2>
+      <h2 style="margin:0 0 8px; font-size:20px; font-weight:700;">PaydayFlow locked</h2>
       <p id="authLockMsg" style="margin:0 0 24px; font-size:13px; color:#94A3B8; line-height:1.5;">Sign in with your Google account to unlock PaydayFlow.</p>
       <button id="passkeyUnlockBtn" data-action="unlockWithPasskey" style="display:none; width:100%; min-height:52px; margin:0 0 16px; border:0; border-radius:14px; background:#10B981; color:#052E1F; font-size:15px; font-weight:700; align-items:center; justify-content:center; gap:10px; cursor:pointer;">
         <span data-icon="fingerprint" data-class="w-6 h-6"></span><span id="passkeyUnlockLabel">Unlock with fingerprint</span>
@@ -234,7 +234,7 @@
       </button>
       <a id="rawSheetBtn" href="#" target="_blank" rel="noopener noreferrer"
          class="w-full py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-slate-800/50 dark:hover:bg-slate-800 dark:text-emerald-400 text-xs font-medium flex items-center justify-center gap-1.5">
-        <span data-icon="sheet" data-class="w-3.5 h-3.5"></span><span>Open Google Sheet</span>
+        <span data-icon="sheet" data-class="w-3.5 h-3.5"></span><span>Open Google sheet</span>
       </a>
       <button id="sideSignOutBtn" data-action="openSignOutModal" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
         <span data-icon="logout" data-class="w-3.5 h-3.5"></span> Sign out
@@ -290,7 +290,7 @@
             </button>
             <a id="rawSheetMenuBtn" href="#" target="_blank" rel="noopener noreferrer" data-action="closeMenu" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <span data-icon="sheet" data-class="w-4 h-4"></span>
-              <span class="flex-1">Open Google Sheet</span>
+              <span class="flex-1">Open Google sheet</span>
             </a>
             <div id="menuSignOutRule" class="my-1.5 border-t border-slate-200 dark:border-slate-700"></div>
             <button id="menuSignOutItem" data-action="openSignOutModal" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
@@ -328,7 +328,7 @@
           <div class="hero-text min-w-0">
             <div class="flex items-center gap-2">
               <span class="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Money Left</span>
-              <span id="simBadge" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold">What-If</span>
+              <span id="simBadge" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold">What if</span>
             </div>
             <div id="kpiSurplus" class="text-4xl font-semibold tracking-tight mt-1.5 tabular-nums whitespace-nowrap">£—</div>
             <div id="heroNote" class="text-xs text-emerald-700 dark:text-emerald-300 mt-1 whitespace-nowrap">After cards and bills to pay</div>
@@ -494,7 +494,7 @@
                 <button data-action="setTxFilter" data-arg="marcus" id="txf_marcus" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
               </div>
             </div></div>
-            <input id="txSearch" type="text" aria-label="Search activity" placeholder="Filter merchant..." data-input="renderTransactions"
+            <input id="txSearch" type="text" aria-label="Search activity" placeholder="Filter merchant…" data-input="renderTransactions"
                    class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
             </div>
             <!-- With the filters folded away, each one still on shows here; tap it to clear it -->
@@ -638,7 +638,7 @@
           <p id="inpAmountErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
         <div>
-          <label for="inpMerchant" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Where / Description</label>
+          <label for="inpMerchant" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Where or description</label>
           <input id="inpMerchant" type="text" autocapitalize="words" enterkeyhint="done" placeholder="e.g. Waitrose, YouTube" data-enter="btnSubmitTx"
                  class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="inpMerchantErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
@@ -646,7 +646,7 @@
       </div>
 
       <div id="addAcctBlock">
-        <p id="lblAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card / Account</p>
+        <p id="lblAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card or account</p>
         <div role="group" aria-labelledby="lblAcct" class="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
           <button type="button" data-action="selectAcct" data-arg="amex" id="acct_amex" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">Amex</button>
           <button type="button" data-action="selectAcct" data-arg="barclays" id="acct_barclays" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
@@ -666,7 +666,7 @@
             <span id="whoSub" class="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400 max-[359px]:hidden"></span>
             <span id="whoRight" class="shrink-0 ml-auto inline-flex items-center text-xs font-semibold"></span>
           </button>
-          <!-- The Add sheet's own look (placeWho): Just me | Half with <name> | Other... Other opens the same list. The
+          <!-- The Add sheet's own look (placeWho): Just me | Half with <name> | Other… Other opens the same list. The
                buttons are drawn by renderWhoAdd; the three columns are equal, so switching never resizes the highlight. -->
           <div id="whoSeg" role="radiogroup" aria-labelledby="lblWho" class="hidden grid gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
             <button type="button" role="radio" id="whoSeg_me" data-action="pickWho" data-arg="100_me" class="px-2.5 whitespace-nowrap"></button>
@@ -716,7 +716,7 @@
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-slate-500 dark:text-slate-300">1. Tap people to include:</span>
             <button type="button" data-action="applyEqualGroupSplit" class="hit hit-36 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md">
-              ÷ Split Equally
+              ÷ Split equally
             </button>
           </div>
 
@@ -797,7 +797,7 @@
         <div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 divide-y divide-slate-200 dark:divide-slate-700 text-sm">
           <div class="flex items-center justify-between gap-3 py-2.5"><span class="text-slate-700 dark:text-slate-200 whitespace-nowrap">Started the month with</span><span id="balStart" class="font-semibold tabular-nums text-slate-900 dark:text-white whitespace-nowrap"></span></div>
           <div class="flex items-center justify-between gap-3 py-2.5"><span class="text-slate-700 dark:text-slate-200 whitespace-nowrap">Money in</span><span id="balIn" class="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap"></span></div>
-          <div class="flex items-center justify-between gap-3 py-2.5"><span class="text-slate-700 dark:text-slate-200 whitespace-nowrap">Money out</span><span id="balOut" class="font-semibold tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap"></span></div>
+          <div class="flex items-center justify-between gap-3 py-2.5"><span class="text-slate-700 dark:text-slate-200 whitespace-nowrap">Money out</span><span id="balOut" class="font-semibold tabular-nums text-slate-900 dark:text-white whitespace-nowrap"></span></div>
           <div class="hidden flex items-center justify-between gap-3 py-2.5"><span class="text-slate-700 dark:text-slate-200 whitespace-nowrap">Still owed to you</span><span id="balOwedIn" class="font-semibold tabular-nums text-slate-900 dark:text-white whitespace-nowrap"></span></div>
           <div class="hidden flex items-center justify-between gap-3 py-2.5"><span class="text-slate-700 dark:text-slate-200 whitespace-nowrap">You still owe</span><span id="balOwedOut" class="font-semibold tabular-nums text-slate-900 dark:text-white whitespace-nowrap"></span></div>
         </div>
@@ -914,7 +914,7 @@
           <p id="editTxAmtErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
         <div>
-          <label for="editTxDesc" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Where / Description</label>
+          <label for="editTxDesc" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Where or description</label>
           <input id="editTxDesc" type="text" autocapitalize="words" enterkeyhint="done" data-enter="btnSaveEditTx" data-input="renderHalfCard"
                  class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="editTxDescErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
@@ -922,7 +922,7 @@
       </div>
 
       <div>
-        <p id="lblEditAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card / Account</p>
+        <p id="lblEditAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card or account</p>
         <div role="group" aria-labelledby="lblEditAcct" class="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
           <button type="button" data-action="selectEditTxAcct" data-arg="amex" id="etx_amex" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Amex</button>
           <button type="button" data-action="selectEditTxAcct" data-arg="barclays" id="etx_barclays" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
@@ -982,7 +982,7 @@
         <p id="refundDescErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
       </div>
       <div>
-        <p id="lblRefundAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card / Account</p>
+        <p id="lblRefundAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card or account</p>
         <div role="group" aria-labelledby="lblRefundAcct" class="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
           <button type="button" data-action="pickRefundAcct" data-arg="amex" id="rfx_amex" class="min-h-[44px] rounded-xl">Amex</button>
           <button type="button" data-action="pickRefundAcct" data-arg="barclays" id="rfx_barclays" class="min-h-[44px] rounded-xl">Barclays</button>
@@ -1107,7 +1107,7 @@
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="trash" data-class="w-3.5 h-3.5"></span>Delete</span>
         </button>
         <button type="button" id="budSaveBtn" data-action="submitBudgetForm" class="min-h-[44px] flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
-          Save Bill
+          Save bill
         </button>
       </div>
     </div>
@@ -1181,7 +1181,7 @@
       </div>
 
       <div class="sheet-foot">
-        <button id="nmCreateBtn" data-action="confirmStartNewMonth" class="hit w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
+        <button id="nmCreateBtn" data-action="confirmStartNewMonth" class="hit w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
           Create month
         </button>
       </div>
@@ -1192,7 +1192,7 @@
 
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
-  <script src="net.js?v=5fdbcc6487"></script>
-  <script src="app.js?v=1813b17914"></script>
+  <script src="net.js?v=2eba97244e"></script>
+  <script src="app.js?v=58e33058fa"></script>
 </body>
 </html>

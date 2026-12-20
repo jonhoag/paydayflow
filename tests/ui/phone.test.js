@@ -285,7 +285,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     await page.click('#txFilterBtn');
     assert.ok(!(await visible(page, '#txFilters')) && !(await visible(page, '#txSearch')));
     const chips = await page.$$eval('#txActive button', b => b.map(x => x.getAttribute('aria-label')));
-    assert.deepStrictEqual(chips, ['Clear filter: Amex only', 'Clear filter: \u201C' + word + '\u201D']);
+    assert.deepStrictEqual(chips, ['Clear filter: Amex only', 'Clear filter: "' + word + '"']);
     const shown = await page.$$eval('#txListContainer > .tx-row', d => d.map(r => r.getAttribute('aria-label')));
     assert.ok(shown.length >= 1 && shown.length < all, 'the list should still be filtered: ' + JSON.stringify(shown));
     await page.click('#txActive button[aria-label="Clear filter: Amex only"]');

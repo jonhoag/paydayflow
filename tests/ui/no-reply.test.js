@@ -63,7 +63,7 @@ uiSuite(async ({ open, step, errors }) => {
     await page.evaluate(() => { MOCK.runLateNext = 2; MOCK.runLateMs = 1400; LATE_LANDING_MS = 2000; });
     const reads = await sheetReads(page);
     await addBill('Gym three');
-    await toastSays(page, /No reply from your sheet - the bill may still have saved. Showing the latest./, 6000);
+    await toastSays(page, /No reply from your sheet, so the bill may still have saved. Showing the latest./, 6000);
     assert.strictEqual((await billSends('Gym three')).length, 2, 'two tries');
     assert.strictEqual(await page.evaluate(() => state.budgets.filter(b => b.pending).length), 0, 'the pending bill is still shown');
     // The read straight away finds nothing (nothing has run yet); the late one finds the bill.
@@ -83,7 +83,7 @@ uiSuite(async ({ open, step, errors }) => {
     // The first try is held (it neither runs nor takes the failure), so the second is the one turned down.
     await page.evaluate(() => { MOCK.runLateNext = 1; MOCK.runLateMs = 1200; MOCK.failNext = 1; });
     await addBill('Gym four');
-    await toastSays(page, /No reply from your sheet - the bill may still have saved/, 6000);
+    await toastSays(page, /No reply from your sheet, so the bill may still have saved/, 6000);
     await idle();
     assert.ok(!/Couldn't save/.test(await page.textContent('#toast')));
     await settles(page, () => MOCK.calls.filter(c => c.late).every(c => c.lateRan), 4000);   // the held first try has run: nothing is left to land in a later step
@@ -99,7 +99,7 @@ uiSuite(async ({ open, step, errors }) => {
     const from = errors.length;
     await page.evaluate(() => { MOCK.dropNext = 1; });
     await addBill('Gym five');
-    await toastSays(page, /^Couldn't save the bill - refreshing from your sheet./, 4000);
+    await toastSays(page, /^Couldn't save the bill. Refreshing from your sheet./, 4000);
     await idle();
     const reads = await sheetReads(page);
     assert.strictEqual(await page.evaluate(() => lateReadTimer), null, 'a late read is waiting');
@@ -115,7 +115,7 @@ uiSuite(async ({ open, step, errors }) => {
     await page.evaluate(() => { MOCK.nextLatencies = [5000, 5000]; });
     await addBill('Gym six');
     await page.evaluate(m => switchMonth(m), await page.evaluate(() => MOCK.MONTH2));   // before the save has given up
-    await toastSays(page, /No reply from your sheet - the bill may still have saved/, 6000);
+    await toastSays(page, /No reply from your sheet, so the bill may still have saved/, 6000);
     await idle();
     const reads = await sheetReads(page);
     await page.waitForTimeout(1400);   // kept on purpose (nothing must happen): longer than the late wait
@@ -130,7 +130,7 @@ uiSuite(async ({ open, step, errors }) => {
     const from = errors.length;
     await page.evaluate(() => closeToast());   // the last step's message
     await page.evaluate(() => { MOCK.nextLatencies = [5000]; openBudgetFormForRow(4); document.getElementById('inpBudName').value = 'Mortgage renamed'; submitBudgetForm(); });
-    await toastSays(page, /No reply from your sheet - the bill may still have saved/, 6000);
+    await toastSays(page, /No reply from your sheet, so the bill may still have saved/, 6000);
     await idle();
     assert.strictEqual((await billSends('Mortgage renamed')).length, 1, 'an edit was sent again');
     dropNoReplyErrors(from);
