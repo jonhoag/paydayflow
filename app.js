@@ -3448,6 +3448,14 @@ window.addEventListener('storage', e => {
         }).join('')}</div>` : '<p class="text-sm text-slate-500 dark:text-slate-400">' + (k === 'share' && sum.charged > 0.005 ? 'All of this month\'s card spending was paid back.' : 'No card spending recorded in this month yet.') + '</p>'}`;
     }
 
+    // Activity shows a part-paid share (a Nationwide owed row whose words end "(paid X.XX)", the rows owedLines counts as
+    // part paid) as its words without the marker, and says what has been paid back on the day line (never more than the
+    // share; masked in Pub mode by fmtGBP). Any other row keeps its words as saved. The sheet keeps the marker: Owed,
+    // My bank says and the server read it from there.
+    function activityPaidNote(r) {
+      const amount = Number(r.amount || 0), pp = partPaid(r.desc);
+      return r.acct === 'checking' && r.need && amount > 0 && pp.paid > 0 ? { base: pp.base, paid: Math.min(pp.paid, amount) } : { base: r.desc, paid: 0 };
+    }
     // The day a spend was saved, for the faint line under its name in Activity: "Today", "Yesterday", else "Wed 2 Dec" (and
     // the year when it is not this year). Names are written out (not the browser's), so September is always "Sep". In
     // the device's own time. No (or no usable) save time, as typed straight into the sheet: no label, never a made-up day.
@@ -3510,15 +3518,18 @@ window.addEventListener('storage', e => {
       // Like Bills: tap a row to edit it (no pencil). A row that is still saving can't be edited yet.
       const now = new Date();
       document.getElementById('txListContainer').innerHTML = visible.map(r => {
-        const day = dayLabel(r.clientTs, now);
+        const note = activityPaidNote(r), words = displayName(note.base);
+        const date = dayLabel(r.clientTs, now), paidBack = note.paid > 0 ? fmtGBP(note.paid) + ' paid back' : '';
+        // The day line: the date can shorten at 344px, "£X paid back" never does (whitespace-pre keeps the space before the dot).
+        const day = !date && !paidBack ? '' : '<span class="truncate">' + date + '</span>' + (paidBack ? '<span class="shrink-0 whitespace-pre">' + (date ? ' · ' : '') + paidBack + '</span>' : '');
         return `
-        <${r.pending ? 'div' : 'button'} ${r.pending ? '' : `type="button" data-action="openEditTxForRow" data-acct="${esc(r.acct)}" data-row="${r.row}" aria-label="Edit ${esc(displayName(r.desc))}, ${fmtSigned(r.amount)}, ${accountCard(r.acct).name}"`}
+        <${r.pending ? 'div' : 'button'} ${r.pending ? '' : `type="button" data-action="openEditTxForRow" data-acct="${esc(r.acct)}" data-row="${r.row}" aria-label="Edit ${esc(words)}, ${fmtSigned(r.amount)}${paidBack ? ', ' + paidBack : ''}, ${accountCard(r.acct).name}"`}
              class="tx-row w-[calc(100%+0.75rem)] text-left py-2.5 px-1.5 -mx-1.5 min-h-[48px] rounded-lg flex items-center justify-between gap-2 text-sm transition ${r.pending ? 'opacity-60' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer'}">
           <span class="flex items-center gap-3 min-w-0">
             ${getBankLogo(r.acct)}
             <span class="min-w-0 flex flex-col -my-px">
-              <span class="font-medium text-slate-800 dark:text-slate-100 truncate">${esc(displayName(r.desc))}</span>
-              ${day ? `<span class="tx-day text-[11px] leading-[14px] font-medium text-slate-500 dark:text-slate-400 truncate">${day}</span>` : ''}
+              <span class="font-medium text-slate-800 dark:text-slate-100 truncate">${esc(words)}</span>
+              ${day ? `<span class="tx-day flex min-w-0 text-[11px] leading-[14px] font-medium text-slate-500 dark:text-slate-400">${day}</span>` : ''}
             </span>
           </span>
           <span class="flex items-center gap-2 shrink-0">
