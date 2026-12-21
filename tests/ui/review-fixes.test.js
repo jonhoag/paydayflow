@@ -406,12 +406,12 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     await page.click('#budgetModal button[aria-label="Close"]');
   });
 
-  await step('split chips come from the names the server sends (Marcus keeps its own colour)', async () => {
+  await step('split chips come from the names the server sends (Marcus looks like the others)', async () => {
     await page.evaluate(() => { openAddModal(); selectSplit('custom'); });
     const ids = await page.$$eval('#personChips button[id^="chip_"]', b => b.map(x => x.id));
     assert.deepStrictEqual(ids, ['chip_kim', 'chip_lee', 'chip_robin', 'chip_sam', 'chip_jo', 'chip_marcus']);
     assert.ok((await page.getAttribute('#chip_kim', 'class')).includes('bg-emerald-500'), 'the quick-split person is picked by default');
-    assert.ok((await page.getAttribute('#chip_marcus', 'class')).includes('text-amber-600'));
+    assert.ok(!/amber/.test(await page.getAttribute('#chip_marcus', 'class')), 'the Marcus chip is plain (S3 4d)');
     await page.click('#chip_lee');
     assert.deepStrictEqual(await page.$$eval('#dynamicSplitRows .split-name', i => i.map(x => x.value)), ['kim', 'lee']);
     await page.evaluate(() => closeAddModal());

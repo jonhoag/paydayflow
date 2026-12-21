@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <!-- Styles are pre-built into tailwind.css (see build-css.js); the service worker keeps a copy for offline use. -->
-  <link rel="stylesheet" href="tailwind.css?v=fe0d7790b5">
+  <link rel="stylesheet" href="tailwind.css?v=2f0dbcd787">
   <style>
     /* Inter, served from this site (SIL Open Font License: fonts/OFL.txt): one variable file per set of characters,
        fetched only when the page uses them. Text shows in the fallback font until it arrives. */
@@ -30,6 +30,9 @@
     @font-face { font-family: 'Inter'; font-style: normal; font-weight: 400 700; font-display: swap; src: url('fonts/inter-latin.woff2') format('woff2');
       unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
     body { font-family: 'Inter', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    /* The app's slate and emerald greys as numbers (the same values as Tailwind's), so this block holds no hex copies of them. */
+    :root { --pf-slate-200: 226 232 240; --pf-slate-400: 148 163 184; --pf-slate-600: 71 85 105; --pf-slate-700: 51 65 85;
+            --pf-emerald-400: 52 211 153; --pf-emerald-500: 16 185 129; --pf-emerald-600: 5 150 105; }
     .sidebar { background: #FFFFFF; color: #0F172A; }
     .dark .sidebar { background: #1E2631; color: #F8FAFC; }
     /* Big balances shrink a little on narrow phones instead of running into each other. */
@@ -39,7 +42,7 @@
     @supports not (-webkit-text-security: disc) { .pub input[inputmode="decimal"]:not(:focus) { color: transparent; text-shadow: none; } }
     .kpi-figure { font-size: clamp(16px, 4.6vw, 20px); }
     /* Dark mode: scrollbars in the app's own greys (slate-600 on clear), not the browser's bright default. */
-    .dark { scrollbar-color: #475569 transparent; }
+    .dark { scrollbar-color: rgb(var(--pf-slate-600)) transparent; }
     /* A scrolling row of chips: the extra room above and below (taken back by the negative margin) keeps each chip's
        44px hit area from being cut off by the scrolling box. */
     .chip-row { scrollbar-width: none; padding: 10px; margin: -10px; }
@@ -68,8 +71,8 @@
     .fold-btn[aria-expanded="false"] .fold-chev { transform: rotate(180deg); }
     @media (prefers-reduced-motion: reduce) { .fold-chev { transition: none; } }
     /* The Activity filter button shows when its filters are open (its look follows aria-expanded, see renderTxFilterUi). */
-    #txFilterBtn[aria-expanded="true"], #bfBtn[aria-expanded="true"] { color: #059669; background: rgba(16, 185, 129, 0.12); }
-    .dark #txFilterBtn[aria-expanded="true"], .dark #bfBtn[aria-expanded="true"] { color: #34D399; background: rgba(16, 185, 129, 0.16); }
+    #txFilterBtn[aria-expanded="true"], #bfBtn[aria-expanded="true"] { color: rgb(var(--pf-emerald-600)); background: rgb(var(--pf-emerald-500) / 0.12); }
+    .dark #txFilterBtn[aria-expanded="true"], .dark #bfBtn[aria-expanded="true"] { color: rgb(var(--pf-emerald-400)); background: rgb(var(--pf-emerald-500) / 0.16); }
     /* "Owed": Home on a phone shows a short summary per person; the Owed tab (and desktop) shows every item. */
     .owed-summary, .act-title-tab, #actSpend { display: none; }
     @media (max-width: 1023px) {
@@ -94,8 +97,8 @@
        scroll padding: a little more than the strip's height). Line: the borders' slate-200 / slate-700. */
     .kb-sheet > div:has(> .sheet-foot:not(.hidden)) { padding-bottom: 0; scroll-padding-bottom: 96px; }
     .sheet-foot { position: sticky; bottom: 0; z-index: 5; margin: 0 -20px; padding: 12px 20px 20px; background: inherit; border-top: 1px solid transparent; }
-    .sheet-foot.stuck { border-top-color: #e2e8f0; }
-    .dark .sheet-foot.stuck { border-top-color: #334155; }
+    .sheet-foot.stuck { border-top-color: rgb(var(--pf-slate-200)); }
+    .dark .sheet-foot.stuck { border-top-color: rgb(var(--pf-slate-700)); }
     /* Between phone and desktop widths (the unfolded Fold) a sheet sits in the middle of the screen above the bottom bar,
        not on it: the bar (about 60px; the page's pb-20 leaves room for it too) plus 16px is kept clear below it, less
        what the keyboard already covers. */
@@ -107,12 +110,15 @@
     /* The Spending sheet's Year side gets more room on wider screens (the unfolded phone, a computer). */
     /* One sheet height for This month and Year, so the sheet does not jump when you switch. */
     #spendModal [role="dialog"]{ min-height: min(700px, 90vh); }
+    /* The same for an account's sheet: Pay off, Balance and My bank says are one height (the tallest of them), so switching tabs does not jump. 100%: with the keyboard up the sheet ends where the keyboard starts (--kb), so it is never taller than that room. */
+    #payModal [role="dialog"]{ min-height: min(640px, calc(100vh - 80px), 100%); display: flex; flex-direction: column; }
+    #payModal [role="dialog"] > .sheet-foot{ margin-top: auto; }   /* the button sits at the bottom on the shorter tab too */
     @media (min-width:640px){ #spendModal [role="dialog"].yr-wide{ max-width: 42rem; } }
     @media (min-width:1024px){ #spendModal [role="dialog"].yr-wide{ max-width: 60rem; } }
     .pay-tile:disabled { cursor: default; }
     @media (hover: hover) {
-      .pay-tile:not(:disabled):hover { border-color: #94A3B8; }
-      .dark .pay-tile:not(:disabled):hover { border-color: #475569; }
+      .pay-tile:not(:disabled):hover { border-color: rgb(var(--pf-slate-400)); }
+      .dark .pay-tile:not(:disabled):hover { border-color: rgb(var(--pf-slate-600)); }
     }
     /* Unfolded foldable (touch, 700-1023px wide, near-square or wider): Money Left is one row, so more bills fit above the bottom bar.
        Label, amount and "a day" text sit on one text baseline. pointer:coarse keeps a short desktop window as it was; 700px keeps a
@@ -329,7 +335,7 @@
           <div class="hero-text min-w-0">
             <div class="flex items-center gap-2">
               <span class="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Money Left</span>
-              <span id="simBadge" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold">What if</span>
+              <span id="simBadge" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/60 text-amber-700 dark:text-amber-300 font-semibold">What if</span>
             </div>
             <div id="kpiSurplus" class="text-4xl font-semibold tracking-tight mt-1.5 tabular-nums whitespace-nowrap">£—</div>
             <div id="heroNote" class="text-xs text-emerald-700 dark:text-emerald-300 mt-1 whitespace-nowrap">After cards and bills to pay</div>
@@ -385,7 +391,7 @@
                 <span id="budLeftVal" class="text-sm tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">£—</span>
               </div>
               <div class="flex items-center gap-2 shrink-0" data-stop>
-                <button type="button" id="btnAddBill" data-action="openBudgetForm" class="hit text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 rounded-lg whitespace-nowrap">
+                <button type="button" id="btnAddBill" data-action="openBudgetForm" class="hit text-xs bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold px-2.5 py-1 rounded-lg whitespace-nowrap">
                   ＋ Add
                 </button>
                 <!-- Phone Bills tab: the filter chips fold away behind this (see toggleBudFilters) -->
@@ -417,7 +423,7 @@
                 <button type="button" data-action="setBudFilter" data-arg="events" id="bf_events" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="sparkle" data-class="w-3 h-3"></span>One-off</span></button>
                 </div>
                 <!-- What if: while on, each bill gets a switch to leave it out of Money Left (nothing is saved) -->
-                <button type="button" data-action="toggleWhatIfMode" id="bf_whatif" aria-pressed="false" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">What if</button>
+                <button type="button" data-action="toggleWhatIfMode" id="bf_whatif" aria-pressed="false" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg border border-transparent bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">What if</button>
               </div></div>
               <div id="whatIfHint" class="hidden text-xs text-slate-500 dark:text-slate-400" aria-live="polite">Switch bills off to see Money Left without them.</div>
 
@@ -444,7 +450,7 @@
               <span id="sumPending" class="text-sm tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">£—</span>
             </div>
             <div class="flex items-center gap-2 shrink-0" data-stop>
-              <button type="button" id="btnSettleAll" data-action="handleSettleAll" class="hit h-8 text-xs font-semibold px-3 rounded-full border border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300 whitespace-nowrap">
+              <button type="button" id="btnSettleAll" data-action="handleSettleAll" class="hit h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap border border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950">
                 <span class="inline-flex items-center gap-1">
                   <span data-icon="check" data-class="w-3.5 h-3.5"></span>All paid back</span>
               </button>
@@ -510,7 +516,7 @@
   <!-- MOBILE BOTTOM NAVIGATION BAR -->
   <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-3 py-1.5 flex justify-around items-center z-30 text-xs font-medium text-slate-500 dark:text-slate-400"
        style="padding-bottom: calc(0.375rem + env(safe-area-inset-bottom));">
-    <button type="button" data-action="setView" data-arg="home" data-nav="home" aria-current="page" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1 text-emerald-500 font-semibold">
+    <button type="button" data-action="setView" data-arg="home" data-nav="home" aria-current="page" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1 text-emerald-600 dark:text-emerald-400 font-semibold">
       <span data-icon="home" data-class="w-5 h-5"></span><span>Home</span>
     </button>
     <button type="button" data-action="setView" data-arg="budgets" data-nav="budgets" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1">
@@ -559,8 +565,8 @@
       <p id="pkStatus" class="text-xs text-slate-600 dark:text-slate-300"></p>
       <div class="flex gap-2">
         <button type="button" id="pkSetupBtn" data-action="runPasskeySetup" class="hidden flex-1 min-h-[44px] whitespace-nowrap rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold disabled:opacity-50">Set up on this device</button>
-        <button type="button" id="pkTestBtn" data-action="testPasskey" class="hidden flex-1 min-h-[44px] whitespace-nowrap rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-sm font-bold">Test it now</button>
-        <button type="button" id="pkOffBtn" data-action="removeThisPasskey" class="hidden px-4 min-h-[44px] whitespace-nowrap rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm font-bold">Turn off</button>
+        <button type="button" id="pkTestBtn" data-action="testPasskey" class="hidden flex-1 min-h-[44px] whitespace-nowrap rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm">Test it now</button>
+        <button type="button" id="pkOffBtn" data-action="removeThisPasskey" class="hidden px-4 min-h-[44px] whitespace-nowrap rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-400 text-sm font-bold">Turn off</button>
       </div>
       <p id="pkMsg" class="hidden"></p>
       <div>
@@ -579,9 +585,9 @@
         <button type="button" data-action="closeSignOutModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
       <p class="text-xs text-slate-600 dark:text-slate-300">Clears everything this device has saved (figures, bills, Owed, sign-in) and locks the app. Your Google Sheet isn't touched.</p>
-      <div id="soWaiting" class="hidden rounded-xl px-3 py-2.5 text-xs bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center gap-3">
+      <div id="soWaiting" class="hidden rounded-xl px-3 py-2.5 text-xs bg-amber-500/10 border border-amber-500/60 text-amber-700 dark:text-amber-300 flex items-center gap-3">
         <span id="soWaitingText" class="flex-1"></span>
-        <button type="button" id="soSendBtn" data-action="sendWaitingBeforeSignOut" class="hit h-9 px-3 rounded-lg font-bold whitespace-nowrap disabled:opacity-60" style="background:#F59E0B;color:#0B0F19">Send now</button>
+        <button type="button" id="soSendBtn" data-action="sendWaitingBeforeSignOut" class="hit h-9 px-3 rounded-lg font-bold whitespace-nowrap bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-60">Send now</button>
       </div>
       <p id="soMsg" class="hidden"></p>
       <div class="space-y-1.5">
@@ -589,11 +595,11 @@
         <p id="soKeepNote" class="text-xs text-slate-500 dark:text-slate-400">Fingerprint sign-in stays on, so you can unlock again with a touch.</p>
       </div>
       <div id="soForgetBlock" class="space-y-1.5">
-        <button type="button" id="soForgetBtn" data-action="signOutAndForget" class="w-full min-h-[44px] rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm font-bold disabled:opacity-50">Sign out and forget this device</button>
+        <button type="button" id="soForgetBtn" data-action="signOutAndForget" class="w-full min-h-[44px] rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-400 text-sm font-bold disabled:opacity-50">Sign out and forget this device</button>
         <p class="text-xs text-slate-500 dark:text-slate-400">Also turns off fingerprint sign-in here. For a phone you're passing on or a shared computer.</p>
       </div>
       <div class="space-y-1.5 pt-3 border-t border-slate-200 dark:border-slate-800">
-        <button type="button" id="soEverywhereBtn" data-action="signOutEverywhere" class="w-full min-h-[44px] rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 text-sm font-bold disabled:opacity-50">Sign out everywhere</button>
+        <button type="button" id="soEverywhereBtn" data-action="signOutEverywhere" class="w-full min-h-[44px] rounded-xl border border-rose-500/40 text-rose-700 dark:text-rose-400 text-sm font-bold disabled:opacity-50">Sign out everywhere</button>
         <p class="text-xs text-slate-500 dark:text-slate-400">Every phone and computer has to sign in again (fingerprint still works). For a lost phone, or if you think someone else got in.</p>
       </div>
     </div>
@@ -689,7 +695,7 @@
 
         <!-- Personal items (Half only): what is only yours / only theirs comes off before the rest is halved. Nothing extra
              is saved: the spend saves their share, as a custom split does. -->
-        <div id="personalBox" class="hidden bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+        <div id="personalBox" class="hidden bg-slate-50 dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label for="personalMine" class="block mb-1 text-slate-500 dark:text-slate-400">Only mine</label>
@@ -713,7 +719,7 @@
         </div>
 
         <!-- DYNAMIC MULTI-PERSON / GROUP SPLIT DRAWER -->
-        <div id="customSplitBox" class="hidden bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2.5 text-xs">
+        <div id="customSplitBox" class="hidden bg-slate-50 dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2.5 text-xs">
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-slate-500 dark:text-slate-300">1. Tap people to include:</span>
             <button type="button" data-action="applyEqualGroupSplit" class="hit hit-36 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md">
@@ -727,7 +733,7 @@
           <!-- Equal Split Option: Include Me -->
           <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-0.5">
             <label class="hit hit-36 flex items-center gap-1.5 cursor-pointer">
-              <input id="chkEqualIncludeMe" type="checkbox" checked data-change="includeMeChanged" class="rounded text-emerald-500" />
+              <input id="chkEqualIncludeMe" type="checkbox" checked data-change="includeMeChanged" class="w-5 h-5 accent-emerald-500" />
               <span>Include me when splitting equally</span>
             </label>
           </div>
@@ -831,10 +837,10 @@
         <p id="bankLeaves" class="hidden px-1 text-xs text-slate-500 dark:text-slate-400 leading-snug"></p>
         <p id="bankNote" class="px-1 text-xs font-medium text-slate-700 dark:text-slate-200 leading-snug"></p>
         <!-- Over £100: one question before anything is saved. -->
-        <div id="bankAsk" class="hidden rounded-xl border border-amber-500/60 bg-amber-500/10 px-3.5 py-3 space-y-2.5">
-          <p id="bankAskText" class="text-sm font-semibold text-slate-900 dark:text-white leading-snug"></p>
+        <div id="bankAsk" class="hidden rounded-xl bg-amber-500/10 border border-amber-500/60 text-amber-700 dark:text-amber-300 px-3.5 py-3 space-y-2.5">
+          <p id="bankAskText" class="text-sm font-semibold leading-snug"></p>
           <div class="grid grid-cols-2 gap-2">
-            <button type="button" id="btnBankNo" data-action="bankAskNo" class="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-600 text-sm font-semibold text-slate-700 dark:text-slate-200">Check it</button>
+            <button type="button" id="btnBankNo" data-action="bankAskNo" class="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm">Check it</button>
             <button type="button" id="btnBankYes" data-action="bankAskYes" class="min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">Yes, add it</button>
           </div>
         </div>
@@ -869,7 +875,7 @@
         <p id="owedPayHint" class="mt-1.5 px-0.5 text-xs text-slate-500 dark:text-slate-400"></p>
       </div>
 
-      <div id="owedPayList" class="px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 divide-y divide-slate-200 dark:divide-slate-700"></div>
+      <div id="owedPayList" class="px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 divide-y divide-slate-200 dark:divide-slate-700"></div>
 
       <div id="owedPayAfter" class="hidden flex items-baseline justify-between gap-3 px-1 text-xs">
         <span id="owedPayStill" class="shrink-0 font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"></span>
@@ -943,7 +949,7 @@
           <p id="halfLine1"></p>
           <p id="halfLine2" class="hidden"></p>
         </div>
-        <button type="button" id="btnHalf" data-action="toggleHalf" aria-pressed="false" class="w-full min-h-[44px] rounded-xl border border-emerald-500/60 text-emerald-600 dark:text-emerald-400 font-bold text-sm whitespace-nowrap"></button>
+        <button type="button" id="btnHalf" data-action="toggleHalf" aria-pressed="false" class="w-full min-h-[44px] rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm whitespace-nowrap"></button>
         <button type="button" id="btnHalfChange" data-action="halfChangeAmounts" class="hidden w-full min-h-[44px] text-xs font-semibold text-emerald-600 dark:text-emerald-400 underline underline-offset-2 whitespace-nowrap">Change amounts</button>
       </div>
 
@@ -1031,7 +1037,7 @@
       </div>
 
       <div id="whoListRows" role="radiogroup" aria-labelledby="whoListTitle"
-           class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 divide-y divide-slate-200 dark:divide-slate-700 overflow-hidden"></div>
+           class="space-y-2"></div>
 
       <!-- Someone paid for me: who paid, and your share (it goes in Owed as you owing them; nothing on your cards) -->
       <div id="iOweStep" class="hidden space-y-3">
@@ -1121,9 +1127,9 @@
         <h3 id="nmTitle" class="text-sm font-bold text-slate-900 dark:text-white">Start new month</h3>
         <button type="button" data-action="closeNewMonthModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
-      <div id="nmWaiting" class="hidden rounded-xl px-3 py-2.5 text-xs bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center gap-3">
+      <div id="nmWaiting" class="hidden rounded-xl px-3 py-2.5 text-xs bg-amber-500/10 border border-amber-500/60 text-amber-700 dark:text-amber-300 flex items-center gap-3">
         <span id="nmWaitingText" class="flex-1"></span>
-        <button type="button" id="nmSendBtn" data-action="sendWaitingBeforeNewMonth" class="hit h-9 px-3 rounded-lg font-bold whitespace-nowrap disabled:opacity-60" style="background:#F59E0B;color:#0B0F19">Send now</button>
+        <button type="button" id="nmSendBtn" data-action="sendWaitingBeforeNewMonth" class="hit h-9 px-3 rounded-lg font-bold whitespace-nowrap bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-60">Send now</button>
       </div>
       <p id="nmMsg" class="hidden"></p>
 
@@ -1132,7 +1138,7 @@
           <label for="nmName" class="font-medium text-slate-500 dark:text-slate-400 block mb-1">New month name</label>
           <input id="nmName" type="text" enterkeyhint="next" data-enter="nmPaycheck" data-input="updateNewMonthName"
                  class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
-          <p id="nmExistsWarn" class="hidden mt-1.5 rounded-lg px-2.5 py-2 bg-rose-500/10 text-rose-600 dark:text-rose-400"></p>
+          <p id="nmExistsWarn" class="hidden mt-1.5 rounded-lg px-2.5 py-2 bg-rose-500/10 text-rose-700 dark:text-rose-400"></p>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5">
@@ -1145,7 +1151,7 @@
           <div>
             <label for="nmSavings" class="font-medium text-slate-500 dark:text-slate-400 block mb-1 whitespace-nowrap">Moving to Marcus (£)</label>
             <input id="nmSavings" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0"
-                   class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm tabular-nums font-semibold text-amber-700 dark:text-amber-400 focus:outline-none focus:border-emerald-500" />
+                   class="w-full bg-amber-500/10 border border-amber-500/60 text-amber-700 dark:text-amber-300 rounded-xl px-3 py-2 text-sm tabular-nums font-semibold focus:outline-none focus:border-emerald-500" />
             <p id="nmSavingsErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
           </div>
         </div>
@@ -1153,7 +1159,7 @@
         <!-- What carries over: balances and what is still owed (plain lists), then the bills (the one list you can change) -->
         <section aria-labelledby="roBalHead">
           <div class="flex items-baseline justify-between gap-2 mb-1.5"><h4 id="roBalHead" class="font-bold text-slate-900 dark:text-white truncate min-w-0">Balances carrying over</h4></div>
-          <div class="bg-slate-50 dark:bg-slate-800/80 px-3 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/70 dark:divide-slate-700/70">
+          <div class="bg-slate-50 dark:bg-slate-800 px-3 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/70 dark:divide-slate-700/70">
             <div class="py-2 flex justify-between gap-2"><span>Nationwide</span><strong id="roNCA" class="tabular-nums whitespace-nowrap">£—</strong></div>
             <div class="py-2 flex justify-between gap-2"><span>Marcus</span><strong id="roMarcus" class="tabular-nums whitespace-nowrap">£—</strong></div>
             <div class="py-2 flex justify-between gap-2"><span>Amex</span><strong id="roAmex" class="tabular-nums whitespace-nowrap">£—</strong></div>
@@ -1167,7 +1173,7 @@
             <h4 id="roOwedHead" class="font-bold text-slate-900 dark:text-white truncate min-w-0">Still owed, carrying over</h4>
             <span id="roSettle" class="tabular-nums whitespace-nowrap shrink-0 text-slate-500 dark:text-slate-400">—</span>
           </div>
-          <div id="roOwedList" class="hidden bg-slate-50 dark:bg-slate-800/80 px-3 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/70 dark:divide-slate-700/70"></div>
+          <div id="roOwedList" class="hidden bg-slate-50 dark:bg-slate-800 px-3 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/70 dark:divide-slate-700/70"></div>
           <p id="roOwedNote" class="mt-1.5 text-slate-500 dark:text-slate-400">Lines you're still owed come across as they are.</p>
         </section>
 
@@ -1176,7 +1182,7 @@
             <h4 id="roBillsHead" class="font-bold text-slate-900 dark:text-white truncate min-w-0">Bills coming in</h4>
             <span class="tabular-nums whitespace-nowrap shrink-0 text-slate-500 dark:text-slate-400"><span id="roBudCount">0</span> ticked</span>
           </div>
-          <div id="roBudgetChecklist" class="bg-slate-50 dark:bg-slate-800/80 px-3 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/70 dark:divide-slate-700/70"></div>
+          <div id="roBudgetChecklist" class="bg-slate-50 dark:bg-slate-800 px-3 rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/70 dark:divide-slate-700/70"></div>
           <p class="mt-1.5 text-slate-500 dark:text-slate-400">Monthly bills ticked, one-offs not. Tap to change.</p>
         </section>
       </div>
@@ -1194,6 +1200,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=2eba97244e"></script>
-  <script src="app.js?v=15c716dfe2"></script>
+  <script src="app.js?v=a0c62ee804"></script>
 </body>
 </html>

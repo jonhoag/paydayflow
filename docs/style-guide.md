@@ -43,7 +43,7 @@ Neutrals are Tailwind **slate**. Brand = **emerald**. **Rose** = errors, destruc
 | Primary button | `bg-emerald-500 hover:bg-emerald-400 text-slate-950` | same | one per sheet |
 | Destructive tint | `bg-rose-500/10 text-rose-700` | `dark:text-rose-400` | Delete |
 | Destructive solid (final confirm only) | `bg-rose-600 text-white` | same | Delete anyway |
-| Caution | `bg-amber-500/10 border-amber-500/60`, or `bg-amber-500/15 text-amber-700` | `dark:text-amber-300` | question box, waiting banner |
+| Caution (`CAREFUL`; `CAREFUL_BOX` keeps the words' own colours) | `bg-amber-500/10 border border-amber-500/60 text-amber-700` | `dark:text-amber-300` | question box, waiting banner, What if chip, badge and hint, Moving to Marcus box |
 | Hero ("Money Left") | `bg-emerald-50 border-emerald-200 text-emerald-950` | `dark:bg-[#0E1E1A] dark:border-emerald-900 dark:text-emerald-50` | home |
 
 Rules:
@@ -132,18 +132,18 @@ One look everywhere. **Track** (markup): `grid grid-cols-N gap-1 bg-slate-100 da
 | Kind | Classes |
 |---|---|
 | **Primary** (one per sheet, in `.sheet-foot`) | `w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition` (+ `disabled:opacity-50`) |
-| **Secondary** | grey fill (decided, 11(c)): `min-h-[44px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs`. The older outline (`border border-slate-300 dark:border-slate-600 text-sm font-semibold`) is an exception; do not copy it |
+| **Secondary** | grey fill (11(c)), `SECONDARY` = `bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold` + the size classes (`min-h-[44px] px-4 rounded-xl text-xs` or `text-sm`): Check it, Cancel, Test it now, ＋ Add bill, Change amounts. On an inset panel (`bg-slate-50 dark:bg-slate-800`), where that fill would vanish, use `SECONDARY_INSET` (`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700`): the Half card button, Send again |
 | **Outline green** (optional extra step in a card) | `w-full min-h-[44px] rounded-xl border border-emerald-500/60 text-emerald-600 dark:text-emerald-400 font-bold text-sm` |
 | **Destructive** (opens a question) | `min-h-[44px] px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-400 font-bold text-xs transition` |
 | **Destructive confirm** (second step only) | `min-h-[44px] flex-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm` |
-| **Pill** (small list action) | `hit h-8 px-3 rounded-full border text-xs font-semibold whitespace-nowrap border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300` |
+| **Pill** (small list action) | `PILL_GO` for a pill that does the thing (All paid back, the search chip): `hit h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap border border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300`; `PILL_QUIET` for a quiet one (Undo, Restore, Details, Stop): same size, `bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200` |
 | **Text link-button** | `h-9 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300` |
-| **Tick** (paid / paid back) | `TICK_BTN`: 32px circle with `hit`, a check icon, `aria-label="Mark X paid"` |
+| **Tick** (paid / paid back) | `TICK_BTN`: 32px circle with `hit`, a check icon, `aria-label="Mark X paid"`. Solid green tick circles that only show a choice (Paid from, Owed pay sheet, the new-month checklist) are allowed: they are marks, not buttons |
 | **Show all** | `w-full h-11 text-xs font-semibold text-emerald-600 dark:text-emerald-400` |
 
 A sheet has **one** solid green button. Destructive is rose tint first, rose solid only on the "Are you sure" step. An icon-only button has `aria-label`.
 
-**Tap again to confirm** (Not sent Remove, fingerprint device Remove, Replace month): the first tap turns the same button into the armed look `ARMED` (`bg-rose-600 hover:bg-rose-500 text-white`) with words "Tap again to …" (or the plain action word where the sheet already says what it does) and keeps its size and tap area; it goes back after a few seconds. Use it only where a question sheet would be heavier than the action.
+**Tap again to confirm** (Not sent Remove, fingerprint device Remove and Turn off, Sign out's buttons, Replace month): the first tap turns the same button into the armed look `ARMED` (`bg-rose-600 hover:bg-rose-500 text-white`) with words "Tap again to …" (or the plain action word where the sheet already says what it does) and keeps its size and tap area; it goes back after a few seconds. Use it only where a question sheet would be heavier than the action.
 
 ### 5.4 Form fields
 - **Amount first** (what you know at the till): amount box, then words, then card/who. Amount box: `w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-[28px] leading-9 tabular-nums font-bold ... focus:outline-none focus:border-emerald-500`, `type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next|done" placeholder="0.00"`, label "Amount (£)". The Bill form's amount box is the same; Start new month and "Your share" use a smaller `text-sm` box.
@@ -153,6 +153,7 @@ A sheet has **one** solid green button. Destructive is rose tint first, rose sol
 - **Parse with `parseAmount` / `checkedAmount(id, needed)`**, never `parseFloat`. Money boxes are text with a decimal keypad, never `type=number`.
 - **Error line:** `<p id="<boxId>Err" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>`; call `showFieldError(id, msg)` and `clearFieldError(id)` (cleared on typing). A sheet-level problem uses a rose-tint line or the sheet's own error `<p>`.
 - Disabled: `disabled:opacity-50`. Checkbox: `w-5 h-5 rounded accent-emerald-500` inside a `min-h-[44px]` label.
+- **Drop-down (`<select>`):** one look, the header month box: `SELECT_BOX` in a `relative` wrapper with `SELECT_ARROW` (▼) beside it; `text-xs` inside sheets.
 
 ### 5.5 Lists and rows
 - **Activity row:** one `<button type="button" data-action="openEditTxForRow">` (a `<div class="opacity-60">` while saving), `tx-row w-[calc(100%+0.75rem)] text-left py-2.5 px-1.5 -mx-1.5 min-h-[48px] rounded-lg flex items-center justify-between gap-2 text-sm`. Left: bank logo, then name (`font-medium truncate`) over the day (11px caption). Right (`shrink-0`): amount `tabular-nums font-semibold whitespace-nowrap` + `moneyTone`, then `SAVING_TAG`. `aria-label="Edit <name>, <signed amount>, <card>"`. The row is the tap target: no pencil.
@@ -188,8 +189,8 @@ One toast on screen. Use `showToast(msg, opts)` only; never draw your own.
 - **Empty list:** `emptyRow(text, pad)`: centred `text-xs text-slate-500` with a green check ("All clear"). Loading: same row, "Loading…". No match: `<p class="py-3 text-sm text-slate-500 dark:text-slate-400 text-center">`.
 - **Saving tag:** `SAVING_TAG` ("saving…", lower case, `text-xs text-slate-500`) where the row's buttons will be; the row is `opacity-60` and not tappable. Never a spinner.
 - **Info note in a sheet:** `px-1 text-xs font-medium text-slate-700 dark:text-slate-200 leading-snug`. Hint under a field: `mt-1 px-1 text-xs text-slate-500 dark:text-slate-400 leading-snug`. A "can't do this now" line replaces the button area: not an error, not red.
-- **Waiting banner** (amber, one action): `rounded-xl px-3 py-2.5 text-xs bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center gap-3`.
-- **Question box:** amber box, a `text-sm font-semibold` question, two equal 44px buttons in `grid grid-cols-2 gap-2`: outline "Check it" left, green "Yes, add it" right. Bound to the figure asked about; disappears if it changes.
+- **Waiting banner** (amber, one action): `rounded-xl px-3 py-2.5 text-xs flex items-center gap-3` + `CAREFUL`; its one button (Send now) is solid amber `bg-amber-500 hover:bg-amber-400 text-slate-950`.
+- **Question box:** amber box, a `text-sm font-semibold` question, two equal 44px buttons in `grid grid-cols-2 gap-2`: grey "Check it" left, green "Yes, add it" right. Bound to the figure asked about; disappears if it changes.
 - **Sync status** is the sync button's colour only; any words are red and only on failure. **What if** is amber (a pill on the hero, an amber chip, a hint line); ticks are hidden while it is on.
 
 ## 6. Words
@@ -261,15 +262,12 @@ Line numbers approximate.
 - Sheet spacing `space-y-3` (Spending ~531, Who's list ~1017) or `space-y-4` (Passkey ~553, Sign out ~575, Not sent ~603).
 - `gap-1.5` tracks: Money out/in (~623), ~896, ~1066, ~1076.
 - Close buttons without the dark hover (12 of them, e.g. ~619) and `owedPayModal` close (~857).
-- Indigo bill-kind icon (`text-indigo-400`, app ~2708, ~5175); amber `text-amber-400`.
-- Raw hex: sign-in screen, sync button, `#soSendBtn` and `#nmSendBtn` ("Send now", `#F59E0B`/`#0B0F19`), `.sidebar` dark `#1E2631` (idx ~34).
-- Start new month: pay box `text-emerald-500`, savings box `text-amber-700 dark:text-amber-400`.
-- Rose variants: `text-rose-600` (new-month warning, Sign out buttons); `#soEverywhereBtn` is a rose outline button, a fourth destructive look.
+- Indigo bill-kind icon (`text-indigo-400`, app ~2708, ~5175).
+- Raw hex: sync button, `.sidebar` dark `#1E2631` (idx ~34). The sign-in lock screen is always dark on purpose and keeps its inline colours (not an exception to fix).
+- Start new month: pay box `text-emerald-500`.
+- `#soEverywhereBtn` is a rose outline button, a fourth destructive look.
 - `#passkeyModal` has no backdrop close (no inputs; fine, but not listed in 5.1).
-- Sign out's three buttons and the fingerprint "Turn off" arm by changing their words only, without the `ARMED` look (5.3).
 - Sub-44px targets: close button 40px (relies on `.hit`); person chips in `renderPersonChips` have only `hit-28` (28px), because the Split equally button sits just above them; `hit-28` is for that row only.
-- Amber "careful" has three recipes (question box border, waiting banner fill, What if chip); move them to rule 9.13.
-- Outline secondary buttons (for example "Check it" in the question box) should become grey fill (9.14).
 - Hard-coded picked classes in idx (`dir_*`, Spending tabs) repeat `PICKED`; a test keeps them honest.
 
 ## 11. Decided by Jon (2026-12-19)
@@ -285,4 +283,4 @@ Decided by Jon (2026-12-20):
 (f) **Desktop sizes:** desktop-only controls (sidebar, desktop header icons) may be smaller than 44px; a larger screen and a mouse need less.
 (g) **No keypad on edit:** opening something to edit or review does not put the cursor in a box; only sheets for something new do.
 
-Existing screens that do not follow (b) and (c) yet are in section 10, for a later tidy-up batch.
+All of (a) to (g) are now followed by the existing screens (style batches S1-S3, 2026-12-20/21).
