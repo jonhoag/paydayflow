@@ -237,7 +237,8 @@ uiSuite(async ({ open, step }) => {
     });
 
     await step(`${tag}: Sign out's three tap-again buttons use ARMED, keep their words, Send now is solid amber`, async () => {
-      await page.evaluate(() => { saveOutbox([{ id: 'w1', payload: { sheetName: activeMonth, account: 'amex', merchant: 'Corner Cafe', grossAmount: 8.4, isRecurring: false, splits: [], marcusShare: 0, markNeed: false } }]);
+      await page.evaluate(() => { // set aside, so flushOutbox never sends it in the background mid-test (it still counts as waiting)
+        saveOutbox([{ id: 'w1', setAside: 'Your sheet turned down this payment.', payload: { sheetName: activeMonth, account: 'amex', merchant: 'Corner Cafe', grossAmount: 8.4, isRecurring: false, splits: [], marcusShare: 0, markNeed: false } }]);
         localStorage.setItem('pf_passkey_cid', 'dev1'); openSignOutModal(); });
       await uses('#soWaiting', 'CAREFUL');
       assert.deepStrictEqual(await page.evaluate(() => ['bg-amber-500', 'text-slate-950'].filter(t => !document.getElementById('soSendBtn').classList.contains(t))), [], 'Send now is solid amber');
