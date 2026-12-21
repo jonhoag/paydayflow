@@ -135,7 +135,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       });
       await p6.waitForFunction(() => apiInflight === 0 && state.budgets.some(b => b.name === 'Long list bill 15'));
       await p6.click('nav button[data-nav="budgets"]');
-      const target = '#upcomingBudgetsList button[aria-label="Edit Long list bill 15"]';
+      const target = '#upcomingBudgetsList button[aria-label^="Edit Long list bill 15,"]';
       await p6.$eval(target, el => el.scrollIntoView({ block: 'center' }));
       const before = await p6.evaluate(() => scrollY);
       assert.ok(before > 300, 'the bill should be far down the page: ' + before);
@@ -407,8 +407,10 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   });
   await step('bills: Restore of a paid bill with no remembered amount puts the cursor in Amount', async () => {
     try {
-      await page.evaluate(() => openBudgetForm(4, 'Some bill', 0, true));
+      // (through Restore itself: opening the bill to look at it brings no keypad (11(g)), Restore asks for the amount)
+      await page.evaluate(() => { const b = state.budgets.find(x => !x.pending && Number(x.amount) !== 0); window.__keep = { b, amount: b.amount, originalBudget: b.originalBudget }; Object.assign(b, { amount: 0, originalBudget: 0 }); restoreBudget(b.row); });
       assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'inpBudAmt');
+      await page.evaluate(() => { const k = window.__keep; Object.assign(k.b, { amount: k.amount, originalBudget: k.originalBudget }); });
       await page.evaluate(() => { closeBudgetForm(); document.activeElement.blur(); openBudgetForm(4, 'Some bill', -20, true); });
       assert.notStrictEqual(await page.evaluate(() => document.activeElement.id), 'inpBudAmt', 'editing a bill with an amount should not pop the keyboard');
     } finally { await page.evaluate(() => closeBudgetForm()); }

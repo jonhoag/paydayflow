@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <!-- Styles are pre-built into tailwind.css (see build-css.js); the service worker keeps a copy for offline use. -->
-  <link rel="stylesheet" href="tailwind.css?v=f4b97622a1">
+  <link rel="stylesheet" href="tailwind.css?v=fe0d7790b5">
   <style>
     /* Inter, served from this site (SIL Open Font License: fonts/OFL.txt): one variable file per set of characters,
        fetched only when the page uses them. Text shows in the fallback font until it arrives. */
@@ -51,6 +51,7 @@
     .hit::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--hit, 44px)); height: max(100%, var(--hit, 44px)); transform: translate(-50%, -50%); }
     .hit-36::after { --hit: 36px; }
     .hit-32::after { --hit: 32px; }
+    .hit-28::after { --hit: 28px; }   /* the person chips: tight under the Equal split button, so 1px more than they are each side, so it stays clear of the Equal split button above */
     /* A tick box in a label with a hit area stays on top of that area, so it still takes a tap on itself. */
     label.hit > input { position: relative; z-index: 1; }
     /* The sync button's colour is the sync status (data-sync, set by updateSyncUi); no dot or badge covers the icon. */
@@ -177,7 +178,7 @@
       <div style="width:52px; height:52px; border-radius:14px; background:rgba(16,185,129,0.15); color:#10B981; display:flex; align-items:center; justify-content:center; font-size:24px; margin:0 auto 16px;"><span data-icon="lock" data-class="w-6 h-6"></span></div>
       <h2 style="margin:0 0 8px; font-size:20px; font-weight:700;">PaydayFlow locked</h2>
       <p id="authLockMsg" style="margin:0 0 24px; font-size:13px; color:#94A3B8; line-height:1.5;">Sign in with your Google account to unlock PaydayFlow.</p>
-      <button id="passkeyUnlockBtn" data-action="unlockWithPasskey" style="display:none; width:100%; min-height:52px; margin:0 0 16px; border:0; border-radius:14px; background:#10B981; color:#052E1F; font-size:15px; font-weight:700; align-items:center; justify-content:center; gap:10px; cursor:pointer;">
+      <button type="button" id="passkeyUnlockBtn" data-action="unlockWithPasskey" style="display:none; width:100%; min-height:52px; margin:0 0 16px; border:0; border-radius:14px; background:#10B981; color:#052E1F; font-size:15px; font-weight:700; align-items:center; justify-content:center; gap:10px; cursor:pointer;">
         <span data-icon="fingerprint" data-class="w-6 h-6"></span><span id="passkeyUnlockLabel">Unlock with fingerprint</span>
       </button>
       <div id="passkeyOr" style="display:none; margin:0 0 14px; font-size:12px; color:#64748B;">or use Google</div>
@@ -193,50 +194,50 @@
           <div class="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center font-bold text-slate-950 text-base">£</div>
           <span class="font-bold text-base tracking-tight text-slate-900 dark:text-white">PaydayFlow</span>
         </div>
-        <button data-action="cycleTheme" id="themeBtnDesktop" title="Theme: Auto / Light / Dark"
+        <button type="button" data-action="cycleTheme" id="themeBtnDesktop" title="Theme: Auto / Light / Dark" aria-label="Theme: change"
                 class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center text-xs font-bold">
           ◐
         </button>
       </div>
 
-      <button data-action="openAddModal" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition flex items-center justify-center gap-1.5">
+      <button type="button" data-action="openAddModal" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition flex items-center justify-center gap-1.5">
         <span>＋ Add spend</span>
       </button>
 
       <nav class="space-y-1 text-sm">
-        <button data-action="jumpToSection" data-arg="top" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl bg-slate-100 text-slate-900 dark:bg-slate-700/70 dark:text-white font-medium">
+        <button type="button" data-action="jumpToSection" data-arg="top" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl bg-slate-100 text-slate-900 dark:bg-slate-700/70 dark:text-white font-medium">
           <span data-icon="home" data-class="w-4 h-4"></span> <span>Home</span>
         </button>
-        <button data-action="jumpToSection" data-arg="budgets" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 font-medium">
+        <button type="button" data-action="jumpToSection" data-arg="budgets" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 font-medium">
           <span data-icon="calendar" data-class="w-4 h-4"></span> <span>Bills</span>
         </button>
-        <button data-action="jumpToSection" data-arg="pending" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 font-medium">
+        <button type="button" data-action="jumpToSection" data-arg="pending" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 font-medium">
           <span data-icon="pound" data-class="w-4 h-4"></span> <span>Owed</span>
         </button>
-        <button data-action="jumpToSection" data-arg="activity" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 font-medium">
+        <button type="button" data-action="jumpToSection" data-arg="activity" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 font-medium">
           <span data-icon="card" data-class="w-4 h-4"></span> <span>Activity</span>
         </button>
-        <button data-action="openSpendModal" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 font-medium">
+        <button type="button" data-action="openSpendModal" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 font-medium">
           <span data-icon="chart" data-class="w-4 h-4"></span> <span>Spending</span>
         </button>
       </nav>
     </div>
 
     <div class="space-y-2 pt-4 border-t border-slate-200 dark:border-slate-700/70">
-      <button data-action="togglePub" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+      <button type="button" data-action="togglePub" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
         <span id="pubSideIcon"><span data-icon="eye_off" data-class="w-3.5 h-3.5"></span></span><span id="pubSideLabel">Hide figures</span>
       </button>
-      <button id="sidePasskeyBtn" data-action="openPasskeyModal" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+      <button type="button" id="sidePasskeyBtn" data-action="openPasskeyModal" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
         <span data-icon="fingerprint" data-class="w-3.5 h-3.5"></span> Fingerprint sign-in
       </button>
-      <button data-action="openNewMonthModal" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+      <button type="button" data-action="openNewMonthModal" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
         <span data-icon="calendar_plus" data-class="w-3.5 h-3.5"></span> Start new month
       </button>
       <a id="rawSheetBtn" href="#" target="_blank" rel="noopener noreferrer"
          class="w-full py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-slate-800/50 dark:hover:bg-slate-800 dark:text-emerald-400 text-xs font-medium flex items-center justify-center gap-1.5">
         <span data-icon="sheet" data-class="w-3.5 h-3.5"></span><span>Open Google sheet</span>
       </a>
-      <button id="sideSignOutBtn" data-action="openSignOutModal" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+      <button type="button" id="sideSignOutBtn" data-action="openSignOutModal" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5">
         <span data-icon="logout" data-class="w-3.5 h-3.5"></span> Sign out
       </button>
     </div>
@@ -249,42 +250,42 @@
     <header class="sticky top-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3.5 lg:px-8 py-2.5 flex items-center justify-between gap-2">
       <div class="relative flex items-center min-w-0 flex-1 max-w-xs">
         <select id="monthSelector" aria-label="Month" data-change="switchMonth"
-                class="w-full appearance-none bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs sm:text-sm rounded-xl pl-3 pr-7 py-2 border border-slate-200 dark:border-slate-700 truncate focus:outline-none focus:border-emerald-500 cursor-pointer">
+                class="w-full appearance-none bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs sm:text-sm rounded-xl pl-3 pr-7 py-2 min-h-[44px] border border-slate-200 dark:border-slate-700 truncate focus:outline-none focus:border-emerald-500 cursor-pointer">
           <option value="">—</option>
         </select>
         <span class="pointer-events-none absolute right-2.5 text-slate-500 dark:text-slate-400 text-xs">▼</span>
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <button data-action="syncNow" id="syncBtn" title="Showing saved figures. Tap to sync" aria-label="Showing saved figures. Tap to sync"
-                class="w-10 h-10 lg:w-8 lg:h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
+        <button type="button" data-action="syncNow" id="syncBtn" title="Showing saved figures. Tap to sync" aria-label="Showing saved figures. Tap to sync"
+                class="hit w-10 h-10 lg:w-8 lg:h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
           <span data-icon="refresh" data-class="w-4 h-4"></span>
         </button>
         <!-- Overflow menu (phone): theme, fingerprint, Spending, new month, the sheet, sign out. Desktop has these in the sidebar. -->
         <div class="relative lg:hidden">
-          <button data-action="toggleMenu" data-stop id="menuBtn" aria-label="More options" aria-haspopup="true" aria-expanded="false"
-                  class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
+          <button type="button" data-action="toggleMenu" data-stop id="menuBtn" aria-label="More options" aria-haspopup="true" aria-expanded="false"
+                  class="hit w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
             <span data-icon="more" data-class="w-5 h-5"></span>
           </button>
           <div id="menuPanel" class="hidden absolute right-0 mt-2 w-60 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-40 text-sm">
-            <button data-action="togglePub" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+            <button type="button" data-action="togglePub" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <span id="pubMenuIcon"><span data-icon="eye_off" data-class="w-4 h-4"></span></span>
               <span id="pubMenuLabel" class="flex-1">Hide figures</span>
             </button>
-            <button data-action="cycleTheme" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+            <button type="button" data-action="cycleTheme" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <span id="themeMenuIcon"><span data-icon="contrast" data-class="w-4 h-4"></span></span>
               <span class="flex-1">Theme</span>
               <span id="themeMenuLabel" class="text-xs text-slate-500 dark:text-slate-400">Auto</span>
             </button>
-            <button id="menuPasskeyItem" data-action="openPasskeyModal" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+            <button type="button" id="menuPasskeyItem" data-action="openPasskeyModal" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <span data-icon="fingerprint" data-class="w-4 h-4"></span>
               <span class="flex-1">Fingerprint sign-in</span>
             </button>
-            <button data-action="openSpendModal" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+            <button type="button" data-action="openSpendModal" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <span data-icon="chart" data-class="w-4 h-4"></span>
               <span class="flex-1">Spending</span>
             </button>
-            <button data-action="menuNewMonth" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+            <button type="button" data-action="menuNewMonth" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <span data-icon="calendar_plus" data-class="w-4 h-4"></span>
               <span class="flex-1">Start new month</span>
             </button>
@@ -293,7 +294,7 @@
               <span class="flex-1">Open Google sheet</span>
             </a>
             <div id="menuSignOutRule" class="my-1.5 border-t border-slate-200 dark:border-slate-700"></div>
-            <button id="menuSignOutItem" data-action="openSignOutModal" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+            <button type="button" id="menuSignOutItem" data-action="openSignOutModal" class="w-full flex items-center gap-3 px-4 py-3 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <span data-icon="logout" data-class="w-4 h-4"></span>
               <span class="flex-1">Sign out</span>
             </button>
@@ -307,7 +308,7 @@
       <h1 class="sr-only">PaydayFlow</h1>
 
       <!-- Sync status lives in the sync button's colour and label (updateSyncUi). Words show only when a sync failed. -->
-      <button id="syncStatus" data-action="syncNote" class="hidden text-xs text-rose-700 dark:text-rose-400 -mb-1 px-1 whitespace-nowrap text-left">
+      <button type="button" id="syncStatus" data-action="syncNote" class="hit hidden text-xs text-rose-700 dark:text-rose-400 -mb-1 px-1 whitespace-nowrap text-left">
         <span id="syncText"></span>
       </button>
 
@@ -318,8 +319,8 @@
           <div class="text-xs font-bold text-slate-900 dark:text-white">Unlock faster with your fingerprint</div>
           <div class="text-xs text-slate-500 dark:text-slate-400">Skip the Google sign-in pages next time.</div>
         </div>
-        <button data-action="openPasskeyModal" class="h-10 px-3 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold whitespace-nowrap">Set up</button>
-        <button data-action="dismissPasskeyOffer" aria-label="Not now" class="w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 text-lg font-bold">✕</button>
+        <button type="button" data-action="openPasskeyModal" class="hit h-10 px-3 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold whitespace-nowrap">Set up</button>
+        <button type="button" data-action="dismissPasskeyOffer" aria-label="Not now" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 text-lg font-bold">✕</button>
       </div>
 
       <!-- 1. HERO BANNER AT VERY TOP: MONEY LEFT -->
@@ -384,15 +385,15 @@
                 <span id="budLeftVal" class="text-sm tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">£—</span>
               </div>
               <div class="flex items-center gap-2 shrink-0" data-stop>
-                <button id="btnAddBill" data-action="openBudgetForm" class="hit text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 rounded-lg whitespace-nowrap">
+                <button type="button" id="btnAddBill" data-action="openBudgetForm" class="hit text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 rounded-lg whitespace-nowrap">
                   ＋ Add
                 </button>
                 <!-- Phone Bills tab: the filter chips fold away behind this (see toggleBudFilters) -->
-                <button data-action="toggleBudFilters" id="bfBtn" aria-label="Filter bills" aria-controls="bfPanel" aria-expanded="false" class="hit w-11 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                <button type="button" data-action="toggleBudFilters" id="bfBtn" aria-label="Filter bills" aria-controls="bfPanel" aria-expanded="false" class="hit w-11 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
                   <span data-icon="filter" data-class="w-[18px] h-[18px]"></span>
                 </button>
                 <!-- Fold arrow: keep the three (Bills, Owed, Activity) identical apart from id, label and controls -->
-                <button data-action="toggleSection" data-arg="budgets" id="chevBudgets" aria-label="Bills" aria-controls="budgetsBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
+                <button type="button" data-action="toggleSection" data-arg="budgets" id="chevBudgets" aria-label="Bills" aria-controls="budgetsBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
               </div>
             </div>
 
@@ -410,13 +411,13 @@
               <div id="bfActive" class="hidden flex flex-wrap gap-2"></div>
               <!-- Filter Chips -->
               <div id="bfPanel"><div class="chip-row flex items-center gap-2 text-xs font-semibold overflow-x-auto">
-                <div class="flex shrink-0 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                <button data-action="setBudFilter" data-arg="all" id="bf_all" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">All</button>
-                <button data-action="setBudFilter" data-arg="recurring" id="bf_recurring" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="repeat" data-class="w-3 h-3"></span>Monthly</span></button>
-                <button data-action="setBudFilter" data-arg="events" id="bf_events" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="sparkle" data-class="w-3 h-3"></span>One-off</span></button>
+                <div role="group" aria-label="Bill type" class="flex shrink-0 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button type="button" data-action="setBudFilter" data-arg="all" id="bf_all" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">All</button>
+                <button type="button" data-action="setBudFilter" data-arg="recurring" id="bf_recurring" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="repeat" data-class="w-3 h-3"></span>Monthly</span></button>
+                <button type="button" data-action="setBudFilter" data-arg="events" id="bf_events" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400"><span class="inline-flex items-center gap-1"><span data-icon="sparkle" data-class="w-3 h-3"></span>One-off</span></button>
                 </div>
                 <!-- What if: while on, each bill gets a switch to leave it out of Money Left (nothing is saved) -->
-                <button data-action="toggleWhatIfMode" id="bf_whatif" aria-pressed="false" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">What if</button>
+                <button type="button" data-action="toggleWhatIfMode" id="bf_whatif" aria-pressed="false" class="hit shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">What if</button>
               </div></div>
               <div id="whatIfHint" class="hidden text-xs text-slate-500 dark:text-slate-400" aria-live="polite">Switch bills off to see Money Left without them.</div>
 
@@ -425,7 +426,7 @@
 
               <!-- Paid bills fold away here (hidden while there are none) -->
               <details id="paidFold" class="hidden pt-2 border-t border-slate-100 dark:border-slate-800 group">
-                <summary class="text-xs font-semibold text-slate-500 dark:text-slate-400 cursor-pointer flex items-center justify-between py-1 select-none">
+                <summary class="text-xs font-semibold text-slate-500 dark:text-slate-400 cursor-pointer flex items-center justify-between min-h-[44px] py-1 select-none">
                   <span>Paid (<span id="clearedBudCount">0</span>)</span>
                   <span class="text-slate-500 dark:text-slate-400 group-open:rotate-180 transition text-xs">▼</span>
                 </summary>
@@ -443,21 +444,21 @@
               <span id="sumPending" class="text-sm tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">£—</span>
             </div>
             <div class="flex items-center gap-2 shrink-0" data-stop>
-              <button id="btnSettleAll" data-action="handleSettleAll" class="hit h-8 text-xs font-semibold px-3 rounded-full border border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300 whitespace-nowrap">
+              <button type="button" id="btnSettleAll" data-action="handleSettleAll" class="hit h-8 text-xs font-semibold px-3 rounded-full border border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300 whitespace-nowrap">
                 <span class="inline-flex items-center gap-1">
                   <span data-icon="check" data-class="w-3.5 h-3.5"></span>All paid back</span>
               </button>
               <!-- Fold arrow: keep identical to the Bills and Activity ones -->
-              <button data-action="toggleSection" data-arg="pending" id="chevPending" aria-label="Owed" aria-controls="pendingBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
+              <button type="button" data-action="toggleSection" data-arg="pending" id="chevPending" aria-label="Owed" aria-controls="pendingBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
             </div>
           </div>
 
           <div id="pendingBody" class="px-4 pb-4 space-y-3 border-t border-slate-100 dark:border-slate-800/80 pt-3">
-            <div id="owedTabs" class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit text-xs font-semibold">
-              <button data-action="setSplitPanel" data-arg="pending" id="pill_pending" class="hit px-3 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
+            <div id="owedTabs" role="group" aria-label="Owed list" class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit text-xs font-semibold">
+              <button type="button" data-action="setSplitPanel" data-arg="pending" id="pill_pending" class="hit whitespace-nowrap px-3 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
                 Still owed
               </button>
-              <button data-action="setSplitPanel" data-arg="settled" id="pill_settled" class="hit px-3 py-1 rounded-lg text-slate-600 dark:text-slate-400">
+              <button type="button" data-action="setSplitPanel" data-arg="settled" id="pill_settled" class="hit whitespace-nowrap px-3 py-1 rounded-lg text-slate-600 dark:text-slate-400">
                 Paid back
               </button>
             </div>
@@ -473,11 +474,11 @@
             <h2 class="text-base font-semibold text-slate-900 dark:text-white"><span class="act-title-home">Activity</span><span class="act-title-tab">Activity</span></h2>
             <div class="flex items-center gap-2 shrink-0" data-stop>
               <!-- Phone Activity tab: the account filters and search fold away behind this (see toggleTxFilters) -->
-              <button data-action="toggleTxFilters" id="txFilterBtn" aria-label="Filter activity" aria-controls="txFilterPanel" aria-expanded="false" class="hit w-11 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+              <button type="button" data-action="toggleTxFilters" id="txFilterBtn" aria-label="Filter activity" aria-controls="txFilterPanel" aria-expanded="false" class="hit w-11 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
                 <span data-icon="filter" data-class="w-[18px] h-[18px]"></span>
               </button>
               <!-- Fold arrow: keep identical to the Bills and Owed ones -->
-              <button data-action="toggleSection" data-arg="activity" id="chevActivity" aria-label="Activity" aria-controls="activityBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
+              <button type="button" data-action="toggleSection" data-arg="activity" id="chevActivity" aria-label="Activity" aria-controls="activityBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
             </div>
           </div>
 
@@ -486,16 +487,16 @@
             <div id="actSpend"></div>
             <div id="txFilterPanel" class="hidden space-y-3">
             <div id="txFilters"><div class="chip-row overflow-x-auto">
-              <div class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold w-max">
-                <button data-action="setTxFilter" data-arg="all" id="txf_all" class="hit px-2.5 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">All</button>
-                <button data-action="setTxFilter" data-arg="amex" id="txf_amex" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Amex</button>
-                <button data-action="setTxFilter" data-arg="barclays" id="txf_barclays" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
-                <button data-action="setTxFilter" data-arg="checking" id="txf_checking" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Nationwide</button>
-                <button data-action="setTxFilter" data-arg="marcus" id="txf_marcus" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
+              <div role="group" aria-label="Account" class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold w-max">
+                <button type="button" data-action="setTxFilter" data-arg="all" id="txf_all" class="hit px-2.5 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">All</button>
+                <button type="button" data-action="setTxFilter" data-arg="amex" id="txf_amex" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Amex</button>
+                <button type="button" data-action="setTxFilter" data-arg="barclays" id="txf_barclays" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
+                <button type="button" data-action="setTxFilter" data-arg="checking" id="txf_checking" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Nationwide</button>
+                <button type="button" data-action="setTxFilter" data-arg="marcus" id="txf_marcus" class="hit px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
               </div>
             </div></div>
             <input id="txSearch" type="text" aria-label="Search activity" placeholder="Filter merchant…" data-input="renderTransactions"
-                   class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
+                   class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 min-h-[44px] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
             </div>
             <!-- With the filters folded away, each one still on shows here; tap it to clear it -->
             <div id="txActive" class="hidden flex flex-wrap gap-2"></div>
@@ -509,40 +510,40 @@
   <!-- MOBILE BOTTOM NAVIGATION BAR -->
   <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-3 py-1.5 flex justify-around items-center z-30 text-xs font-medium text-slate-500 dark:text-slate-400"
        style="padding-bottom: calc(0.375rem + env(safe-area-inset-bottom));">
-    <button data-action="setView" data-arg="home" data-nav="home" aria-current="page" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1 text-emerald-500 font-semibold">
+    <button type="button" data-action="setView" data-arg="home" data-nav="home" aria-current="page" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1 text-emerald-500 font-semibold">
       <span data-icon="home" data-class="w-5 h-5"></span><span>Home</span>
     </button>
-    <button data-action="setView" data-arg="budgets" data-nav="budgets" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1">
+    <button type="button" data-action="setView" data-arg="budgets" data-nav="budgets" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1">
       <span data-icon="calendar" data-class="w-5 h-5"></span><span>Bills</span>
     </button>
-    <button data-action="openAddModal" aria-label="Add spend" class="w-12 h-12 -mt-5 rounded-full bg-emerald-500 text-slate-950 shadow-lg flex items-center justify-center">
+    <button type="button" data-action="openAddModal" aria-label="Add spend" class="w-12 h-12 -mt-5 rounded-full bg-emerald-500 text-slate-950 shadow-lg flex items-center justify-center">
       <span data-icon="plus" data-class="w-6 h-6"></span>
     </button>
-    <button data-action="setView" data-arg="pending" data-nav="pending" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1">
+    <button type="button" data-action="setView" data-arg="pending" data-nav="pending" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1">
       <span data-icon="pound" data-class="w-5 h-5"></span><span>Owed</span>
     </button>
-    <button data-action="setView" data-arg="activity" data-nav="activity" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1">
+    <button type="button" data-action="setView" data-arg="activity" data-nav="activity" class="flex flex-col items-center gap-0.5 min-w-[56px] py-1">
       <span data-icon="card" data-class="w-5 h-5"></span><span>Activity</span>
     </button>
   </nav>
 
   <!-- SPENDING SUMMARY DIALOG -->
   <div id="spendModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4" data-action="closeSpendModal" data-backdrop>
-    <div role="dialog" aria-modal="true" aria-labelledby="spendTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3 shadow-2xl border border-slate-200 dark:border-slate-800">
+    <div role="dialog" aria-modal="true" aria-labelledby="spendTitle" tabindex="-1" class="outline-none bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3 shadow-2xl border border-slate-200 dark:border-slate-800">
       <!-- One row: This month | Year on the left, Mine | Total (also used by the Activity tab: setSpendView) then Close on the right. -->
       <div class="flex items-center gap-1.5">
         <h3 id="spendTitle" class="sr-only">Spending</h3>
         <!-- This month or Year (renderSpend) -->
         <div role="group" aria-label="Spending for" class="shrink-0 flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-          <button data-action="setSpendTab" data-arg="month" id="stab_month" aria-pressed="true" class="hit px-2 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">This month</button>
-          <button data-action="setSpendTab" data-arg="year" id="stab_year" aria-pressed="false" class="hit px-2 py-1 rounded-lg text-slate-600 dark:text-slate-400">Year</button>
+          <button type="button" data-action="setSpendTab" data-arg="month" id="stab_month" aria-pressed="true" class="hit whitespace-nowrap px-2 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">This month</button>
+          <button type="button" data-action="setSpendTab" data-arg="year" id="stab_year" aria-pressed="false" class="hit whitespace-nowrap px-2 py-1 rounded-lg text-slate-600 dark:text-slate-400">Year</button>
         </div>
         <!-- Mine (your share of each spend) or Total (the cards as charged) -->
         <div role="group" aria-label="Show" class="ml-auto shrink-0 flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-          <button data-action="setSpendView" data-arg="mine" id="sv_mine" aria-pressed="true" class="hit px-2 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">Mine</button>
-          <button data-action="setSpendView" data-arg="total" id="sv_total" aria-pressed="false" class="hit px-2 py-1 rounded-lg text-slate-600 dark:text-slate-400">Total</button>
+          <button type="button" data-action="setSpendView" data-arg="mine" id="sv_mine" aria-pressed="true" class="hit whitespace-nowrap px-2 py-1 rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">Mine</button>
+          <button type="button" data-action="setSpendView" data-arg="total" id="sv_total" aria-pressed="false" class="hit whitespace-nowrap px-2 py-1 rounded-lg text-slate-600 dark:text-slate-400">Total</button>
         </div>
-        <button data-action="closeSpendModal" aria-label="Close" class="hit w-10 h-10 -mr-3 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeSpendModal" aria-label="Close" class="hit w-10 h-10 -mr-3 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
       <div id="spendBody" class="space-y-4"></div>
     </div>
@@ -550,16 +551,16 @@
 
   <!-- FINGERPRINT SIGN-IN DIALOG -->
   <div id="passkeyModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div role="dialog" aria-modal="true" aria-labelledby="pkTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
+    <div role="dialog" aria-modal="true" aria-labelledby="pkTitle" tabindex="-1" class="outline-none bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 id="pkTitle" class="text-sm font-bold text-slate-900 dark:text-white inline-flex items-center gap-2"><span data-icon="fingerprint" data-class="w-4 h-4"></span>Fingerprint sign-in</h3>
-        <button data-action="closePasskeyModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closePasskeyModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
       <p id="pkStatus" class="text-xs text-slate-600 dark:text-slate-300"></p>
       <div class="flex gap-2">
-        <button id="pkSetupBtn" data-action="runPasskeySetup" class="hidden flex-1 h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold disabled:opacity-50">Set up on this device</button>
-        <button id="pkTestBtn" data-action="testPasskey" class="hidden flex-1 h-11 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-sm font-bold">Test it now</button>
-        <button id="pkOffBtn" data-action="removeThisPasskey" class="hidden px-4 h-11 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm font-bold">Turn off</button>
+        <button type="button" id="pkSetupBtn" data-action="runPasskeySetup" class="hidden flex-1 min-h-[44px] whitespace-nowrap rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold disabled:opacity-50">Set up on this device</button>
+        <button type="button" id="pkTestBtn" data-action="testPasskey" class="hidden flex-1 min-h-[44px] whitespace-nowrap rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-sm font-bold">Test it now</button>
+        <button type="button" id="pkOffBtn" data-action="removeThisPasskey" class="hidden px-4 min-h-[44px] whitespace-nowrap rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm font-bold">Turn off</button>
       </div>
       <p id="pkMsg" class="hidden"></p>
       <div>
@@ -572,27 +573,27 @@
 
   <!-- SIGN OUT DIALOG -->
   <div id="signOutModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4" data-action="closeSignOutModal" data-backdrop>
-    <div role="dialog" aria-modal="true" aria-labelledby="soTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
+    <div role="dialog" aria-modal="true" aria-labelledby="soTitle" tabindex="-1" class="outline-none bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 id="soTitle" class="text-sm font-bold text-slate-900 dark:text-white inline-flex items-center gap-2"><span data-icon="logout" data-class="w-4 h-4"></span>Sign out of this device</h3>
-        <button data-action="closeSignOutModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeSignOutModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
       <p class="text-xs text-slate-600 dark:text-slate-300">Clears everything this device has saved (figures, bills, Owed, sign-in) and locks the app. Your Google Sheet isn't touched.</p>
       <div id="soWaiting" class="hidden rounded-xl px-3 py-2.5 text-xs bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center gap-3">
         <span id="soWaitingText" class="flex-1"></span>
-        <button id="soSendBtn" data-action="sendWaitingBeforeSignOut" class="h-9 px-3 rounded-lg font-bold whitespace-nowrap disabled:opacity-60" style="background:#F59E0B;color:#0B0F19">Send now</button>
+        <button type="button" id="soSendBtn" data-action="sendWaitingBeforeSignOut" class="hit h-9 px-3 rounded-lg font-bold whitespace-nowrap disabled:opacity-60" style="background:#F59E0B;color:#0B0F19">Send now</button>
       </div>
       <p id="soMsg" class="hidden"></p>
       <div class="space-y-1.5">
-        <button id="soBtn" data-action="signOut" class="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold disabled:opacity-50">Sign out</button>
+        <button type="button" id="soBtn" data-action="signOut" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold disabled:opacity-50">Sign out</button>
         <p id="soKeepNote" class="text-xs text-slate-500 dark:text-slate-400">Fingerprint sign-in stays on, so you can unlock again with a touch.</p>
       </div>
       <div id="soForgetBlock" class="space-y-1.5">
-        <button id="soForgetBtn" data-action="signOutAndForget" class="w-full h-11 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm font-bold disabled:opacity-50">Sign out and forget this device</button>
+        <button type="button" id="soForgetBtn" data-action="signOutAndForget" class="w-full min-h-[44px] rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm font-bold disabled:opacity-50">Sign out and forget this device</button>
         <p class="text-xs text-slate-500 dark:text-slate-400">Also turns off fingerprint sign-in here. For a phone you're passing on or a shared computer.</p>
       </div>
       <div class="space-y-1.5 pt-3 border-t border-slate-200 dark:border-slate-800">
-        <button id="soEverywhereBtn" data-action="signOutEverywhere" class="w-full h-11 rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 text-sm font-bold disabled:opacity-50">Sign out everywhere</button>
+        <button type="button" id="soEverywhereBtn" data-action="signOutEverywhere" class="w-full min-h-[44px] rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 text-sm font-bold disabled:opacity-50">Sign out everywhere</button>
         <p class="text-xs text-slate-500 dark:text-slate-400">Every phone and computer has to sign in again (fingerprint still works). For a lost phone, or if you think someone else got in.</p>
       </div>
     </div>
@@ -600,10 +601,10 @@
 
   <!-- NOT SENT: SPENDS SET ASIDE -->
   <div id="notSentModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4" data-action="closeNotSentModal" data-backdrop>
-    <div role="dialog" aria-modal="true" aria-labelledby="nsTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
+    <div role="dialog" aria-modal="true" aria-labelledby="nsTitle" tabindex="-1" class="outline-none bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 id="nsTitle" class="text-sm font-bold text-slate-900 dark:text-white">Not sent</h3>
-        <button data-action="closeNotSentModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeNotSentModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
       <p class="text-xs text-slate-600 dark:text-slate-300">These are saved on this device only. If one may already be in your sheet, check there before sending it again.</p>
       <p id="nsMsg" class="hidden"></p>
@@ -616,11 +617,11 @@
     <div role="dialog" aria-modal="true" aria-labelledby="addModalTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 id="addModalTitle" class="text-sm font-bold text-slate-900 dark:text-white">Add spend</h3>
-        <button data-action="closeAddModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeAddModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
 
       <!-- Spend (-) vs Refund / Money In (+) Toggle -->
-      <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+      <div role="group" aria-label="Money out or in" class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
         <button type="button" data-action="setTxDirection" data-arg="spend" id="dir_spend" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="arrow-up-right" data-class="w-3.5 h-3.5"></span>Money out (−)</span>
         </button>
@@ -648,10 +649,10 @@
       <div id="addAcctBlock">
         <p id="lblAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card or account</p>
         <div role="group" aria-labelledby="lblAcct" class="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-          <button type="button" data-action="selectAcct" data-arg="amex" id="acct_amex" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">Amex</button>
-          <button type="button" data-action="selectAcct" data-arg="barclays" id="acct_barclays" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
-          <button type="button" data-action="selectAcct" data-arg="checking" id="acct_checking" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Nationwide</button>
-          <button type="button" data-action="selectAcct" data-arg="marcus" id="acct_marcus" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
+          <button type="button" data-action="selectAcct" data-arg="amex" id="acct_amex" class="min-h-[44px] whitespace-nowrap rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">Amex</button>
+          <button type="button" data-action="selectAcct" data-arg="barclays" id="acct_barclays" class="min-h-[44px] whitespace-nowrap rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
+          <button type="button" data-action="selectAcct" data-arg="checking" id="acct_checking" class="min-h-[44px] whitespace-nowrap rounded-lg text-slate-600 dark:text-slate-400">Nationwide</button>
+          <button type="button" data-action="selectAcct" data-arg="marcus" id="acct_marcus" class="min-h-[44px] whitespace-nowrap rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
         </div>
       </div>
 
@@ -693,13 +694,13 @@
             <div>
               <label for="personalMine" class="block mb-1 text-slate-500 dark:text-slate-400">Only mine</label>
               <div class="relative"><span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 tabular-nums">£</span>
-                <input id="personalMine" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" data-input="onPersonalInput"
+                <input id="personalMine" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="0.00" data-enter="personalTheirs" data-input="onPersonalInput"
                        class="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-6 pr-2 text-sm tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" /></div>
             </div>
             <div>
               <label for="personalTheirs" id="personalTheirsLbl" class="block mb-1 text-slate-500 dark:text-slate-400 truncate">Only theirs</label>
               <div class="relative"><span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 tabular-nums">£</span>
-                <input id="personalTheirs" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" data-input="onPersonalInput"
+                <input id="personalTheirs" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0.00" data-enter="btnSubmitTx" data-input="onPersonalInput"
                        class="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-6 pr-2 text-sm tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" /></div>
             </div>
           </div>
@@ -738,7 +739,7 @@
       </div>
 
       <div class="sheet-foot">
-        <button id="btnSubmitTx" data-action="submitExpense" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
+        <button type="button" id="btnSubmitTx" data-action="submitExpense" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
           Save spend
         </button>
       </div>
@@ -752,7 +753,7 @@
     <div role="dialog" aria-modal="true" aria-labelledby="payTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 class="text-sm font-bold text-slate-900 dark:text-white inline-flex items-center gap-2"><span id="payLogo" class="inline-flex"></span><span id="payTitle">Account</span></h3>
-        <button data-action="closePayModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closePayModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
 
       <div role="group" aria-label="Sheet" class="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
@@ -843,10 +844,10 @@
       <!-- The two tabs' buttons (Pay on Pay off, Add a correction on My bank says) sit here, straight under the sheet, so the strip is sticky and
            opaque like every other sheet's (the CSS looks for a strip that is a direct child). app.js shows the one the open tab needs. -->
       <div id="payFoot" class="sheet-foot hidden">
-        <button id="btnPay" data-action="submitPayCard" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">Pay</button>
+        <button type="button" id="btnPay" data-action="submitPayCard" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">Pay</button>
       </div>
       <div id="bankFoot" class="sheet-foot hidden">
-        <button id="btnBank" data-action="submitBank" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">Add a correction</button>
+        <button type="button" id="btnBank" data-action="submitBank" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">Add a correction</button>
       </div>
     </div>
   </div>
@@ -856,7 +857,7 @@
     <div role="dialog" aria-modal="true" aria-labelledby="owedPayTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 id="owedPayTitle" class="text-sm font-bold text-slate-900 dark:text-white truncate">Paid</h3>
-        <button data-action="closeOwedPay" aria-label="Close" class="hit w-10 h-10 -mr-2 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeOwedPay" aria-label="Close" class="hit w-10 h-10 -mr-2 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
 
       <div>
@@ -876,27 +877,27 @@
       </div>
 
       <div class="sheet-foot">
-        <button id="btnOwedPay" data-action="submitOwedPay" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition disabled:opacity-50">Save as paid back</button>
+        <button type="button" id="btnOwedPay" data-action="submitOwedPay" class="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition disabled:opacity-50">Save as paid back</button>
       </div>
     </div>
   </div>
 
   <!-- MODAL 2: EDIT OR MOVE SPEND (With Spend (-) vs Credit (+) Toggle) -->
   <div id="editTxModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div role="dialog" aria-modal="true" aria-labelledby="editTxTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+    <div role="dialog" aria-modal="true" aria-labelledby="editTxTitle" tabindex="-1" class="outline-none bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <div>
           <h3 id="editTxTitle" class="text-sm font-bold text-slate-900 dark:text-white">Edit spend</h3>
           <p class="text-xs text-slate-500 dark:text-slate-400">Change the card, the amount, or money out / in</p>
         </div>
-        <button data-action="closeEditTxModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeEditTxModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
 
       <input type="hidden" id="editTxRow" />
       <input type="hidden" id="editTxOldAcct" />
 
       <!-- Sign Toggle for Edit Modal -->
-      <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+      <div role="group" aria-label="Money out or in" class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
         <button type="button" data-action="setEditTxSign" data-arg="-1" id="etsign_neg" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="minus" data-class="w-3.5 h-3.5"></span>Money out (−)</span>
         </button>
@@ -909,7 +910,7 @@
       <div class="space-y-2.5">
         <div>
           <label for="editTxAmt" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Amount (£)</label>
-          <input id="editTxAmt" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" data-enter="editTxDesc" data-input="onGrossAmountInput"
+          <input id="editTxAmt" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="0.00" data-enter="editTxDesc" data-input="onGrossAmountInput"
                  class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-[28px] leading-9 tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="editTxAmtErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
@@ -924,10 +925,10 @@
       <div>
         <p id="lblEditAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card or account</p>
         <div role="group" aria-labelledby="lblEditAcct" class="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-          <button type="button" data-action="selectEditTxAcct" data-arg="amex" id="etx_amex" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Amex</button>
-          <button type="button" data-action="selectEditTxAcct" data-arg="barclays" id="etx_barclays" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
-          <button type="button" data-action="selectEditTxAcct" data-arg="checking" id="etx_checking" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Nationwide</button>
-          <button type="button" data-action="selectEditTxAcct" data-arg="marcus" id="etx_marcus" class="min-h-[44px] rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
+          <button type="button" data-action="selectEditTxAcct" data-arg="amex" id="etx_amex" class="min-h-[44px] whitespace-nowrap rounded-lg text-slate-600 dark:text-slate-400">Amex</button>
+          <button type="button" data-action="selectEditTxAcct" data-arg="barclays" id="etx_barclays" class="min-h-[44px] whitespace-nowrap rounded-lg text-slate-600 dark:text-slate-400">Barclays</button>
+          <button type="button" data-action="selectEditTxAcct" data-arg="checking" id="etx_checking" class="min-h-[44px] whitespace-nowrap rounded-lg text-slate-600 dark:text-slate-400">Nationwide</button>
+          <button type="button" data-action="selectEditTxAcct" data-arg="marcus" id="etx_marcus" class="min-h-[44px] whitespace-nowrap rounded-lg text-slate-600 dark:text-slate-400">Marcus</button>
         </div>
       </div>
 
@@ -964,14 +965,14 @@
     <div role="dialog" aria-modal="true" aria-labelledby="refundTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 id="refundTitle" class="text-sm font-bold text-slate-900 dark:text-white">Refund</h3>
-        <button data-action="closeRefundModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeRefundModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
 
       <p id="refundLinked" class="text-[13px] leading-snug text-slate-500 dark:text-slate-400"></p>
 
       <div>
         <label for="refundAmt" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Amount (£)</label>
-        <input id="refundAmt" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" data-enter="refundDesc" data-input="renderRefundSheet"
+        <input id="refundAmt" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="0.00" data-enter="refundDesc" data-input="renderRefundSheet"
                class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-[28px] leading-9 tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
         <p id="refundAmtErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
       </div>
@@ -984,17 +985,17 @@
       <div>
         <p id="lblRefundAcct" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Card or account</p>
         <div role="group" aria-labelledby="lblRefundAcct" class="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-          <button type="button" data-action="pickRefundAcct" data-arg="amex" id="rfx_amex" class="min-h-[44px] rounded-xl">Amex</button>
-          <button type="button" data-action="pickRefundAcct" data-arg="barclays" id="rfx_barclays" class="min-h-[44px] rounded-xl">Barclays</button>
-          <button type="button" data-action="pickRefundAcct" data-arg="checking" id="rfx_checking" class="min-h-[44px] rounded-xl">Nationwide</button>
+          <button type="button" data-action="pickRefundAcct" data-arg="amex" id="rfx_amex" class="min-h-[44px] whitespace-nowrap rounded-xl">Amex</button>
+          <button type="button" data-action="pickRefundAcct" data-arg="barclays" id="rfx_barclays" class="min-h-[44px] whitespace-nowrap rounded-xl">Barclays</button>
+          <button type="button" data-action="pickRefundAcct" data-arg="checking" id="rfx_checking" class="min-h-[44px] whitespace-nowrap rounded-xl">Nationwide</button>
         </div>
       </div>
       <div id="refundWhoseBox">
         <p id="lblRefundWhose" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Whose was it?</p>
         <div id="refundWhose" role="radiogroup" aria-labelledby="lblRefundWhose" class="grid gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
-          <button type="button" role="radio" data-action="pickRefundWhose" data-arg="shared" id="rfw_shared" class="px-1 whitespace-nowrap">Shared</button>
-          <button type="button" role="radio" data-action="pickRefundWhose" data-arg="mine" id="rfw_mine" class="px-1 whitespace-nowrap">Just mine</button>
-          <button type="button" role="radio" data-action="pickRefundWhose" data-arg="theirs" id="rfw_theirs" class="px-1 whitespace-nowrap"></button>
+          <button type="button" role="radio" data-action="pickRefundWhose" data-arg="shared" id="rfw_shared" class="px-1 truncate">Shared</button>
+          <button type="button" role="radio" data-action="pickRefundWhose" data-arg="mine" id="rfw_mine" class="px-1 truncate">Just mine</button>
+          <button type="button" role="radio" data-action="pickRefundWhose" data-arg="theirs" id="rfw_theirs" class="px-1 truncate"></button>
         </div>
       </div>
       <p id="refundResult" class="min-h-[1.25rem] text-[13px] leading-snug text-slate-500 dark:text-slate-400"></p>
@@ -1011,7 +1012,7 @@
       <h3 id="deleteAskTitle" class="text-base font-bold text-slate-900 dark:text-white break-words">Delete this spend?</h3>
       <p id="deleteAskText" class="text-sm leading-snug text-slate-600 dark:text-slate-300"></p>
       <div class="sheet-foot flex gap-2">
-        <button type="button" data-action="closeDeleteAsk" class="min-h-[44px] px-5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm">Cancel</button>
+        <button type="button" id="btnDeleteCancel" data-action="closeDeleteAsk" class="min-h-[44px] px-5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm">Cancel</button>
         <button type="button" id="btnDeleteAnyway" data-action="confirmDeleteAnyway" class="min-h-[44px] flex-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm">Delete anyway</button>
       </div>
     </div>
@@ -1026,7 +1027,7 @@
           <button type="button" id="whoListBack" data-action="whoListBack" aria-label="Back to the list" class="hidden hit w-8 h-8 -ml-2 inline-flex items-center justify-center rounded-lg text-lg">‹</button>
           <span id="whoListTitle">Who's paying?</span>
         </h3>
-        <button data-action="closeWhoList" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeWhoList" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
 
       <div id="whoListRows" role="radiogroup" aria-labelledby="whoListTitle"
@@ -1037,14 +1038,14 @@
         <div>
           <p id="lblIOweWho" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Who paid?</p>
           <div id="iOweWho" role="group" aria-labelledby="lblIOweWho" class="flex flex-wrap gap-1.5 text-xs font-semibold"></div>
-          <input id="iOweName" type="text" autocapitalize="words" autocomplete="off" placeholder="Their name" aria-label="Their name"
+          <input id="iOweName" type="text" autocapitalize="words" autocomplete="off" enterkeyhint="done" placeholder="Their name" aria-label="Their name" data-enter="btnIOweDone"
                  class="hidden mt-2 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="iOweNameErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
         <div>
           <p id="lblIOweShare" class="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-1">Your share</p>
           <div id="iOweShare" role="group" aria-labelledby="lblIOweShare" class="flex flex-wrap gap-1.5 text-xs font-semibold"></div>
-          <input id="iOweAmt" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Your share (£)"
+          <input id="iOweAmt" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0.00" aria-label="Your share (£)" data-enter="btnIOweDone"
                  class="hidden mt-2 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="iOweAmtErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
         </div>
@@ -1055,19 +1056,19 @@
 
   <!-- ADD OR EDIT A BILL / EVENT: a sheet like Edit Transaction, so it opens over the list wherever you are -->
   <div id="budgetModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div role="dialog" aria-modal="true" aria-labelledby="budFormTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+    <div role="dialog" aria-modal="true" aria-labelledby="budFormTitle" tabindex="-1" class="outline-none bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0 flex items-center gap-2">
           <h3 id="budFormTitle" class="min-w-0 truncate text-sm font-bold text-slate-900 dark:text-white">Add bill</h3>
           <!-- Editing a paid bill: it stays paid when saved (Restore un-pays it) -->
           <span id="budPaidTag" class="hidden shrink-0 text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">Paid</span>
         </div>
-        <button data-action="closeBudgetForm" aria-label="Close" class="w-11 h-11 -mr-2 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeBudgetForm" aria-label="Close" class="w-11 h-11 -mr-2 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
       <input type="hidden" id="editBudRow" value="" />
 
       <!-- A monthly bill rolls over to the next month; a one-off event doesn't -->
-      <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+      <div role="group" aria-label="One-off or monthly" class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
         <button type="button" data-action="setBudFormType" data-arg="false" id="btype_event" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="sparkle" data-class="w-3.5 h-3.5"></span>One-off event</span>
         </button>
@@ -1077,7 +1078,7 @@
       </div>
 
       <!-- Money out or in, so the amount is always typed without a minus -->
-      <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+      <div role="group" aria-label="Money out or in" class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
         <button type="button" data-action="setBudFormSign" data-arg="-1" id="bsign_neg" class="min-h-[44px] rounded-lg bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300">
           <span class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span data-icon="arrow-up-right" data-class="w-3.5 h-3.5"></span>Money out (−)</span>
         </button>
@@ -1115,36 +1116,36 @@
 
   <!-- MODAL 3: START NEW MONTH (a bottom sheet: what carries over, then Create month). A tap on the dark area does not close it, like the Add sheet: typed figures are not lost. X, Back and Escape close it. -->
   <div id="newMonthModal" class="kb-sheet hidden fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div role="dialog" aria-modal="true" aria-labelledby="nmTitle" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+    <div role="dialog" aria-modal="true" aria-labelledby="nmTitle" tabindex="-1" class="outline-none bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between">
         <h3 id="nmTitle" class="text-sm font-bold text-slate-900 dark:text-white">Start new month</h3>
-        <button data-action="closeNewMonthModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+        <button type="button" data-action="closeNewMonthModal" aria-label="Close" class="hit w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
       </div>
       <div id="nmWaiting" class="hidden rounded-xl px-3 py-2.5 text-xs bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center gap-3">
         <span id="nmWaitingText" class="flex-1"></span>
-        <button id="nmSendBtn" data-action="sendWaitingBeforeNewMonth" class="h-9 px-3 rounded-lg font-bold whitespace-nowrap disabled:opacity-60" style="background:#F59E0B;color:#0B0F19">Send now</button>
+        <button type="button" id="nmSendBtn" data-action="sendWaitingBeforeNewMonth" class="hit h-9 px-3 rounded-lg font-bold whitespace-nowrap disabled:opacity-60" style="background:#F59E0B;color:#0B0F19">Send now</button>
       </div>
       <p id="nmMsg" class="hidden"></p>
 
       <div class="space-y-3 text-xs">
         <div>
           <label for="nmName" class="font-medium text-slate-500 dark:text-slate-400 block mb-1">New month name</label>
-          <input id="nmName" type="text" data-input="updateNewMonthName"
-                 class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-semibold text-slate-900 dark:text-white" />
+          <input id="nmName" type="text" enterkeyhint="next" data-enter="nmPaycheck" data-input="updateNewMonthName"
+                 class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           <p id="nmExistsWarn" class="hidden mt-1.5 rounded-lg px-2.5 py-2 bg-rose-500/10 text-rose-600 dark:text-rose-400"></p>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label for="nmPaycheck" class="font-medium text-slate-500 dark:text-slate-400 block mb-1 whitespace-nowrap">My pay (£)</label>
-            <input id="nmPaycheck" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"
-                   class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm tabular-nums font-semibold text-emerald-500" />
+            <input id="nmPaycheck" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="0.00" data-enter="nmSavings"
+                   class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm tabular-nums font-semibold text-emerald-500 focus:outline-none focus:border-emerald-500" />
             <p id="nmPaycheckErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
           </div>
           <div>
             <label for="nmSavings" class="font-medium text-slate-500 dark:text-slate-400 block mb-1 whitespace-nowrap">Moving to Marcus (£)</label>
-            <input id="nmSavings" type="text" inputmode="decimal" autocomplete="off" placeholder="0"
-                   class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm tabular-nums font-semibold text-amber-700 dark:text-amber-400" />
+            <input id="nmSavings" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0"
+                   class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm tabular-nums font-semibold text-amber-700 dark:text-amber-400 focus:outline-none focus:border-emerald-500" />
             <p id="nmSavingsErr" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>
           </div>
         </div>
@@ -1181,7 +1182,7 @@
       </div>
 
       <div class="sheet-foot">
-        <button id="nmCreateBtn" data-action="confirmStartNewMonth" class="hit w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
+        <button type="button" id="nmCreateBtn" data-action="confirmStartNewMonth" class="hit w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
           Create month
         </button>
       </div>
@@ -1193,6 +1194,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=2eba97244e"></script>
-  <script src="app.js?v=58e33058fa"></script>
+  <script src="app.js?v=15c716dfe2"></script>
 </body>
 </html>

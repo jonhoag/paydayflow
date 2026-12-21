@@ -35,11 +35,11 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   await step('bills: Paid, edit and delete send what the bill held', async () => {
     const u = await sendsAndSettles(page, 'updateBudgetRow', () => page.click('#upcomingBudgetsList button[aria-label="Mark Groceries wk 1 paid"]'));
     assert.ok(u && u.expect && u.expect.name === 'Groceries wk 1' && u.expect.amount === -45, JSON.stringify(u));
-    await page.click('#upcomingBudgetsList button[aria-label="Edit Fuel wk 2"]');
+    await page.click('#upcomingBudgetsList button[aria-label^="Edit Fuel wk 2,"]');
     await page.fill('#inpBudAmt', '36');
     const sv = await sendsAndSettles(page, 'saveBudgetItem', () => page.click('#budSaveBtn'));
     assert.ok(sv && sv.amount === -36 && sv.expect && sv.expect.name === 'Fuel wk 2' && sv.expect.amount === -35, JSON.stringify(sv));
-    await page.click('#upcomingBudgetsList button[aria-label="Edit Groceries wk 3"]');
+    await page.click('#upcomingBudgetsList button[aria-label^="Edit Groceries wk 3,"]');
     const dl = await sendsAndSettles(page, 'deleteBudgetItem', () => page.click('#budDeleteBtn'));
     assert.ok(dl && dl.expect && dl.expect.name === 'Groceries wk 3' && dl.expect.amount === -45, JSON.stringify(dl));
   });
