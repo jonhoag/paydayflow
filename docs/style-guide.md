@@ -76,7 +76,7 @@ Font **Inter**, self-hosted, 400-700; fallback `system-ui`.
 
 ## 4. Spacing, radius, touch targets
 
-- **Touch target 44px minimum** on phones. `min-h-[44px]`, or the `.hit` class, which adds an invisible 44x44 area round a smaller control. Where 44px would reach a neighbour use `hit-36` / `hit-32`. `hitAreas` (tests/lib/ui.js) fails a button under 44x44 or one covered by a neighbour.
+- **Touch target 44px minimum** on phones. `min-h-[44px]`, or the `.hit` class, which adds an invisible 44x44 area round a smaller control. Where 44px would reach a neighbour use `hit-36` / `hit-32`. Two controls stacked closer than that (the Owed links) use `min-h-[44px]` instead. `hitAreas` (tests/lib/ui.js) fails a button under 44x44 or one covered by a neighbour.
 - **Desktop may be smaller** (11(f)): controls that only show at `lg:` with a mouse may be 32-36px. Anything a phone also shows keeps 44px.
 - **`.hit` is clipped by `overflow-hidden` / `overflow-x-auto` parents** (its invisible area is a pseudo-element). Pad the parent (as `.chip-row` does) or the extra area is cut off.
 - **Radius.** Sheet `rounded-t-3xl sm:rounded-2xl`; cards, fields, big buttons, tracks `rounded-xl`; options in a track, rows, icon buttons `rounded-lg`; pills and tick circles `rounded-full`. `rounded-md` only on tiny inline chips.
@@ -106,7 +106,7 @@ Every sheet is this wrapper (copy it, do not retype):
 - **Primary button strip:** the main button in `<div class="sheet-foot">`; it sticks to the bottom of a tall sheet. Two buttons: `sheet-foot flex gap-2`, main button `flex-1`.
 - **Backdrop tap.** Read-only or small sheets with nothing to type close on a backdrop tap (`data-action="closeX" data-backdrop` on the outer div): Spending, Sign out, Not sent. **Any sheet with a box to type in never does** (Add, Edit, Bill, Start new month, Account, Refund, Pay, Name paid, Delete ask): a stray tap must not lose typed figures.
 - **Stacking.** A second sheet over the first uses `z-[60]` and comes first in `SHEETS`.
-- **Focus on open** (11(g)). A sheet for something new (Add, Pay, Refund, Name paid, a bank figure): focus the amount box so the keypad comes up. A sheet that edits or reviews what exists (Edit spend, Bill form for an existing bill, Start new month, Spending, Fingerprint, Sign out, Not sent): focus nothing to type, so the keypad stays down; the sheet itself (or its first button) takes focus. A question: focus the safe answer. Today nothing is refocused on close; new code follows 11(e).
+- **Focus on open** (11(g)). A sheet for something new (Add, Pay, Refund, Name paid, a bank figure): focus the amount box so the keypad comes up. A sheet that edits or reviews what exists (Edit spend, Bill form for an existing bill, Start new month, Spending, Fingerprint, Sign out, Not sent): focus nothing to type, so the keypad stays down; the sheet itself takes focus: call `focusSheet(id)`, which needs `tabindex="-1"` and `outline-none` on the dialog. A question: focus the safe answer. On desktop, Tab stays in the top sheet and focus goes back to the opener on close (11(e)); that is done once from `SHEETS`, so a new sheet needs nothing more.
 - **Tabs inside a sheet.** A two-way pick-one row under the title, `role="group" aria-label`, drawn with `markToggle` (5.2). Panels are `hidden` toggled with the same `space-y-3.5`; the sheet keeps its height so it does not jump.
 
 ### 5.2 Pick-one rows (segmented / toggles)
@@ -260,19 +260,16 @@ Line numbers approximate.
 - Delete ask title `text-base` (idx ~1005) instead of `text-sm`.
 - Sheet spacing `space-y-3` (Spending ~531, Who's list ~1017) or `space-y-4` (Passkey ~553, Sign out ~575, Not sent ~603).
 - `gap-1.5` tracks: Money out/in (~623), ~896, ~1066, ~1076.
-- Close buttons without the dark hover (12 of them, e.g. ~619) and `owedPayModal` close (~857); several lack `type="button"`.
+- Close buttons without the dark hover (12 of them, e.g. ~619) and `owedPayModal` close (~857).
 - Indigo bill-kind icon (`text-indigo-400`, app ~2708, ~5175); amber `text-amber-400`.
 - Raw hex: sign-in screen, sync button, `#soSendBtn` and `#nmSendBtn` ("Send now", `#F59E0B`/`#0B0F19`), `.sidebar` dark `#1E2631` (idx ~34).
-- Start new month: pay box `text-emerald-500`, savings box `text-amber-700 dark:text-amber-400`, `#nmName` / `#nmPaycheck` / `#nmSavings` without a focus border or `data-enter`.
-- Sign out buttons use `h-11` instead of `min-h-[44px]`.
+- Start new month: pay box `text-emerald-500`, savings box `text-amber-700 dark:text-amber-400`.
 - Rose variants: `text-rose-600` (new-month warning, Sign out buttons); `#soEverywhereBtn` is a rose outline button, a fourth destructive look.
 - `#passkeyModal` has no backdrop close (no inputs; fine, but not listed in 5.1).
 - Sign out's three buttons and the fingerprint "Turn off" arm by changing their words only, without the `ARMED` look (5.3).
-- Sub-44px targets without a full `hit` area: close button 40px (relies on `.hit`); `#syncBtn` / `#menuBtn` `w-10 h-10` (~259, ~265); `#passkeyOffer` buttons `h-10` (~320-321, no `hit`); "Send now" `h-9` (`#soSendBtn` ~583, `#nmSendBtn` ~1121, no `hit`); person chips in `renderPersonChips` (`py-1`, about 24px, no `hit`; `CHIP_ON` / `chipOff`); toast action `h-9` has `hit`.
+- Sub-44px targets: close button 40px (relies on `.hit`); person chips in `renderPersonChips` have only `hit-28` (28px), because the Split equally button sits just above them; `hit-28` is for that row only.
 - Amber "careful" has three recipes (question box border, waiting banner fill, What if chip); move them to rule 9.13.
 - Outline secondary buttons (for example "Check it" in the question box) should become grey fill (9.14).
-- Delete ask focuses "Delete anyway"; should focus "Cancel" (9.12).
-- Sheets neither keep Tab inside nor give focus back on close (9.16).
 - Hard-coded picked classes in idx (`dir_*`, Spending tabs) repeat `PICKED`; a test keeps them honest.
 
 ## 11. Decided by Jon (2026-12-19)
@@ -288,4 +285,4 @@ Decided by Jon (2026-12-20):
 (f) **Desktop sizes:** desktop-only controls (sidebar, desktop header icons) may be smaller than 44px; a larger screen and a mouse need less.
 (g) **No keypad on edit:** opening something to edit or review does not put the cursor in a box; only sheets for something new do.
 
-Existing screens that do not follow (a), (b), (c) and (e) yet are in section 10, for a later tidy-up batch.
+Existing screens that do not follow (b) and (c) yet are in section 10, for a later tidy-up batch.

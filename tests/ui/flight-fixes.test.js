@@ -124,7 +124,7 @@ uiSuite(async ({ open, step: step0 }) => {
     assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('[id^=rfx_]')].map(b => b.id)), ['rfx_amex', 'rfx_barclays', 'rfx_checking']);
     await page.click('#rfw_mine');
     await page.click('#rfw_shared');
-    assert.deepStrictEqual(await page.evaluate(() => ['shared', 'mine', 'theirs'].map(k => { const c = document.getElementById('rfw_' + k).classList; return c.contains('px-1') && c.contains('whitespace-nowrap'); })), [true, true, true]);
+    assert.deepStrictEqual(await page.evaluate(() => ['shared', 'mine', 'theirs'].map(k => { const c = document.getElementById('rfw_' + k).classList; return c.contains('px-1') && c.contains('truncate'); })), [true, true, true]);
   });
 
   await step('F4: a sync while the Refund sheet is open redraws it (nothing left to refund: a red reason, Save dimmed); Save with a problem says why', async () => {

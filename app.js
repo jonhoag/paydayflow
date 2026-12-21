@@ -739,7 +739,7 @@ function renderPasskeyDevices() {
           <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0"><span class="font-medium text-slate-800 dark:text-slate-100 truncate min-w-0">${esc(d.label)}</span>${d.id === mine ? '<span class="text-xs px-1.5 py-0.5 rounded-full whitespace-nowrap bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">this device</span>' : ''}${d.pending ? `<span class="text-xs px-1.5 py-0.5 rounded-full whitespace-nowrap ${PENDING_LOOK}">waiting for approval</span>` : ''}</div>
           <div class="text-xs text-slate-500 dark:text-slate-400">Added ${esc(new Date(d.created).toLocaleDateString('en-GB'))}${d.lastUsed ? ' · last used ' + esc(relTime(new Date(d.lastUsed).getTime())) : ''}</div>
         </div>
-        <button data-id="${esc(d.id)}" data-action="removePasskeyDevice" class="h-10 px-3 rounded-lg text-xs font-semibold ${pkConfirmId === d.id ? ARMED : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${pkConfirmId === d.id ? 'Tap again' : 'Remove'}</button>
+        <button type="button" data-id="${esc(d.id)}" data-action="removePasskeyDevice" aria-label="${pkConfirmId === d.id ? 'Tap again to remove' : 'Remove'} ${esc(d.label)}" class="hit h-10 shrink-0 whitespace-nowrap px-3 rounded-lg text-xs font-semibold ${pkConfirmId === d.id ? ARMED : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${pkConfirmId === d.id ? 'Tap again' : 'Remove'}</button>
       </div>`).join('') : '<div class="py-3 text-xs text-slate-500 dark:text-slate-400">No devices yet.</div>';
 }
 async function refreshPasskeyDevices() {
@@ -757,6 +757,7 @@ async function refreshPasskeyDevices() {
 function openPasskeyModal(note) {
   closeMenu();
   document.getElementById('passkeyModal').classList.remove('hidden');
+  focusSheet('passkeyModal');
   setPkMessage(note || '', 'info');
   renderPasskeyModal();
   refreshPasskeyDevices();
@@ -948,6 +949,7 @@ function openSignOutModal() {
   setSoMessage('');
   renderSignOutModal();
   document.getElementById('signOutModal').classList.remove('hidden');
+  focusSheet('signOutModal');
 }
 function closeSignOutModal() {
   if (soBusy) return;
@@ -984,8 +986,8 @@ function notSentCard(x) {
     + '<span class="tabular-nums font-semibold text-sm whitespace-nowrap ' + moneyTone(p.isRefund ? gross : -gross) + '">' + fmtSigned(p.isRefund ? gross : -gross) + '</span></div>'
     + '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc((p.iOwe ? 'I owe' : accountCard(p.account).name) + ' · ' + notSentReason(x)) + '</p>'
     + '<div class="flex gap-2 mt-3">'
-    + '<button data-action="nsSend" data-id="' + esc(x.id) + '" class="' + btn + ' bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"' + (sending ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send again') + '</button>'
-    + '<button data-action="nsRemove" data-id="' + esc(x.id) + '" class="' + btn + (armed ? ' ' + ARMED : ' bg-rose-500/10 text-rose-700 dark:text-rose-400') + '"' + (sending ? ' disabled' : '') + '>' + (armed ? 'Tap again' : 'Remove') + '</button>'
+    + '<button type="button" data-action="nsSend" data-id="' + esc(x.id) + '" class="' + btn + ' bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"' + (sending ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send again') + '</button>'
+    + '<button type="button" data-action="nsRemove" data-id="' + esc(x.id) + '" class="' + btn + (armed ? ' ' + ARMED : ' bg-rose-500/10 text-rose-700 dark:text-rose-400') + '"' + (sending ? ' disabled' : '') + '>' + (armed ? 'Tap again' : 'Remove') + '</button>'
     + '</div></div>';
 }
 function renderNotSent() {
@@ -1011,6 +1013,7 @@ function openNotSentModal() {
   if (asideToastClose) asideToastClose();   // the sheet says it now
   asideToastClose = null;
   document.getElementById('notSentModal').classList.remove('hidden');
+  focusSheet('notSentModal');
   renderNotSent();
 }
 function closeNotSentModal() {
@@ -1231,7 +1234,7 @@ window.addEventListener('storage', e => {
       const d = document.getElementById('themeBtnDesktop');
       const mIcon = document.getElementById('themeMenuIcon');
       const mLbl = document.getElementById('themeMenuLabel');
-      if (d) d.innerHTML = icon(iconName, 'w-4 h-4');
+      if (d) { d.innerHTML = icon(iconName, 'w-4 h-4'); d.setAttribute('aria-label', 'Theme: ' + label + '. Tap to change'); }
       if (mIcon) mIcon.innerHTML = icon(iconName, 'w-4 h-4');
       if (mLbl) mLbl.textContent = label;
     }
@@ -1244,13 +1247,13 @@ window.addEventListener('storage', e => {
     // Solid green is only for primary action buttons.
     const PICKED = 'bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/70 text-emerald-800 dark:text-emerald-300';
     const UNPICKED = 'text-slate-600 dark:text-slate-400';
-    const SEG_ON = 'hit px-3 py-1 rounded-lg ' + PICKED;
-    const SEG_OFF = 'hit px-3 py-1 rounded-lg ' + UNPICKED;
+    const SEG_ON = 'hit whitespace-nowrap px-3 py-1 rounded-lg ' + PICKED;
+    const SEG_OFF = 'hit whitespace-nowrap px-3 py-1 rounded-lg ' + UNPICKED;
     // The round tick that marks a bill paid (Bills) or a share paid back (Owed); .hit gives it a 44px tap area.
     const TICK_BTN = 'hit w-8 h-8 shrink-0 rounded-full border inline-flex items-center justify-center border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950';
     // The two switches on one row in the Spending sheet: the same, with less padding.
-    const SEG_ON_TIGHT = 'hit px-2 py-1 rounded-lg ' + PICKED;
-    const SEG_OFF_TIGHT = 'hit px-2 py-1 rounded-lg ' + UNPICKED;
+    const SEG_ON_TIGHT = 'hit whitespace-nowrap px-2 py-1 rounded-lg ' + PICKED;
+    const SEG_OFF_TIGHT = 'hit whitespace-nowrap px-2 py-1 rounded-lg ' + UNPICKED;
     function markChoice(prefix, keys, chosen, on, off) {
       keys.forEach(k => {
         const el = document.getElementById(prefix + k);
@@ -1263,6 +1266,7 @@ window.addEventListener('storage', e => {
     // The sheets' buttons, 44px tall everywhere: two-way toggles and the card picker (the same look, in their own track).
     const TOGGLE_ON = 'min-h-[44px] rounded-lg ' + PICKED;
     const TOGGLE_OFF = 'min-h-[44px] rounded-lg ' + UNPICKED;
+    const TOGGLE_ON_NW = TOGGLE_ON + ' whitespace-nowrap', TOGGLE_OFF_NW = TOGGLE_OFF + ' whitespace-nowrap';   // a track whose words must stay on one line
     // A chosen / not chosen option in the Pay off sheet: an outline, so its Pay button stays the one solid green thing.
     const PICK_ON = 'rounded-xl border border-emerald-500 bg-emerald-500/10 text-slate-900 dark:text-white';
     const PICK_OFF = 'rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
@@ -1611,6 +1615,7 @@ window.addEventListener('storage', e => {
       if (spendTab === 'year') loadYear();   // first, so the view drawn says it is getting your months
       renderSpend();
       document.getElementById('spendModal').classList.remove('hidden');
+      focusSheet('spendModal');
       refreshCategoryChoices();
     }
     function closeSpendModal() { document.getElementById('spendModal').classList.add('hidden'); }
@@ -1928,7 +1933,7 @@ window.addEventListener('storage', e => {
     function setYearTable(view) { yearTable = view === 'table'; renderSpend(); }
     // Chart | Table (a computer only), a small two-way switch like Mine | Total.
     const yearViewSwitch = () => '<div role="group" aria-label="Show as" class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit text-xs font-semibold">'
-      + [['chart', 'Chart'], ['table', 'Table']].map(([v, t]) => '<button data-action="setYearTable" data-arg="' + v + '" aria-pressed="' + (yearTable === (v === 'table')) + '" class="' + (yearTable === (v === 'table') ? SEG_ON : SEG_OFF) + '">' + t + '</button>').join('') + '</div>';
+      + [['chart', 'Chart'], ['table', 'Table']].map(([v, t]) => '<button type="button" data-action="setYearTable" data-arg="' + v + '" aria-pressed="' + (yearTable === (v === 'table')) + '" class="' + (yearTable === (v === 'table') ? SEG_ON : SEG_OFF) + '">' + t + '</button>').join('') + '</div>';
 
     // What stood out, worked out by rules from 3 months on (at most three): a category clearly up or down lately
     // (spent on in each of the last 3 months), a month far above a category's usual (a trip, say), the best month for
@@ -1976,7 +1981,7 @@ window.addEventListener('storage', e => {
       // The period (a choice once there is more than one year; plain words otherwise) and, on a wide screen, Chart | Table.
       let html = '<div class="flex items-center justify-between gap-2">';
       if (periods.length) {
-        html += '<label class="block text-xs font-semibold ' + STRONG + '"><span class="sr-only">Period</span><select data-change="setYearPeriod" class="bg-transparent font-semibold ' + STRONG + ' -ml-1">'
+        html += '<label class="block text-xs font-semibold ' + STRONG + '"><span class="sr-only">Period</span><select data-change="setYearPeriod" class="min-h-[44px] bg-transparent font-semibold ' + STRONG + ' -ml-1">'
           + ['last'].concat(periods).map(p => '<option value="' + p + '"' + (p === yearPeriod ? ' selected' : '') + '>' + (p === 'last' ? 'Last 12 months' : p) + '</option>').join('') + '</select></label>';
       } else if (n) {
         html += '<div class="text-xs font-semibold ' + MUTED + '">' + (n < 12 ? 'Since ' + esc(monthTitle(rows[0].month)) : esc(monthTitle(rows[0].month)) + ' to ' + esc(monthTitle(rows[n - 1].month))) + '</div>';
@@ -2027,14 +2032,14 @@ window.addEventListener('storage', e => {
       const short = t => NARROW_MQ.matches ? t.charAt(0) : t;
       const last = monthSortValue(rows[n - 1].month);
       const slots = yearPeriod === 'last' && n < 12 && last ? 12 - n : 0;
-      const clear = cat ? '<button data-action="clearYearPick" aria-label="Show every category" class="hit ml-2 font-semibold text-emerald-600 dark:text-emerald-400">' + esc(cat) + ' <span aria-hidden="true">✕</span></button>'
-        : yearPickMonth ? '<button data-action="clearYearPick" aria-label="Show no month" class="hit ml-2 font-semibold text-emerald-600 dark:text-emerald-400">' + esc(monthLabel(yearPickMonth, true)) + ' <span aria-hidden="true">✕</span></button>' : '';
+      const clear = cat ? '<button type="button" data-action="clearYearPick" aria-label="Show every category" class="hit ml-2 font-semibold text-emerald-600 dark:text-emerald-400">' + esc(cat) + ' <span aria-hidden="true">✕</span></button>'
+        : yearPickMonth ? '<button type="button" data-action="clearYearPick" aria-label="Show no month" class="hit ml-2 font-semibold text-emerald-600 dark:text-emerald-400">' + esc(monthLabel(yearPickMonth, true)) + ' <span aria-hidden="true">✕</span></button>' : '';
       let html = '<div id="yearChart"><div class="flex items-center justify-between gap-2 mb-2"><div class="text-sm font-semibold ' + MUTED + ' truncate">' + esc(cat ? cat + ', month by month' : (mine ? 'You spent, month by month' : 'Charged, month by month')) + '</div>'
-        + '<div class="text-xs ' + MUTED + ' whitespace-nowrap inline-flex items-center"><span class="inline-block w-3.5 border-t border-dashed border-slate-400 mr-1" aria-hidden="true"></span>avg ' + fmtGBP0(avg) + clear + '</div></div>'
+        + '<div class="text-xs ' + MUTED + ' whitespace-nowrap tabular-nums inline-flex items-center"><span class="inline-block w-3.5 border-t border-dashed border-slate-400 mr-1" aria-hidden="true"></span>avg ' + fmtGBP0(avg) + clear + '</div></div>'
         + '<div class="relative"><div class="flex items-end gap-0.5">';
       rows.forEach(r => {
         const v = amt(r), on = yearPickMonth === r.month, dim = yearPickMonth && !on;
-        html += '<button data-action="pickYearMonth" data-arg="' + esc(r.month) + '" aria-pressed="' + on + '" aria-label="' + esc(monthTitle(r.month)) + ' ' + fmtGBP0(v) + '" class="flex-1 min-w-0 flex flex-col items-center gap-1">'
+        html += '<button type="button" data-action="pickYearMonth" data-arg="' + esc(r.month) + '" aria-pressed="' + on + '" aria-label="' + esc(monthTitle(r.month)) + ' ' + fmtGBP0(v) + '" class="flex-1 min-w-0 flex flex-col items-center gap-1">'
           + '<span class="w-full flex items-end justify-center" style="height:' + h + 'px"><span class="block w-[72%] max-w-[34px] rounded-t-md rounded-b-sm bg-emerald-500' + (dim ? ' opacity-30' : '') + '" style="height:' + Math.max(v > 0 ? 2 : 0, Math.round(Math.max(0, v) / max * h)) + 'px"></span></span>'
           + '<span class="text-[11px] ' + (on ? 'font-semibold ' + STRONG : MUTED) + '">' + esc(short(monthLabel(r.month, true))) + '</span></button>';
       });
@@ -2048,7 +2053,7 @@ window.addEventListener('storage', e => {
         const most = Object.keys(r.summary.cats).filter(c => catAmt(r, c, mine) > 0).sort((a, b) => catAmt(r, b, mine) - catAmt(r, a, mine))[0];
         const sv = r.summary[mine ? 'savedMine' : 'savedTotal'];
         html += '<div class="mt-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs ' + MUTED + '">'
-          + '<div class="flex justify-between gap-2"><span class="text-sm font-semibold ' + STRONG + '">' + esc(monthTitle(r.month)) + '</span><span class="text-sm font-semibold tabular-nums ' + STRONG + '">' + fmtGBP0(r.summary[k]) + '</span></div>'
+          + '<div class="flex justify-between gap-2"><span class="text-sm font-semibold ' + STRONG + '">' + esc(monthTitle(r.month)) + '</span><span class="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums ' + STRONG + '">' + fmtGBP0(r.summary[k]) + '</span></div>'
           + '<div class="tabular-nums truncate">Saved ' + (sv === null ? '—' : fmtGBP0(sv)) + ' · left ' + fmtGBP0(r.summary.left) + (most ? ' · most on ' + esc(most) + ' ' + fmtGBP0(catAmt(r, most, mine)) : '') + '</div></div>';
       }
       return html + '</div>';
@@ -2059,9 +2064,9 @@ window.addEventListener('storage', e => {
       return '<div><div class="flex items-center justify-between gap-2"><div class="text-sm font-semibold ' + MUTED + '">By category</div><div class="text-xs ' + MUTED + '">tap one to see it in the chart</div></div><div class="divide-y divide-slate-100 dark:divide-slate-800/70">'
         + totals.map(x => {
           const on = yearPickCat === x.c, pct = all > 0 ? Math.round(Math.max(0, x.v) / all * 100) : 0;
-          return '<button data-action="pickYearCat" data-cat="' + esc(x.c) + '" aria-pressed="' + on + '" class="w-full text-left py-2.5 flex items-center gap-3' + (on ? ' bg-emerald-500/10 rounded-xl px-2 -mx-2' : '') + '">'
+          return '<button type="button" data-action="pickYearCat" data-cat="' + esc(x.c) + '" aria-pressed="' + on + '" class="w-full text-left py-2.5 flex items-center gap-3' + (on ? ' bg-emerald-500/10 rounded-xl px-2 -mx-2' : '') + '">'
             + '<span class="w-9 h-9 rounded-xl shrink-0 inline-flex items-center justify-center bg-slate-100 dark:bg-slate-800 ' + MUTED + '">' + icon(CAT_ICON_NAMES[x.c] || 'cat_other', 'w-[18px] h-[18px]') + '</span>'
-            + '<span class="min-w-0 flex-1"><span class="flex items-center justify-between gap-2"><span class="text-sm font-semibold ' + STRONG + ' truncate">' + esc(x.c) + '</span><span class="tabular-nums text-sm font-semibold ' + STRONG + '">' + fmtGBP0(x.v) + '</span></span>'
+            + '<span class="min-w-0 flex-1"><span class="flex items-center justify-between gap-2"><span class="text-sm font-semibold ' + STRONG + ' truncate">' + esc(x.c) + '</span><span class="shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ' + STRONG + '">' + fmtGBP0(x.v) + '</span></span>'
             + '<span class="block text-xs ' + MUTED + ' tabular-nums">' + fmtGBP0(x.v / rows.length) + ' a month · ' + pct + '%</span>' + shareBar(pct) + '</span>'
             + (on ? '<span class="text-emerald-600 dark:text-emerald-400 font-semibold" aria-hidden="true">✕</span>' : '') + '</button>';
         }).join('') + '</div></div>';
@@ -2128,11 +2133,11 @@ window.addEventListener('storage', e => {
         const open = spendOpenCat === c.cat;
         const n = c.merchants.reduce((a, m) => a + m.count, 0);
         html += '<div>'
-          + '<button data-cat="' + esc(c.cat) + '" data-action="toggleSpendCat" class="w-full text-left py-2.5 flex items-center gap-3" aria-expanded="' + open + '">'
+          + '<button type="button" data-cat="' + esc(c.cat) + '" data-action="toggleSpendCat" class="w-full text-left py-2.5 flex items-center gap-3" aria-expanded="' + open + '">'
           + '<span class="w-9 h-9 rounded-xl shrink-0 inline-flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">' + icon(CAT_ICON_NAMES[c.cat] || 'cat_other', 'w-[18px] h-[18px]') + '</span>'
           + '<span class="min-w-0 flex-1"><span class="flex items-center justify-between gap-2"><span class="text-sm font-semibold text-slate-900 dark:text-white truncate">' + esc(c.cat) + '</span>'
-          + '<span class="tabular-nums text-sm font-semibold text-slate-900 dark:text-white">' + fmtGBP(c[k]) + '</span></span>'
-          + '<span class="block text-xs text-slate-500 dark:text-slate-400">' + n + (n === 1 ? ' purchase' : ' purchases') + ' · ' + pct + '%'
+          + '<span class="shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold text-slate-900 dark:text-white">' + fmtGBP(c[k]) + '</span></span>'
+          + '<span class="block text-xs tabular-nums text-slate-500 dark:text-slate-400">' + n + (n === 1 ? ' purchase' : ' purchases') + ' · ' + pct + '%'
           + (prevSum ? spendChangeHtml(c[k], (prevSum.categories.find(x => x.cat === c.cat) || { [k]: 0 })[k], prevLabel) : '') + '</span>'
           + shareBar(pct) + '</span>'
           + '<span class="text-slate-400">' + icon(open ? 'chevron_up' : 'chevron_down', 'w-4 h-4') + '</span></button>';
@@ -2140,8 +2145,8 @@ window.addEventListener('storage', e => {
           html += '<div class="pl-12 pb-2 divide-y divide-slate-100 dark:divide-slate-800/70 text-sm">';
           c.merchants.slice().sort((a, b) => b[k] - a[k]).forEach(m => {
             html += '<div class="py-2 flex items-center gap-2"><div class="min-w-0 flex-1"><div class="truncate text-slate-700 dark:text-slate-200">' + esc(onScreen(displayName(m.name))) + (m.count > 1 ? ' <span class="text-slate-500 dark:text-slate-400">×' + m.count + '</span>' : '') + '</div></div>'
-              + '<span class="tabular-nums text-slate-700 dark:text-slate-200">' + fmtGBP(m[k]) + '</span>'
-              + '<select data-key="' + esc(m.key) + '" data-change="setSpendCategory" aria-label="Category for ' + esc(onScreen(m.name)) + '" class="h-9 max-w-[7.5rem] rounded-full bg-transparent text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 text-xs px-2">' + opts(overrides[m.key]) + '</select></div>';
+              + '<span class="shrink-0 whitespace-nowrap tabular-nums text-slate-700 dark:text-slate-200">' + fmtGBP(m[k]) + '</span>'
+              + '<select data-key="' + esc(m.key) + '" data-change="setSpendCategory" aria-label="Category for ' + esc(onScreen(m.name)) + '" class="min-h-[44px] max-w-[7.5rem] rounded-full bg-transparent text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 text-xs px-2">' + opts(overrides[m.key]) + '</select></div>';
           });
           html += '</div>';
         }
@@ -2205,6 +2210,9 @@ window.addEventListener('storage', e => {
       ['newMonthModal', closeNewMonthModal], ['passkeyModal', closePasskeyModal], ['signOutModal', closeSignOutModal], ['notSentModal', closeNotSentModal],
       ['budgetModal', closeBudgetForm], ['payModal', closePayModal], ['owedPayModal', closeOwedPay]];
     const sheetOpen = id => !document.getElementById(id).classList.contains('hidden');
+    // A sheet that edits or reviews what exists (11(g)) opens with no box focused, so the keypad stays down: the sheet itself
+    // takes focus (it has tabindex=-1), so a keyboard starts inside it and Tab goes on from there.
+    function focusSheet(id) { document.querySelector('#' + id + ' [role="dialog"]').focus({ preventScroll: true }); }
     // Closes the first (topmost) open sheet in SHEETS. True if one was open, even if it stayed
     // open (Sign out while busy), so that Back doesn't go on to change the tab as well.
     function closeTopSheet() {
@@ -2245,6 +2253,43 @@ window.addEventListener('storage', e => {
       const watchSheets = new MutationObserver(syncHistory);
       SHEETS.forEach(([id]) => watchSheets.observe(document.getElementById(id), { attributes: true, attributeFilter: ['class'] }));
     }
+    // ---- Desktop keyboard: Tab stays inside the open sheet, and closing it puts focus back where it came from (9.16, 11(e)) ----
+    // Done once, from SHEETS, so a new sheet needs nothing, and in the Apps Script page too. Phones do neither. Stacked sheets
+    // work as they stack: Tab is kept in the topmost one, and closing it returns focus to a control in the one below.
+    const sheetTabStops = id => [...document.getElementById(id).querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')]
+      .filter(e => e.tabIndex >= 0 && !e.disabled && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Tab' || PHONE_MQ.matches || lockScreenShowing()) return;   // the lock screen covers any sheet: Tab must reach it
+      const top = SHEETS.find(([id]) => sheetOpen(id));
+      if (!top) return;
+      const stops = sheetTabStops(top[0]), at = document.activeElement;
+      if (!stops.length) { e.preventDefault(); return; }
+      // Off the ends of the sheet (or on the sheet itself, which has no stop before it): wrap round instead of leaving.
+      const away = !document.getElementById(top[0]).contains(at) || (e.shiftKey && at.getAttribute('role') === 'dialog');
+      if (e.shiftKey ? away || at === stops[0] : away || at === stops[stops.length - 1]) {
+        e.preventDefault();
+        stops[e.shiftKey ? stops.length - 1 : 0].focus();
+      }
+    });
+    // What had focus just before a sheet opened is where focus goes back to (null = nothing did, so nothing to go back to).
+    let focusTrail = [];
+    document.addEventListener('focusin', e => { focusTrail = [e.target, ...focusTrail.filter(x => x !== e.target)].slice(0, 5); });
+    document.addEventListener('focusout', e => { if (!e.relatedTarget) focusTrail.unshift(null); });
+    const sheetWasOpen = new Map(SHEETS.map(([id]) => [id, sheetOpen(id)])), sheetOpener = new Map();
+    const watchSheetFocus = new MutationObserver(() => SHEETS.forEach(([id]) => {
+      const open = sheetOpen(id);
+      if (open === sheetWasOpen.get(id)) return;
+      sheetWasOpen.set(id, open);
+      const box = document.getElementById(id);
+      if (open) { sheetOpener.set(id, focusTrail.find(x => x === null || !box.contains(x))); return; }
+      const opener = sheetOpener.get(id);
+      sheetOpener.delete(id);
+      // Only if focus is still in the closing sheet (or nowhere): a close that already moved it elsewhere keeps that.
+      // (a control hidden with a sheet closed at the same moment still holds focus until the next paint: that counts as nowhere)
+      const at = document.activeElement, stranded = !at || at === document.body || box.contains(at) || !at.getClientRects().length;
+      if (!PHONE_MQ.matches && opener && opener.isConnected && opener.getClientRects().length && stranded) opener.focus({ preventScroll: true });
+    }));
+    SHEETS.forEach(([id]) => watchSheetFocus.observe(document.getElementById(id), { attributes: true, attributeFilter: ['class'] }));
     // Folding or unfolding the phone (or resizing a window) across the phone/desktop line changes what the lists show.
     // A section folded on the desktop must open again if it becomes a phone tab, which has no ▾ to open it.
     if (PHONE_MQ.addEventListener) PHONE_MQ.addEventListener('change', () => {
@@ -2261,14 +2306,14 @@ window.addEventListener('storage', e => {
     function toggleShowAll(key) { showAll[key] = !showAll[key]; renderAll(); }
     function showMoreBtn(key, total, limit) {
       if (total <= limit) return '';
-      return `<button data-action="toggleShowAll" data-arg="${key}" class="w-full h-11 text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center gap-1">
+      return `<button type="button" data-action="toggleShowAll" data-arg="${key}" class="w-full h-11 text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center gap-1">
         ${showAll[key] ? 'Show fewer ' + icon('chevron_up', 'w-3.5 h-3.5') : 'Show all ' + total + ' ' + icon('chevron_down', 'w-3.5 h-3.5')}
       </button>`;
     }
 
     function seeAllActivityBtn(total) {
       if (total <= HOME_TX_PREVIEW) return '';
-      return `<button data-action="setView" data-arg="activity" class="w-full h-11 text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center">See all</button>`;
+      return `<button type="button" data-action="setView" data-arg="activity" class="w-full h-11 text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center">See all</button>`;
     }
 
     function cycleTheme() {
@@ -2688,7 +2733,7 @@ window.addEventListener('storage', e => {
         + '<div class="text-lg font-semibold tabular-nums text-slate-900 dark:text-white">' + fmtGBP(s.eomSavingsJ)
         + ' <span class="text-xs font-medium text-slate-500 dark:text-slate-400">(' + (diff >= 0 ? '+' : '−') + fmtGBP(Math.abs(diff)) + ')</span></div>'
         + '<div class="text-xs text-slate-500 dark:text-slate-400">Nothing is saved.</div></div>'
-        + '<button data-action="toggleWhatIfMode" aria-label="Stop What if" class="hit shrink-0 h-8 px-3 rounded-full border border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-700 dark:text-slate-200">Stop</button>';
+        + '<button type="button" data-action="toggleWhatIfMode" aria-label="Stop What if" class="hit shrink-0 h-8 px-3 rounded-full border border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-700 dark:text-slate-200">Stop</button>';
       // Only when it changed: a redraw on every refresh would re-announce it and take the Stop button from under a tap.
       if (box.innerHTML !== html) box.innerHTML = html;
     }
@@ -2732,15 +2777,17 @@ window.addEventListener('storage', e => {
       const kindTone = b => b.isRecurring ? 'text-indigo-400' : 'text-amber-400';
       const lead = (b, isSkipped) => !whatIfMode || b.pending
         ? `<span class="w-10 h-10 -ml-2 shrink-0 inline-flex items-center justify-center ${kindTone(b)}" aria-hidden="true">${kindIcon(b, 'w-4 h-4')}</span>`
-        : `<button data-action="toggleWhatIf" data-row="${b.row}" role="switch" aria-checked="${!isSkipped}" aria-label="Count ${esc(onScreen(b.name))} in Money Left"
+        : `<button type="button" data-action="toggleWhatIf" data-row="${b.row}" role="switch" aria-checked="${!isSkipped}" aria-label="Count ${esc(onScreen(b.name))} in Money Left"
                    class="hit w-9 h-10 -ml-1 shrink-0 inline-flex items-center justify-end">
              <span class="w-8 h-5 rounded-full p-0.5 flex items-center transition-colors ${isSkipped ? 'bg-slate-300 dark:bg-slate-700' : 'bg-emerald-500 justify-end'}">
                <span class="w-4 h-4 rounded-full bg-white inline-flex items-center justify-center ${isSkipped ? 'text-slate-400' : kindTone(b)}">${kindIcon(b, 'w-2.5 h-2.5')}</span>
              </span>
            </button>`;
+      // The figure a row button says aloud (7.8): what it is now, or for a paid bill what it was; none if there is none.
+      const billFigure = b => { const v = Number(b.amount) || Number(b.originalBudget) || 0; return v ? ', ' + fmtSigned(v) : ''; };
       const nameBtn = (b, cls) => b.pending
         ? `<span class="min-w-0 truncate ${cls}">${esc(onScreen(b.name))}</span>`
-        : `<button data-action="openBudgetFormForRow" data-row="${b.row}" aria-label="Edit ${esc(onScreen(b.name))}" class="min-w-0 flex-1 truncate text-left py-2 ${cls}">${esc(onScreen(b.name))}</button>`;
+        : `<button type="button" data-action="openBudgetFormForRow" data-row="${b.row}" aria-label="Edit ${esc(onScreen(b.name))}${billFigure(b)}" class="min-w-0 flex-1 truncate text-left py-3 -my-1 ${cls}">${esc(onScreen(b.name))}</button>`;
       const billsTab = onPhoneTab('budgets');   // the phone's Bills tab lists every unpaid bill; Home the first few
       const shown = showAll.bills || billsTab ? upcoming : upcoming.slice(0, BILLS_PREVIEW);
       document.getElementById('upcomingBudgetsList').innerHTML = upcoming.length ? shown.map(b => {
@@ -2753,7 +2800,7 @@ window.addEventListener('storage', e => {
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <span class="tabular-nums font-semibold whitespace-nowrap ${isSkipped ? 'line-through text-slate-400 dark:text-slate-500' : moneyTone(b.amount)}">${fmtSigned(b.amount)}</span>
-              ${b.pending ? SAVING_TAG : whatIfMode ? '' : `<button data-action="markBudgetPaid" data-row="${b.row}" aria-label="Mark ${esc(onScreen(b.name))} paid" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
+              ${b.pending ? SAVING_TAG : whatIfMode ? '' : `<button type="button" data-action="markBudgetPaid" data-row="${b.row}" aria-label="Mark ${esc(onScreen(b.name))} paid" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
             </div>
           </div>
         `;
@@ -2767,7 +2814,7 @@ window.addEventListener('storage', e => {
             ${nameBtn(b, '')}
             ${b.originalBudget ? `<span class="tabular-nums text-xs shrink-0">(${fmtGBP(b.originalBudget)})</span>` : ''}
           </div>
-          <button data-action="restoreBudget" data-row="${b.row}" ${b.pending ? 'disabled' : ''}
+          <button type="button" data-action="restoreBudget" data-row="${b.row}" ${b.pending ? 'disabled' : ''}
                   class="hit h-9 px-3 rounded-full border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 shrink-0 border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Restore</button>
         </div>
       `).join('');
@@ -2807,7 +2854,8 @@ window.addEventListener('storage', e => {
       document.getElementById('budSaveBtn').textContent = row ? 'Save changes' : 'Save bill';
       document.getElementById('budDeleteBtn').classList.toggle('hidden', !row);
       document.getElementById('budgetModal').classList.remove('hidden');
-      if (!numAmt) document.getElementById('inpBudAmt').focus();   // the number pad comes straight up
+      if (!row) document.getElementById('inpBudAmt').focus();   // a new bill: the number pad comes straight up
+      else focusSheet('budgetModal');   // an existing bill (even one at £0) is only looked at or changed: no box, so no keypad (11(g))
     }
 
     function deleteBudgetFromForm() {
@@ -2958,7 +3006,8 @@ window.addEventListener('storage', e => {
     function restoreBudget(row) {
       const item = findBudget(row);
       if (!item) return;
-      if (!item.originalBudget) return openBudgetFormForRow(row);
+      // Nothing remembered to go back to: the form asks for the amount, so here the keypad does come up.
+      if (!item.originalBudget) { openBudgetFormForRow(row); document.getElementById('inpBudAmt').focus(); return; }
       setBudgetAmount(item, Number(item.originalBudget), Number(item.originalBudget));
     }
     function setBudgetAmount(item, newAmt, origAmt) {
@@ -3010,15 +3059,17 @@ window.addEventListener('storage', e => {
       if (!QUICK_SPLIT && (formSplit === 'half' || formSplit === 'all')) selectSplit('100_me');
       else updateSplitSummary();
     }
-    // (the same border and weight on and off, so ticking a chip never moves its neighbours)
+    // (the same border and weight on and off, so ticking a chip never moves its neighbours). The tap area is added where a
+    // chip row is drawn: the Add sheet's split chips sit tight under Split equally (hit-28), Someone paid for me's do not (hit-32).
     const CHIP_ON = 'px-2.5 py-1 rounded-lg border border-transparent font-semibold ' + PICKED;
     const chipOff = p => p === 'marcus'
       ? 'px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-amber-500/40 text-amber-600 dark:text-amber-400 font-semibold'
       : 'px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold';
+    const SPLIT_CHIP_HIT = 'hit hit-28';
     function renderPersonChips() {
       document.getElementById('personChips').innerHTML = PEOPLE.concat('marcus').map(p =>
-        `<button type="button" data-person="${esc(p)}" data-action="togglePersonChip" id="chip_${esc(p)}" class="${chipOff(p)}">＋ ${esc(displayName(p))}</button>`).join('')
-        + '<button type="button" data-action="addBlankPersonRow" class="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 font-semibold">＋ Other</button>';
+        `<button type="button" data-person="${esc(p)}" data-action="togglePersonChip" id="chip_${esc(p)}" aria-pressed="false" class="${chipOff(p)} ${SPLIT_CHIP_HIT}">＋ ${esc(displayName(p))}</button>`).join('')
+        + '<button type="button" data-action="addBlankPersonRow" class="hit hit-28 px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 font-semibold">＋ Other</button>';
       renderDynamicSplitRows();
     }
 
@@ -3180,15 +3231,15 @@ window.addEventListener('storage', e => {
         + (l.paid > 0 && l.owed > 0 ? '<span class="block text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">' + esc(fmtGBP(l.owed)) + ' left · ' + esc(fmtGBP(l.paid)) + ' paid</span>' : '');
       const count = g => g.lines.length + (g.lines.length === 1 ? ' item' : ' items');
       const pill = 'h-8 px-3 rounded-full border text-xs font-semibold whitespace-nowrap border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950';
-      const link = 'h-9 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300';
+      const link = 'min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300';
 
       // Phone Home: one line per person; each one opens the Owed tab.
       const summary = `<div class="owed-summary">${groups.map(g => `
-          <button data-action="setView" data-arg="pending" class="w-full py-2 flex items-center gap-3 text-left">
+          <button type="button" data-action="setView" data-arg="pending" class="w-full py-2 flex items-center gap-3 text-left">
             ${avatar(g)}
             <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-900 dark:text-white truncate">${esc(onScreen(g.name))}</span>
               <span class="block text-xs text-slate-600 dark:text-slate-300">${g.net <= -0.005 ? 'You owe ' + esc(g.name) : count(g)}</span></span>
-            <span class="tabular-nums text-sm font-semibold ${amtTone(g.net)}">${fmtSigned(g.net)}</span>
+            <span class="shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${amtTone(g.net)}">${fmtSigned(g.net)}</span>
             <span class="text-slate-400">${icon('chevron_right', 'w-4 h-4')}</span>
           </button>`).join('')}
         </div>`;
@@ -3201,19 +3252,19 @@ window.addEventListener('storage', e => {
               <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-900 dark:text-white truncate">${esc(g.name)}</span>
                 <span class="block text-xs text-slate-600 dark:text-slate-300 tabular-nums">${count(g)} · ${g.net <= -0.005
                   ? `<span class="text-rose-600 dark:text-rose-400">you owe ${esc(g.name)} ${esc(fmtGBP(-g.net))}</span>` : fmtSigned(g.net)}</span></span>
-              ${g.lines.length > 1 ? `<button data-person="${esc(g.key)}" data-action="handleSettlePerson" class="hit ${pill}">All paid back</button>` : ''}
+              ${g.lines.length > 1 ? `<button type="button" data-person="${esc(g.key)}" data-action="handleSettlePerson" class="hit ${pill}">All paid back</button>` : ''}
             </div>
             ${g.lines.map(l => `
               <div class="pl-11 py-1.5 flex items-center gap-2 text-sm">
                 <span class="min-w-0 flex-1"><span class="block truncate text-slate-700 dark:text-slate-200">${esc(onScreen(l.what))}</span>${lineNote(l)}</span>
-                <span class="tabular-nums ${amtTone(l.owed)}">${fmtSigned(l.owed)}</span>
+                <span class="shrink-0 whitespace-nowrap tabular-nums ${amtTone(l.owed)}">${fmtSigned(l.owed)}</span>
                 ${lineSaving(l)
                   ? SAVING_TAG
-                  : `<button data-action="markPaidBack" data-row="${l.row}" aria-label="Mark ${esc(g.name)} ${esc(onScreen(l.what))} paid back" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
+                  : `<button type="button" data-action="markPaidBack" data-row="${l.row}" aria-label="Mark ${esc(g.name)} ${esc(onScreen(l.what))} paid back" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
               </div>`).join('')}
-            ${canPayBack(g) && g.lines.some(l => !lineSaving(l)) ? `<div class="pl-11"><button data-person="${esc(g.key)}" data-action="openOwedPay" aria-label="Record what ${esc(g.name)} paid"
+            ${canPayBack(g) && g.lines.some(l => !lineSaving(l)) ? `<div class="pl-11"><button type="button" data-person="${esc(g.key)}" data-action="openOwedPay" aria-label="Record what ${esc(g.name)} paid"
                       class="${link}">${icon('pound', 'w-3.5 h-3.5')}${esc(g.name)} paid…</button></div>` : ''}
-            ${g.net > 0 ? `<div class="pl-11"><button data-person="${esc(g.key)}" data-action="shareOwed" aria-label="Send ${esc(g.name)} what they owe"
+            ${g.net > 0 ? `<div class="pl-11"><button type="button" data-person="${esc(g.key)}" data-action="shareOwed" aria-label="Send ${esc(g.name)} what they owe"
                       class="${link}">${icon('share', 'w-3.5 h-3.5')}Send ${esc(g.name)} what they owe</button></div>` : ''}
           </div>`).join('')}</div>`;
 
@@ -3225,9 +3276,9 @@ window.addEventListener('storage', e => {
           <div class="py-1.5 flex items-center justify-between gap-2 text-sm text-slate-500 dark:text-slate-400">
             <span class="min-w-0 flex items-start gap-1.5">${icon('check', 'w-3.5 h-3.5 mt-0.5 text-emerald-500')} <span class="min-w-0"><span class="block truncate">${esc(onScreen(displayName(r.desc)))}</span>${dateLine(r)}</span></span>
             <div class="flex items-center gap-2 shrink-0">
-              <span class="tabular-nums ${amtTone(r.amount)}">${fmtSigned(r.amount)}</span>
+              <span class="whitespace-nowrap tabular-nums ${amtTone(r.amount)}">${fmtSigned(r.amount)}</span>
               ${r.pending ? SAVING_TAG
-                : `<button data-action="undoPaidBack" data-row="${r.row}" class="h-8 px-3 rounded-full border text-xs font-semibold border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300">Undo</button>`}
+                : `<button type="button" data-action="undoPaidBack" data-row="${r.row}" class="hit h-8 px-3 rounded-full border text-xs font-semibold border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300">Undo</button>`}
             </div>
           </div>
         `).join('') + '</div>' + (settled.length ? '' : quietRow('Nothing paid back yet')) + showMoreBtn('settled', settled.length, SETTLED_PREVIEW);
@@ -3450,11 +3501,11 @@ window.addEventListener('storage', e => {
             <div class="text-sm text-slate-500 dark:text-slate-400">${what}</div>
             <div class="text-2xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-white">${fmtGBP(sel ? sel[k] : sum[k])}</div>
           </div>
-          <button data-action="openSpendModal" class="h-8 px-3 rounded-full border text-xs font-semibold border-slate-300 text-slate-700 dark:border-slate-700 dark:text-slate-200">Details</button>
+          <button type="button" data-action="openSpendModal" class="hit h-8 px-3 rounded-full border text-xs font-semibold border-slate-300 text-slate-700 dark:border-slate-700 dark:text-slate-200">Details</button>
         </div>
         ${cats.length ? `<div class="chip-row flex gap-2 overflow-x-auto">${cats.map(c => {
           const on = actCat === c.cat;
-          return `<button data-cat="${esc(c.cat)}" data-action="setActCat" aria-pressed="${on}"
+          return `<button type="button" data-cat="${esc(c.cat)}" data-action="setActCat" aria-pressed="${on}"
                     class="hit shrink-0 h-9 px-3 rounded-full border text-sm font-semibold inline-flex items-center gap-1.5 ${on ? 'border-emerald-500 bg-emerald-500/10 text-slate-900 dark:text-white' : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'}">
                     ${esc(c.cat)}<span class="tabular-nums font-medium text-slate-500 dark:text-slate-400">${fmtGBP(c[k])}</span></button>`;
         }).join('')}</div>` : '<p class="text-sm text-slate-500 dark:text-slate-400">' + (k === 'share' && sum.charged > 0.005 ? 'All of this month\'s card spending was paid back.' : 'No card spending recorded in this month yet.') + '</p>'}`;
@@ -3592,7 +3643,8 @@ window.addEventListener('storage', e => {
     document.addEventListener('input', e => { if (e.target.id) clearFieldError(e.target.id); });
     // Enter in a form box goes to the box named by its data-enter, or presses the button named there (saving the form).
     document.addEventListener('keydown', e => {
-      const to = e.key === 'Enter' && !e.isComposing && e.target.dataset && e.target.dataset.enter;
+      // A held-down Enter repeats: only the first press counts, so it can't arm and then confirm a tap-again button.
+      const to = e.key === 'Enter' && !e.repeat && !e.isComposing && e.target.dataset && e.target.dataset.enter;
       const next = to && document.getElementById(to);
       if (!next) return;
       e.preventDefault();
@@ -3657,7 +3709,7 @@ window.addEventListener('storage', e => {
 
     function selectAcct(a) {
       formAcct = a;
-      markChoice('acct_', ACCTS, a, TOGGLE_ON, TOGGLE_OFF);
+      markChoice('acct_', ACCTS, a, TOGGLE_ON_NW, TOGGLE_OFF_NW);
       dropMarcusSplitOnMarcus();
     }
 
@@ -3993,6 +4045,10 @@ window.addEventListener('storage', e => {
       document.getElementById('iOweShare').innerHTML = [['half', 'Half ' + fmtGBP(halfOf(gross))], ['all', 'All ' + fmtGBP(gross)], ['other', 'Other amount']]
         .map(([k, label]) => chip(d.share === k, `data-action="pickIOweShare" data-arg="${k}"`, label)).join('');
       document.getElementById('iOweAmt').classList.toggle('hidden', d.share !== 'other');
+      // Enter in a typed name goes on to the share box when that shows, else presses Done.
+      const nameBox = document.getElementById('iOweName');
+      nameBox.dataset.enter = d.share === 'other' ? 'iOweAmt' : 'btnIOweDone';
+      nameBox.enterKeyHint = d.share === 'other' ? 'next' : 'done';
     }
     // A name chip, or "＋ Other" (key ''), which opens a box for a name typed in (read on Done).
     // Takes away "Pick who paid" (shown by the chips or under the name box) and its link from the chips.
@@ -4117,7 +4173,9 @@ window.addEventListener('storage', e => {
       PEOPLE.concat('marcus').forEach(p => {
         const btn = document.getElementById('chip_' + p);
         if (!btn) return;
-        btn.className = customSplitEntries.some(e => splitPersonKey(e.person) === p) ? CHIP_ON : chipOff(p);
+        const on = customSplitEntries.some(e => splitPersonKey(e.person) === p);
+        btn.className = (on ? CHIP_ON : chipOff(p)) + ' ' + SPLIT_CHIP_HIT;
+        btn.setAttribute('aria-pressed', String(on));
       });
 
       const container = document.getElementById('dynamicSplitRows');
@@ -4127,14 +4185,16 @@ window.addEventListener('storage', e => {
         return;
       }
 
+      // Enter goes name -> amount -> the next row's name, and from the last amount presses the sheet's own Save/Add button.
+      const last = customSplitEntries.length - 1, submit = whoSheet === 'edit' ? 'btnSaveEditTx' : 'btnSubmitTx';
       container.innerHTML = customSplitEntries.map((entry, idx) => `
         <div class="flex items-center gap-2">
-          <input type="text" autocapitalize="words" value="${esc(entry.person)}" placeholder="Name (e.g. Sam)" aria-label="Name" data-input="updatePersonRowName" data-idx="${idx}"
-                 class="split-name w-32 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-white capitalize" />
+          <input id="splitName_${idx}" type="text" autocapitalize="words" enterkeyhint="next" data-enter="splitAmt_${idx}" value="${esc(entry.person)}" placeholder="Name (e.g. Sam)" aria-label="Name" data-input="updatePersonRowName" data-idx="${idx}"
+                 class="split-name w-32 min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-white capitalize focus:outline-none focus:border-emerald-500" />
           <div class="relative flex-1">
-            <span class="absolute left-2.5 top-1.5 text-slate-500 dark:text-slate-400 text-xs tabular-nums">£</span>
-            <input type="text" inputmode="decimal" autocomplete="off" aria-label="Their share (£)" value="${entry.amount || ''}" placeholder="0.00" data-input="updatePersonRowAmt" data-idx="${idx}"
-                   class="split-amt w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-6 pr-2.5 py-1.5 text-xs tabular-nums font-semibold text-slate-900 dark:text-white" />
+            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 text-xs tabular-nums">£</span>
+            <input id="splitAmt_${idx}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="${idx === last ? 'done' : 'next'}" data-enter="${idx === last ? submit : 'splitName_' + (idx + 1)}" aria-label="Their share (£)" value="${entry.amount || ''}" placeholder="0.00" data-input="updatePersonRowAmt" data-idx="${idx}"
+                   class="split-amt w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-6 pr-2.5 py-1.5 text-xs tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           </div>
           <button type="button" data-action="removePersonRow" data-idx="${idx}" aria-label="Take ${esc(displayName(entry.person) || 'this person')} off the split" class="hit hit-32 text-slate-500 dark:text-slate-400 hover:text-rose-500 px-1.5 font-bold">✕</button>
         </div>
@@ -4378,7 +4438,7 @@ window.addEventListener('storage', e => {
       none.classList.toggle('hidden', owes);
       none.textContent = name(payCard) + ' owes nothing, so there is nothing to pay off.';
       document.getElementById('payWholeAmt').textContent = fmtGBP(cardOwes(payCard));
-      markChoice('payHow_', ['whole', 'part'], payWhole ? 'whole' : 'part', TOGGLE_ON + ' whitespace-nowrap', TOGGLE_OFF + ' whitespace-nowrap');
+      markChoice('payHow_', ['whole', 'part'], payWhole ? 'whole' : 'part', TOGGLE_ON_NW, TOGGLE_OFF_NW);
       document.getElementById('payAmountBox').classList.toggle('hidden', payWhole);
       document.querySelectorAll('#payFromList [role="radio"]').forEach(row => {
         const a = row.dataset.arg, on = a === payFrom, tick = row.querySelector('.pay-tick');
@@ -4417,7 +4477,7 @@ window.addEventListener('storage', e => {
     function renderAcctSheet() {
       if (!acctSheet) return;
       const main = sheetTab === 'main';
-      markChoice('payTab_', ['main', 'bank'], sheetTab, TOGGLE_ON + ' whitespace-nowrap', TOGGLE_OFF + ' whitespace-nowrap');
+      markChoice('payTab_', ['main', 'bank'], sheetTab, TOGGLE_ON_NW, TOGGLE_OFF_NW);
       const card = isCardSheet();
       document.getElementById('payOffBody').classList.toggle('hidden', !(main && card));
       document.getElementById('payBalBody').classList.toggle('hidden', !(main && !card));
@@ -4521,7 +4581,7 @@ window.addEventListener('storage', e => {
       if (why) return;
       document.getElementById('bankSign_pos').textContent = card ? 'I owe' : 'I have';
       document.getElementById('bankSign_neg').textContent = card ? 'In credit' : 'Overdrawn';
-      markChoice('bankSign_', ['pos', 'neg'], bankNeg ? 'neg' : 'pos', TOGGLE_ON + ' whitespace-nowrap', TOGGLE_OFF + ' whitespace-nowrap');
+      markChoice('bankSign_', ['pos', 'neg'], bankNeg ? 'neg' : 'pos', TOGGLE_ON_NW, TOGGLE_OFF_NW);
       document.getElementById('bankLbl').textContent = card ? 'My bank says I owe (£)' : 'My bank says I have (£)';
       document.getElementById('bankHint').textContent = card ? 'Tap In credit, or type a minus, if the card is in credit.' : 'Tap Overdrawn, or type a minus, if the account is overdrawn.';
       document.getElementById('bankPf').textContent = fmtGBP(g.pf);
@@ -4637,6 +4697,7 @@ window.addEventListener('storage', e => {
       // Refund is offered on this month's money-out spends only (an older month's card balance was carried forward already).
       document.getElementById('btnEditRefund').classList.toggle('hidden', !canRefund(item, acct));
       document.getElementById('editTxModal').classList.remove('hidden');
+      focusSheet('editTxModal');
     }
 
     function closeEditTxModal() {
@@ -4879,7 +4940,7 @@ window.addEventListener('storage', e => {
       drawDeleteAskTitle();
       document.getElementById('deleteAskText').textContent = deleteAskText(state, job.item, job.plan);
       document.getElementById('deleteAskModal').classList.remove('hidden');
-      document.getElementById('btnDeleteAnyway').focus();
+      document.getElementById('btnDeleteCancel').focus();   // the safe answer, never "Delete anyway"
     }
     function closeDeleteAsk() {
       document.getElementById('deleteAskModal').classList.add('hidden');
@@ -5006,13 +5067,13 @@ window.addEventListener('storage', e => {
       document.getElementById('refundLinked').innerHTML = 'Linked to <strong class="text-slate-900 dark:text-white">' + esc(onScreen(c.desc)) + '</strong>' + (day ? ' · <strong class="text-slate-900 dark:text-white">' + esc(day) + '</strong>' : '')
         + ' · <strong class="text-slate-900 dark:text-white">' + esc(fmtGBP(Math.abs(c.amount))) + '</strong> on ' + esc(accountCard(c.acct).name);
       document.getElementById('lblRefundDesc').textContent = 'Description · dated ' + dayLabel(Date.now(), null, true);
-      markChoice('rfx_', ACCTS, c.card, TOGGLE_ON, TOGGLE_OFF);
+      markChoice('rfx_', ACCTS, c.card, TOGGLE_ON_NW, TOGGLE_OFF_NW);
       document.getElementById('refundWhoseBox').classList.toggle('hidden', !c.people.length);
       const seg = document.getElementById('refundWhose'), theirs = document.getElementById('rfw_theirs');
       seg.classList.toggle('grid-cols-[1fr_1fr_1.5fr]', one);
       seg.classList.toggle('grid-cols-2', !one);
       theirs.textContent = one ? 'Just ' + nameOf(c.people[0]) + "'s" : '';
-      markChoice('rfw_', ['shared', 'mine', 'theirs'], c.whose, TOGGLE_ON + ' px-1 whitespace-nowrap', TOGGLE_OFF + ' px-1 whitespace-nowrap');   // (one line each, as in the markup)
+      markChoice('rfw_', ['shared', 'mine', 'theirs'], c.whose, TOGGLE_ON + ' px-1 truncate', TOGGLE_OFF + ' px-1 truncate');   // (one line each, a long name cut short, as in the markup)
       theirs.classList.toggle('hidden', !one);   // (markChoice sets the whole class)
       const res = document.getElementById('refundResult');
       res.innerHTML = plan.problem ? esc(plan.problem) : plan.text;
@@ -5075,7 +5136,7 @@ window.addEventListener('storage', e => {
 
     function selectEditTxAcct(a) {
       editTxNewAcct = a;
-      markChoice('etx_', ACCTS, a, TOGGLE_ON, TOGGLE_OFF);
+      markChoice('etx_', ACCTS, a, TOGGLE_ON_NW, TOGGLE_OFF_NW);
       if (whoSheet === 'edit') dropMarcusSplitOnMarcus();
     }
 
@@ -5246,6 +5307,7 @@ window.addEventListener('storage', e => {
 
       renderRolloverChecklist();
       document.getElementById('newMonthModal').classList.remove('hidden');
+      focusSheet('newMonthModal');
     }
 
     // The interactive checklist of bills/events to pull into the new month (not ones still saving: their row number is
