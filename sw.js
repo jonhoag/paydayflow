@@ -8,11 +8,11 @@ const CACHE_NAME = 'paydayflow-v6';
 // changes this list, and so this file, which is how each device picks up a new version.
 const SITE_HASHES = {
   // <site-hashes>
-  '/': '3f5d59d04168b2bbfdd352fd451043f32215e9df0bf7e903a301d6d5bc8b7ed0',
+  '/': '59c1f3f41372b9824f4561329816a1e03a09010bb68453f57a591850fe4f4fa9',
   '/guard.js': 'f8d4ca9cba1a71963b8f19262e9381ba7743f9a1f8c397ee3cb776437517a7cc',
   '/net.js': '2eba97244e6b0dacfc11fd1e63efa2d38dabaf99e60ecbf11da312ddb129930f',
-  '/app.js': '15c716dfe295df265c9871478af87bb562a78080f7508244720077630eb3246f',
-  '/tailwind.css': 'fe0d7790b537c382b060ab9ff2ad6d13349282542290ad97e9af743c6e715572',
+  '/app.js': 'a0c62ee8044f22021c279e26cb5db374f79786fc681f489e2cd3af4bf6432218',
+  '/tailwind.css': '2f0dbcd7877b7cdef475855f30e492ec04fceffcbb1d12db8a4aca978f3b86a0',
   '/manifest.json': 'f41e3736fbec8f5861c2d60e992c5b8133e1d06a9afdf527bf753728abb69784',
   '/icons/icon-192.png': '4d5d98ee6b7399e36c0608ae5214ef8bb0b2b5b6f93f0b2b78a0232a4f615da6',
   '/icons/icon-512.png': 'd0b21f1d59491bc8c691ca4e4a5a7e7323f2abe2c27ccee2bfa44bcfb631e918',
