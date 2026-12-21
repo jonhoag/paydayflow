@@ -151,10 +151,10 @@ uiSuite(async ({ browser, errors, watch, open, step, PORT }) => {
     await c3.close();
 
     ({ ctx: c3, page: p3 } = await open(desk));
-    await step('desktop: Sign out sits under Open Google Sheet in the sidebar and opens the same sheet', async () => {
+    await step('desktop: Sign out sits under Open Google sheet in the sidebar and opens the same sheet', async () => {
       assert.ok(await visible(p3, '#sideSignOutBtn'));
       const order = await p3.evaluate(() => { const a = document.getElementById('rawSheetBtn'), b = document.getElementById('sideSignOutBtn'); return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); });
-      assert.ok(order, 'should come after Open Google Sheet');
+      assert.ok(order, 'should come after Open Google sheet');
       await p3.click('#sideSignOutBtn');
       assert.ok(await shown(p3, 'signOutModal'));
       await p3.click('#signOutModal', { position: { x: 5, y: 5 } });
@@ -409,7 +409,7 @@ uiSuite(async ({ browser, errors, watch, open, step, PORT }) => {
         assert.strictEqual((await unlockNow()).prompts, 2);
       });
 
-      await step('fingerprint unlock whose first read turns the new session down: "Access Denied", and no prompt round and round', async () => {
+      await step('fingerprint unlock whose first read turns the new session down: "Access denied", and no prompt round and round', async () => {
         try {
           await p8.evaluate(() => {
             localStorage.removeItem('pf_google_id_token'); localStorage.removeItem('pf_session');
@@ -421,7 +421,7 @@ uiSuite(async ({ browser, errors, watch, open, step, PORT }) => {
               : real(url, opts);
           });
           await awayAndBack(p8, 2 * 60 * 60 * 1000);
-          await p8.waitForFunction(() => /^Access Denied/.test(document.getElementById('authLockMsg').textContent), null, { timeout: 6000 });
+          await p8.waitForFunction(() => /^Access denied/.test(document.getElementById('authLockMsg').textContent), null, { timeout: 6000 });
           await p8.waitForTimeout(4000);   // kept on purpose (nothing must happen): longer than the fingerprint prompt's wait for focus
           const s = await p8.evaluate(() => ({ locked: lockScreenShowing(), msg: document.getElementById('authLockMsg').textContent,
             asks: MOCK.calls.filter(c => c.action === 'passkeyLoginBegin').length, running: !!passkeyAttempt }));
@@ -640,17 +640,17 @@ uiSuite(async ({ browser, errors, watch, open, step, PORT }) => {
       const s = await p2.evaluate(() => ({ msg: document.getElementById('authLockMsg').textContent, token: localStorage.getItem('pf_google_id_token'),
         off: MOCK.gsi.disableAutoSelect, calls: MOCK.calls.length, locked: getComputedStyle(document.getElementById('authLockScreen')).display !== 'none' }));
       assert.ok(s.locked, 'should stay on the lock screen');
-      assert.ok(s.msg.startsWith('Access Denied') && s.msg.includes('someone@example.com') && !/FORBIDDEN/.test(s.msg), s.msg);
+      assert.ok(s.msg.startsWith('Access denied') && s.msg.includes('someone@example.com') && !/FORBIDDEN/.test(s.msg), s.msg);
       assert.strictEqual(s.token, null, 'the refused token was kept');
       assert.ok(s.off >= 1, 'automatic Google sign-in was not stopped');
       assert.strictEqual(s.calls, 1, 'signed itself in again: ' + s.calls + ' requests');
       assert.strictEqual(await p2.evaluate(() => MOCK.gsi.initialize), 1, "Google's sign-in should be set up once per page load");
     });
-    await step("Google sign-in the server can't check just now: says try again (not Access Denied) and keeps no token", async () => {
+    await step("Google sign-in the server can't check just now: says try again (not Access denied) and keeps no token", async () => {
       await p2.evaluate(() => { MOCK.authError = { code: 'AUTH_UNAVAILABLE', error: "AUTH_UNAVAILABLE: Couldn't check the Google sign-in just now. Try again in a minute." }; MOCK.gsiCallback({ credential: MOCK.makeToken('owner@example.com') }); });
       await p2.waitForFunction(() => /Couldn't reach the server/.test(document.getElementById('authLockMsg').textContent));
       const s = await p2.evaluate(() => ({ msg: document.getElementById('authLockMsg').textContent, token: localStorage.getItem('pf_google_id_token'), locked: lockScreenShowing() }));
-      assert.ok(s.locked && !/Access Denied/.test(s.msg), JSON.stringify(s));
+      assert.ok(s.locked && !/Access denied/.test(s.msg), JSON.stringify(s));
       assert.strictEqual(s.token, null, 'a token the server never checked was kept, so a reload would open the app with it');
     });
     await step('then picking the right account on the button gets straight in, and sends a spend saved offline', async () => {
@@ -665,4 +665,6 @@ uiSuite(async ({ browser, errors, watch, open, step, PORT }) => {
     });
     await c2.close();
   }
+  // A fingerprint failure with no plainer words is logged (console.error) rather than put in the message.
+  for (let i = errors.length - 1; i >= 0; i--) if (/AUTH_EXPIRED: Signed out everywhere/.test(errors[i])) errors.splice(i, 1);
 }).catch(e => { console.error(e); process.exit(1); });

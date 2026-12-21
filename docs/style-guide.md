@@ -76,7 +76,8 @@ Font **Inter**, self-hosted, 400-700; fallback `system-ui`.
 
 ## 4. Spacing, radius, touch targets
 
-- **Touch target 44px minimum.** `min-h-[44px]`, or the `.hit` class, which adds an invisible 44x44 area round a smaller control. Where 44px would reach a neighbour use `hit-36` / `hit-32`. `hitAreas` (tests/lib/ui.js) fails a button under 44x44 or one covered by a neighbour.
+- **Touch target 44px minimum** on phones. `min-h-[44px]`, or the `.hit` class, which adds an invisible 44x44 area round a smaller control. Where 44px would reach a neighbour use `hit-36` / `hit-32`. `hitAreas` (tests/lib/ui.js) fails a button under 44x44 or one covered by a neighbour.
+- **Desktop may be smaller** (11(f)): controls that only show at `lg:` with a mouse may be 32-36px. Anything a phone also shows keeps 44px.
 - **`.hit` is clipped by `overflow-hidden` / `overflow-x-auto` parents** (its invisible area is a pseudo-element). Pad the parent (as `.chip-row` does) or the extra area is cut off.
 - **Radius.** Sheet `rounded-t-3xl sm:rounded-2xl`; cards, fields, big buttons, tracks `rounded-xl`; options in a track, rows, icon buttons `rounded-lg`; pills and tick circles `rounded-full`. `rounded-md` only on tiny inline chips.
 - **Borders.** 1px; `border-slate-200 dark:border-slate-700` on fields and panels; `dark:border-slate-800` on sheets and cards sitting on slate-900. Text-box focus: `focus:outline-none focus:border-emerald-500` (no ring).
@@ -105,7 +106,7 @@ Every sheet is this wrapper (copy it, do not retype):
 - **Primary button strip:** the main button in `<div class="sheet-foot">`; it sticks to the bottom of a tall sheet. Two buttons: `sheet-foot flex gap-2`, main button `flex-1`.
 - **Backdrop tap.** Read-only or small sheets with nothing to type close on a backdrop tap (`data-action="closeX" data-backdrop` on the outer div): Spending, Sign out, Not sent. **Any sheet with a box to type in never does** (Add, Edit, Bill, Start new month, Account, Refund, Pay, Name paid, Delete ask): a stray tap must not lose typed figures.
 - **Stacking.** A second sheet over the first uses `z-[60]` and comes first in `SHEETS`.
-- **Focus on open.** A number to type: focus the amount box so the keypad comes up. A question: focus the safe answer. Today nothing is refocused on close; new code follows 11(e).
+- **Focus on open** (11(g)). A sheet for something new (Add, Pay, Refund, Name paid, a bank figure): focus the amount box so the keypad comes up. A sheet that edits or reviews what exists (Edit spend, Bill form for an existing bill, Start new month, Spending, Fingerprint, Sign out, Not sent): focus nothing to type, so the keypad stays down; the sheet itself (or its first button) takes focus. A question: focus the safe answer. Today nothing is refocused on close; new code follows 11(e).
 - **Tabs inside a sheet.** A two-way pick-one row under the title, `role="group" aria-label`, drawn with `markToggle` (5.2). Panels are `hidden` toggled with the same `space-y-3.5`; the sheet keeps its height so it does not jump.
 
 ### 5.2 Pick-one rows (segmented / toggles)
@@ -141,6 +142,8 @@ One look everywhere. **Track** (markup): `grid grid-cols-N gap-1 bg-slate-100 da
 | **Show all** | `w-full h-11 text-xs font-semibold text-emerald-600 dark:text-emerald-400` |
 
 A sheet has **one** solid green button. Destructive is rose tint first, rose solid only on the "Are you sure" step. An icon-only button has `aria-label`.
+
+**Tap again to confirm** (Not sent Remove, fingerprint device Remove, Replace month): the first tap turns the same button into the armed look `ARMED` (`bg-rose-600 hover:bg-rose-500 text-white`) with words "Tap again to …" (or the plain action word where the sheet already says what it does) and keeps its size and tap area; it goes back after a few seconds. Use it only where a question sheet would be heavier than the action.
 
 ### 5.4 Form fields
 - **Amount first** (what you know at the till): amount box, then words, then card/who. Amount box: `w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-[28px] leading-9 tabular-nums font-bold ... focus:outline-none focus:border-emerald-500`, `type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next|done" placeholder="0.00"`, label "Amount (£)". The Bill form's amount box is the same; Start new month and "Your share" use a smaller `text-sm` box.
@@ -213,7 +216,7 @@ One toast on screen. Use `showToast(msg, opts)` only; never draw your own.
 6. **Offline / saving.** Writes go through `mutate(label, optimistic, send)` (net.js): the row appears at once with `SAVING_TAG`, an unsaved row is not tappable, a failure rolls back with a failure toast. Only a new spend may use the outbox; anything else refuses politely when offline or while rows for that account wait (show the reason in the sheet, not a toast).
 7. **Dark and light.** Every colour class has its `dark:` pair. No inline `style="color:#..."` for theme colours (exceptions below).
 8. **Accessibility.** `aria-label` on icon-only buttons; `aria-pressed` / `aria-checked` via `markChoice`; `aria-labelledby` on dialogs; `aria-invalid` + `aria-describedby` via `showFieldError`; `aria-expanded` on fold buttons; a row that is a button has an `aria-label` including the figure.
-9. **Focus.** On open, focus the first thing to type, or for a question the safe answer. After an error, `showFieldError` focuses the box. Never leave focus on a hidden control.
+9. **Focus.** On open, a sheet for something new focuses the first thing to type; an edit or review sheet focuses no box (11(g)); a question focuses the safe answer. After an error, `showFieldError` focuses the box. Never leave focus on a hidden control.
 10. **Motion.** Short transitions; `prefers-reduced-motion` is honoured globally. No animation that carries meaning.
 11. **No badges or counts** on icons or tabs; a count may be text in a heading line ("3 ticked").
 12. **Public repo.** No real names, places, account numbers or emails in markup, tests or examples. Names come from `APP_CONFIG` through `config`. Use Amelia and Kim.
@@ -261,16 +264,15 @@ Line numbers approximate.
 - Indigo bill-kind icon (`text-indigo-400`, app ~2708, ~5175); amber `text-amber-400`.
 - Raw hex: sign-in screen, sync button, `#soSendBtn` and `#nmSendBtn` ("Send now", `#F59E0B`/`#0B0F19`), `.sidebar` dark `#1E2631` (idx ~34).
 - Start new month: pay box `text-emerald-500`, savings box `text-amber-700 dark:text-amber-400`, `#nmName` / `#nmPaycheck` / `#nmSavings` without a focus border or `data-enter`.
-- `#nmCreateBtn` uses `hit py-2.5` instead of `min-h-[44px]`; Sign out buttons use `h-11`.
+- Sign out buttons use `h-11` instead of `min-h-[44px]`.
 - Rose variants: `text-rose-600` (new-month warning, Sign out buttons); `#soEverywhereBtn` is a rose outline button, a fourth destructive look.
 - `#passkeyModal` has no backdrop close (no inputs; fine, but not listed in 5.1).
+- Sign out's three buttons and the fingerprint "Turn off" arm by changing their words only, without the `ARMED` look (5.3).
 - Sub-44px targets without a full `hit` area: close button 40px (relies on `.hit`); `#syncBtn` / `#menuBtn` `w-10 h-10` (~259, ~265); `#passkeyOffer` buttons `h-10` (~320-321, no `hit`); "Send now" `h-9` (`#soSendBtn` ~583, `#nmSendBtn` ~1121, no `hit`); person chips in `renderPersonChips` (`py-1`, about 24px, no `hit`; `CHIP_ON` / `chipOff`); toast action `h-9` has `hit`.
-- Pub mode: `displayName(r.desc)` on Activity rows (~3515), bill names (~2727-2741) and some Owed text are not passed through `onScreen`, so a description like "£50 cash" shows its figure.
 - Amber "careful" has three recipes (question box border, waiting banner fill, What if chip); move them to rule 9.13.
 - Outline secondary buttons (for example "Check it" in the question box) should become grey fill (9.14).
 - Delete ask focuses "Delete anyway"; should focus "Cancel" (9.12).
 - Sheets neither keep Tab inside nor give focus back on close (9.16).
-- Toast at app ~1579 uses a spaced hyphen ("change - it will revert") where other toasts use full stops.
 - Hard-coded picked classes in idx (`dir_*`, Spending tabs) repeat `PICKED`; a test keeps them honest.
 
 ## 11. Decided by Jon (2026-12-19)
@@ -280,5 +282,10 @@ Line numbers approximate.
 (c) **Secondary button:** grey fill, not outline.
 (d) **Backdrop:** any sheet with a box to type in never closes on a backdrop tap (the Name paid sheet was fixed in PR 86).
 (e) **Desktop focus:** sheets keep Tab inside while open and return focus to the opener on close; phones unaffected.
+
+Decided by Jon (2026-12-20):
+
+(f) **Desktop sizes:** desktop-only controls (sidebar, desktop header icons) may be smaller than 44px; a larger screen and a mouse need less.
+(g) **No keypad on edit:** opening something to edit or review does not put the cursor in a box; only sheets for something new do.
 
 Existing screens that do not follow (a), (b), (c) and (e) yet are in section 10, for a later tidy-up batch.

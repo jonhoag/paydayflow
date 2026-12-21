@@ -603,7 +603,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       const a = await create({ code: 'EXISTS', error: 'Mock server failure: that month is there.' }, 'Coded Payday 2026');
       assert.ok(/already exists/.test(a), a);
       const b = await create({ code: 'ERROR', error: 'EXISTS: There is already a month called "Uncoded Payday 2026". Nothing was changed.' }, 'Uncoded Payday 2026');
-      assert.ok(/Couldn't create the month/.test(b), b);
+      assert.ok(/Couldn't create the month/.test(b) && /already a month called/.test(b) && !/[A-Z_]{4,}:/.test(b), b);   // the reason, without its code
     } finally {
       await page.evaluate(() => { MOCK.failWith = 'Mock server failure'; MOCK.failNext = 0; });
       dropExpectedSyncErrors(from);
@@ -671,7 +671,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   });
   await step('while locked, a spend saved offline waits: no request, and the lock screen message stays as it is', async () => {
     const s = await page.evaluate(async () => {
-      showLockScreen('Access Denied: test message', { noAuto: true });
+      showLockScreen('Access denied: test message', { noAuto: true });
       const payload = { sheetName: activeMonth, account: 'amex', merchant: 'Waiting shop', grossAmount: 2, isRefund: false, splits: [], clientId: 'lock1' };
       localStorage.setItem('pf_outbox', JSON.stringify([{ id: 'lock1', payload }]));
       const n = MOCK.calls.length;
@@ -679,7 +679,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       await new Promise(r => setTimeout(r, 300));   // kept on purpose (nothing must happen): no request sent meanwhile
       return { asked: MOCK.calls.length - n, msg: document.getElementById('authLockMsg').textContent, auto: lockAllowsAuto };
     });
-    assert.deepStrictEqual(s, { asked: 0, msg: 'Access Denied: test message', auto: false }, JSON.stringify(s));
+    assert.deepStrictEqual(s, { asked: 0, msg: 'Access denied: test message', auto: false }, JSON.stringify(s));
   });
   await ctx.close();
 }).catch(e => { console.error(e); process.exit(1); });

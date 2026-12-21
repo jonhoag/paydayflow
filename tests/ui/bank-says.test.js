@@ -342,7 +342,7 @@ uiSuite(async ({ open, step }) => {
       const queued = await page.evaluate(() => loadOutbox().map(x => [x.payload.merchant, x.payload.account, x.payload.grossAmount, x.payload.isRefund]));
       assert.deepStrictEqual(queued, [['Bank correction', 'amex', 1.25, true]]);
       assert.deepStrictEqual(await rowsOf(page, 'amex'), [[1.25, true, false]]);   // shown at once, "saving…"
-      assert.ok(/saved on this device/.test(await text(page, '#toast')), await text(page, '#toast'));
+      assert.ok(/[Ss]aved on this device/.test(await text(page, '#toast')), await text(page, '#toast'));
     } finally { await ctxPage.setOffline(false); }
     await page.evaluate(() => { flushOutbox(); });
     await page.waitForFunction(() => loadOutbox().length === 0 && apiInflight === 0 && MOCK.calls.every(c => c.end), null, { timeout: 15000 });

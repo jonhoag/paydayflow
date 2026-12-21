@@ -43,7 +43,7 @@ uiSuite(async ({ watch, open, step }) => {
       await page.click('nav button[aria-label="Add spend"]');
       await page.click('#btnSubmitTx');
       let f = await addForm();
-      assert.deepStrictEqual([f.amtErr, f.focus], ['Add the amount', 'inpAmount']);
+      assert.deepStrictEqual([f.amtErr, f.focus], ['Type an amount, like 12.50', 'inpAmount']);
       await page.fill('#inpAmount', '12.5e3');
       assert.strictEqual((await addForm()).amtErr, null, 'typing clears the line');
       await page.click('#btnSubmitTx');
@@ -119,8 +119,8 @@ uiSuite(async ({ watch, open, step }) => {
       await page.fill('#dynamicSplitRows .split-amt', '10');   // typed: yours from now on
       await page.click('#chip_lee');
       assert.deepStrictEqual(await shares(), ['10', ''], 'a typed share stays; the new person starts empty');
-      await page.click('#customSplitBox button:has-text("Split Equally")');
-      assert.deepStrictEqual(await shares(), ['16.67', '16.67'], '÷ Split Equally goes back to equal shares');
+      await page.click('#customSplitBox button:has-text("Split equally")');
+      assert.deepStrictEqual(await shares(), ['16.67', '16.67'], '÷ Split equally goes back to equal shares');
     } finally { await resetAddForm(); }
   });
   await step('group split: taking the last person off clears their share (on screen and when saved)', async () => {
@@ -159,7 +159,7 @@ uiSuite(async ({ watch, open, step }) => {
       await page.fill('#inpAmount', '0.004');
       await page.fill('#inpMerchant', 'Penny shop');
       await page.click('#btnSubmitTx');
-      assert.strictEqual((await addForm()).amtErr, 'Add the amount');
+      assert.strictEqual((await addForm()).amtErr, 'Type an amount, like 12.50');
       assert.strictEqual((await calls(page, 'addTransactionBundle')).length, before, 'nothing should be sent');
       await page.fill('#inpAmount', '20');
       await page.evaluate(() => selectSplit('custom'));

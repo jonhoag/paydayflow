@@ -39,7 +39,7 @@ uiSuite(async ({ open, step }) => {
     const s = await sheet();
     assert.deepStrictEqual([s.open, s.title, s.how, s.from], [true, 'Barclays', ['whole'], ['checking*', 'marcus']]);
     assert.ok(s.pay === 'Pay ' + await page.evaluate(n => fmtGBP(n), due), s.pay);
-    assert.ok(/^After this: Barclays £0\.00 • Nationwide /.test(s.after), s.after);
+    assert.ok(/^After this: Barclays £0\.00 · Nationwide /.test(s.after), s.after);
     await page.click('#payFromList [data-arg="marcus"]');
     assert.deepStrictEqual((await sheet()).from, ['checking', 'marcus*']);
     await page.click('#payFromList [data-arg="checking"]');
@@ -89,7 +89,7 @@ uiSuite(async ({ open, step }) => {
     assert.strictEqual((await sheet()).err, 'Type an amount, like 12.50');
     await page.fill('#payAmount', '0.004');   // rounds to £0.00: says so, and the sheet stays open
     await page.click('#btnPay');
-    assert.ok((await sheet()).open && (await sheet()).err === 'Add the amount', JSON.stringify(await sheet()));
+    assert.ok((await sheet()).open && (await sheet()).err === 'Type an amount, like 12.50', JSON.stringify(await sheet()));
     await page.fill('#payAmount', '10.244');
     assert.strictEqual((await sheet()).pay, 'Pay £10.24');
     const p = await sendsAndSettles(page, 'addCardPayment', () => page.click('#btnPay'));

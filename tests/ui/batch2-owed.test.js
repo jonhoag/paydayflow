@@ -140,7 +140,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.strictEqual(s.still, null);
     await type(page, '0');
     s = await sheet(page);
-    assert.strictEqual(s.msg, 'Enter an amount above £0.00.');
+    assert.strictEqual(s.msg, 'Type an amount, like 12.50');
     assert.strictEqual(s.disabled, true);
     await type(page, 'abc');
     s = await sheet(page);
@@ -200,7 +200,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await page.evaluate(() => { MOCK.failNext = 1; MOCK.nextLatencies = [300]; });
     await page.click('#btnOwedPay');
     await page.waitForFunction(() => MOCK.calls.filter(c => c.action === 'owedPayment').length >= 3 && apiInflight === 0, null, { timeout: 8000 });
-    await toastSays(page, /Couldn't save the payback - refreshing/);   // it says so
+    await toastSays(page, /Couldn't save the payback. Refreshing/);   // it says so
     assert.deepStrictEqual(await dbAmelia(page), orig);
     assert.deepStrictEqual((await amelia(page)).map(r => r.slice(0, 3)).sort(), orig.map(([, d, a, n]) => [d, a, n]).sort());
     dropExpectedSyncErrors(from);
