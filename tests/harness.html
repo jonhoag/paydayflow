@@ -635,7 +635,7 @@
       const add = (...a) => pushRow(m, ...a);
       if (pay > 0) add('checking', NEW_MONTH_LABELS.pay, pay, false, now - 2);
       if (sav > 0) { add('checking', NEW_MONTH_LABELS.toSavings, -sav, false, now - 1); add('marcus', NEW_MONTH_LABELS.savings, sav, false, now); }
-      owed.forEach((r, i) => add('checking', r.desc, r.amount, true, now - 100 + i));
+      owed.forEach((r, i) => add('checking', r.desc, r.amount, true, now - 100 - (MAX_TS_BACK + 1) * (owed.length - 1 - i)));
       const keep = new Set(p.keepBudgetRows.map(Number));
       d.budgets.slice().sort((a, b) => a.row - b.row).filter(b => keep.has(Number(b.row))).forEach((b, i) => {
         const amount = effOrig(b) !== 0 ? effOrig(b) : b.amount;

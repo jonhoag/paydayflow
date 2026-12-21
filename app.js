@@ -4788,7 +4788,10 @@ window.addEventListener('storage', e => {
       const T = Number(item.clientTs) || 0;
       const isSavings = r => words(r)[0] === 'savings';
       const marcus = [], savings = [], people = [];
-      if (T) {
+      // Start New Month stamped the owed rows it carried over 1 ms apart until 2026-12-21, so in those months the newest looks
+      // like a spend with shares. A real one never has a Nationwide row at T-1, or one at T-2 that isn't savings: that is a carried row.
+      const isCarried = rows('checking').some(r => r.clientTs === T - 1 || (r.clientTs === T - 2 && !isSavings(r)));
+      if (T && !isCarried) {
         marcus.push(...rows('marcus').filter(r => r.clientTs === T - 1));
         savings.push(...rows('checking').filter(r => r.clientTs === T - 2 && isSavings(r)));
         for (let i = 0; i < SHARE_ROWS_MAX; i++) people.push(...rows('checking').filter(r => r.clientTs === T - 3 - i && words(r)[0] && !isSavings(r)));
