@@ -245,7 +245,9 @@ uiSuite(async ({ open, step }) => {
       for (const [id, words] of [['soBtn', 'Tap again to sign out anyway'], ['soForgetBtn', 'Tap again to sign out anyway'], ['soEverywhereBtn', 'Tap again to sign out everywhere']]) {
         if (id === 'soEverywhereBtn') await page.evaluate(() => { saveOutbox([]); updateSyncUi(); renderSignOutModal(); });   // (it will not arm while spends wait)
         const was = await page.textContent('#' + id);
+        await idle();   // Sign out first waits for any save still going, and only then arms
         await page.click('#' + id);
+        await page.waitForFunction(([i, w]) => document.getElementById(i).textContent === w, [id, words], { timeout: 5000 }).catch(() => {});
         assert.strictEqual(await page.textContent('#' + id), words, id);
         await uses('#' + id, 'ARMED');
         assert.deepStrictEqual(await lineCounts(page, ['#' + id]), ['#' + id + ':1']);
