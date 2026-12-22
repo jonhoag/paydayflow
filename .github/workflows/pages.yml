@@ -36,6 +36,8 @@ jobs:
         run: node build-sw.js --check
       - name: Spending summary
         run: node tests/spending.test.js
+      - name: Page logic
+        run: node tests/page-logic.test.js
       - name: Service worker (real Chrome)
         run: node tests/sw.test.js
         env:

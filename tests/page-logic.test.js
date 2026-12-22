@@ -446,6 +446,23 @@ test('a spend typed in the sheet (no time) beside a timed orphan share is still 
   assert.strictEqual(kindOf(st, ['amex', 10, 'Tesco', -20, 0]), 'unknown');
 });
 
+// Months made before 2026-12-21 hold their carried rows 1 ms apart, the gaps a spend's shares have.
+test('carried-over rows stamped 1 ms apart are not the shares of the newest one', () => {
+  // The newest owed to you, or owed by you; with one of the two rows just under it (8, 7) since deleted; or moved to a card (a move keeps its time).
+  [[12], [-12], [12, 8], [-12, 8], [12, 7], [-12, 0, 'amex']].forEach(([amount, gone, acct = 'checking']) => {
+    const rows = [['checking', 5, 'savings Bus', 8, 900, true], ['checking', 6, 'kim Lunch', 15, 901, true], ['checking', 7, 'ann Tea', 5, 902, true], ['checking', 8, 'lee Gig', 22, 903, true], [acct, 9, 'zoe Cinema', amount, 904, false]];
+    const r = sharesOf(shareMonth(rows.filter(x => x[1] !== gone)), itemOf(rows[4]));
+    assert.strictEqual(r.olds.map(o => o.desc).join(), '', acct + ' ' + amount + (gone ? ', row ' + gone + ' deleted' : ''));
+    assert.strictEqual(r.kind, '100_me');
+  });
+});
+
+test('a spend turned into money in after a payback keeps its settled share (so Delete still asks)', () => {
+  const r = sharesOf(shareMonth([['amex', 9, 'Pizza night', 36, 5000], ['checking', 14, 'kim Pizza night', 18, 4997, false]]), itemOf(['amex', 9, 'Pizza night', 36, 5000]));
+  assert.strictEqual(r.olds.length, 1);
+  assert.strictEqual(r.locked, true);
+});
+
 // ---- isShareOfRefund: which minus rows are a refund's share passed on (Owed > Paid back) ----
 const refundMonth = rows => shareMonth(rows).checking.concat(shareMonth(rows).amex).map(r => ({ ...r }));
 test('"kim Tesco -10" beside a "Tesco +20" refund is a share of it; "savings Tesco -10" too', () => {
