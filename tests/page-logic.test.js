@@ -332,6 +332,8 @@ test("a settled \"I owe\" typed with a capital never takes other carried-over ro
   assert.strictEqual(of(...older, bus), null, 'savings at T-2');
   assert.strictEqual(of(bus), null, 'savings alone');
   assert.strictEqual(of(['checking', 5, 'kim Lunch', 15, 900, false]), null, 'a settled one');
+  assert.strictEqual(of(...older, ['checking', 8, 'sam Tea', 5, 903, true]), null, 'the row just under it still there');
+  assert.strictEqual(of(...older, ['checking', 7, 'sam Tea', 5, 902, true]), null, 'and at T-2');
   assert.strictEqual(of(['marcus', 5, 'Bus', -8, 903]), null, 'a Marcus row');
   assert.strictEqual(of(['checking', 6, 'kim Jo Dinner', 10, 901, true], older[0]), null, 'one that fits and one that does not');
 });
