@@ -256,8 +256,9 @@
     if (p.iOwe != null && p.iOwe !== false) throw new Error('An I owe is sent as addIOwe.');
     // Like the server, a repeat of a spend already saved (same clientId) is ignored.
     if (repeatOfSaved(p)) return snapshot(d, n);
-    // Never more than the card owes in the sheet now, whatever the page's figures say (an Undo, with keepTs, is not checked).
-    if (payFrom && p.keepTs === undefined && gross > -balanceIn(d, p.account)) {
+    // Never more than the card owes in the sheet now, whatever the page's figures say. An Undo (keepTs) may be, unless the card has been paid again since.
+    const paidAgain = () => d[p.account].some(r => timesOf(d)[p.account + '|' + r.row] > p.keepTs && String(r.desc).trim() === merchant && r.amount > 0);
+    if (payFrom && gross > -balanceIn(d, p.account) && (p.keepTs === undefined || paidAgain())) {
       throw new Error(PAYS_TOO_MUCH + 'paid. Check the card before paying it again.');
     }
     // Like the server: the spend on its card (and a payment's other half out of payFrom); a savings share as a Marcus

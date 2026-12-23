@@ -61,8 +61,9 @@ uiSuite(async ({ open, step, dropExpectedSyncErrors, errors }) => {
     for (const [side, amount] of [['checking', 20], ['barclays', 25.5]]) {
       await edit(side);
       await page.fill('#editTxAmt', String(amount));
-      const p = await sendsAndSettles(page, 'editCardPayment', save);
-      assert.strictEqual(p.newAmount, amount);
+      let shown;   // (both at once, before the reply)
+      const p = await sendsAndSettles(page, 'editCardPayment', async () => { shown = await page.evaluate(n => { document.getElementById('btnSaveEditTx').click(); return ['barclays', 'checking'].map(a => state[a].find(r => r.desc === n).amount); }, NAME); });
+      assert.deepStrictEqual([p.newAmount, shown], [amount, [amount, -amount]]);
       assert.deepStrictEqual(await rows(), [['barclays', amount, before[0][2]], ['checking', -amount, before[1][2]]]);
       assert.deepStrictEqual(await inSheet(), [['barclays', amount], ['checking', -amount]]);
     }
@@ -110,13 +111,13 @@ uiSuite(async ({ open, step, dropExpectedSyncErrors, errors }) => {
       const was = await inSheet();
       await edit('barclays');
       await page.evaluate(n => { MOCK.db.checking.find(r => r.desc === n).amount = -26; }, NAME);
-      const from = errors.length;
+      const from = errors.length, sent = (await calls(page, action)).length;
       await act();
       await toastSays(page, /changed on another device, so nothing was changed/);
       await settled();
-      dropExpectedSyncErrors(from);
       for (let i = errors.length - 1; i >= from; i--) if (/changed on another device/.test(errors[i])) errors.splice(i, 1);
-      assert.strictEqual((await calls(page, action)).length > 0, true);
+      assert.strictEqual((await calls(page, action)).length, sent + 1);
+      assert.ok(!(await visible(page, '#toastAction')), 'Undo is still offered');
       assert.deepStrictEqual(await inSheet(), [was[0], ['checking', -26]]);
       assert.deepStrictEqual((await rows()).map(r => r.slice(0, 2)), [was[0], ['checking', -26]]);
       await page.evaluate(n => { MOCK.db.checking.find(r => r.desc === n).amount = -25.5; return forceSyncSheet(); }, NAME);
@@ -126,14 +127,17 @@ uiSuite(async ({ open, step, dropExpectedSyncErrors, errors }) => {
 
   await step('the server fails: both sides come back on screen', async () => {
     const before = await rows(), from = errors.length;
-    await edit('barclays');
-    await page.evaluate(() => { MOCK.failNext = 1; });
-    await tapDelete();
-    await toastSays(page, /Couldn't save the deletion/);
-    await settled();
-    await resetFailures(page);
+    for (const [act, said] of [[tapDelete, /Couldn't save the deletion/], [async () => { await page.fill('#editTxAmt', '10'); await save(); }, /Couldn't save the payment/]]) {
+      await edit('barclays');
+      await page.evaluate(() => { MOCK.failNext = 1; MOCK.dropReadsNext = 1; });   // (the read after it fails too, so only the page's own undo can put the rows back)
+      await act();
+      await toastSays(page, said);
+      await settled();
+      assert.deepStrictEqual(await rows(), before);
+      assert.ok(!(await visible(page, '#toastAction')), 'Undo is still offered');
+      await resetFailures(page);
+    }
     dropExpectedSyncErrors(from);
-    assert.deepStrictEqual(await rows(), before);
   });
 
   await step('the other side is gone or no longer matches: the sheet says only this side changes, and that is all that happens', async () => {
@@ -141,6 +145,11 @@ uiSuite(async ({ open, step, dropExpectedSyncErrors, errors }) => {
     await settled();
     await edit('barclays');
     assert.deepStrictEqual(await sheet(), ['Edit card payment', ONE]);
+    assert.ok(!(await visible(page, '#btnEditRefund')), 'Refund is offered on a payment');
+    await page.setViewportSize({ width: 344, height: 882 });
+    assert.deepStrictEqual(await lineCounts(page, ['#editTxTitle', '#editTxHint']), ['#editTxTitle:1', '#editTxHint:2']);
+    if (process.env.PF_SHOTS) await page.screenshot({ path: process.env.PF_SHOTS + '/single-344.png' });
+    await page.setViewportSize(phone.viewport);
     await page.fill('#editTxAmt', '9');
     const p = await sendsAndSettles(page, 'editOrMoveTransaction', save);
     assert.strictEqual(p.newAmount, 9);
@@ -167,8 +176,6 @@ uiSuite(async ({ open, step, dropExpectedSyncErrors, errors }) => {
     assert.deepStrictEqual(await lineCounts(page, ['#editTxTitle', '#editTxHint']), ['#editTxTitle:1', '#editTxHint:1']);
     assert.ok(await page.evaluate(() => { const d = document.querySelector('#editTxModal [role="dialog"]'); return d.scrollWidth <= d.clientWidth; }));
     if (process.env.PF_SHOTS) await page.screenshot({ path: process.env.PF_SHOTS + '/pair-344.png' });
-    await page.evaluate(() => { document.getElementById('editTxHint').textContent = "Can't find the other side of this payment, so only this side changes"; });
-    if (process.env.PF_SHOTS) await page.screenshot({ path: process.env.PF_SHOTS + '/single-344.png' });
     await page.evaluate(() => closeEditTxModal());
   });
   await ctx.close();
