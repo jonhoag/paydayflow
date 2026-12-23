@@ -492,6 +492,28 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await sendsAndSettles(page, 'deleteTransactionRow', () => page.click('#editTxModal [data-action="deleteCurrentTx"]'));
     assert.deepStrictEqual(await rowOf('checking', 'sam typed shop'), typed);
   });
+  await step('a settled "Jo Dinner" with other carried-over rows where its shares would be: no Who\'s paying, and Delete takes only that row', async () => {
+    // A month made before 2026-12-22, with the row at T-1 since deleted. restoreSpend writes the rows with these save times.
+    for (const older of [[['lee Gig', 22, 3], ['kim Lunch', 15, 4]], [['savings Bus', 8, 2], ['lee Gig', 22, 3]]]) {
+      await page.evaluate(async rows => {
+        await apiCall('restoreSpend', { sheetName: activeMonth, spend: { acct: 'checking', desc: 'Jo Dinner', amount: -20 }, keepTs: Date.now() - 60000,
+          rows: rows.map(([desc, amount, tsBack]) => ({ acct: 'checking', desc, amount, need: true, tsBack })), untrim: [] });
+        forceSyncSheet();
+      }, older);
+      await page.waitForFunction(() => apiInflight === 0 && state.checking.some(r => r.desc === 'Jo Dinner' && !r.pending));
+      const before = await Promise.all(older.map(([desc]) => rowOf('checking', desc)));
+      assert.ok(before.every(Boolean));
+      await openEdit('checking', 'Jo Dinner');
+      assert.strictEqual(await page.evaluate(() => document.getElementById('whoBlock').classList.contains('hidden')), true, 'Edit took them for its shares');
+      await sendsAndSettles(page, 'deleteTransactionRow', () => page.click('#editTxModal [data-action="deleteCurrentTx"]'));
+      assert.strictEqual(await rowOf('checking', 'Jo Dinner'), undefined);
+      assert.deepStrictEqual(await Promise.all(older.map(([desc]) => rowOf('checking', desc))), before);
+      // tidy up (straight to the pretend server: no toast left over the next sheet)
+      await page.evaluate(async rows => {
+        for (const [desc, amount] of rows) await apiCall('deleteTransactionRow', { sheetName: activeMonth, acct: 'checking', row: state.checking.find(r => r.desc === desc).row, expect: { desc, amount } });
+      }, older);
+    }
+  });
   await step('editSpendSplit clientId: an id older than ten minutes is not reused (the real clock stays as it was)', async () => {
     const r = await page.evaluate(async () => {
       const real = apiCall, realNow = Date.now, seen = [];

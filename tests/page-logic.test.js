@@ -315,6 +315,30 @@ test("a shop that starts with a friend's name can be split, and its shares are f
   assert.strictEqual(kindOf(shareMonth([jo, ['checking', 23, 'kim Jo Malone', 22.5, 7997, true]]), jo), 'half');
   assert.strictEqual(kindOf(shareMonth([['checking', 22, 'Jo Malone', -45, 0]]), ['checking', 22, 'Jo Malone', -45, 0]), '100_me');
 });
+test('and found again when part paid, paid back, for savings, or for several people', () => {
+  const jo = ['checking', 22, 'Jo Malone', -45, 8000], found = (...rows) => sharesOf(shareMonth([jo, ...rows]), itemOf(jo));
+  const part = found(['checking', 23, 'kim Jo Malone (paid 10.00)', 22.5, 7997, true]);
+  assert.deepStrictEqual([part.kind, part.locked, part.olds.length], ['half', true, 1]);
+  assert.strictEqual(found(['checking', 23, 'kim jo malone', 22.5, 7997, false]).locked, true);
+  assert.strictEqual(found(['marcus', 5, 'Jo Malone', -45, 7999], ['checking', 23, 'savings Jo Malone', 45, 7998, true]).kind, 'marcus');
+  assert.strictEqual(found(['checking', 23, 'kim Jo Malone', 15, 7997, true], ['checking', 24, 'lee Jo Malone', 15, 7996, true]).olds.length, 2);
+});
+// A month made before 2026-12-22 holds its carried-over rows 1 ms apart: beside a settled "Jo Dinner" typed by hand, with the row
+// just under it since deleted, the older ones sit where a spend's shares do. Delete would take them with it.
+test("a settled \"I owe\" typed with a capital never takes other carried-over rows for its shares", () => {
+  const jo = ['checking', 9, 'Jo Dinner', -20, 904], older = [['checking', 5, 'kim Lunch', 15, 900, true], ['checking', 6, 'lee Gig', 22, 901, true]];
+  const bus = ['checking', 7, 'savings Bus', 8, 902, true], of = (...rows) => sharesOf(shareMonth([...rows, jo]), itemOf(jo));
+  assert.strictEqual(of(...older), null, 'nothing at T-2');
+  assert.strictEqual(of(...older, bus), null, 'savings at T-2');
+  assert.strictEqual(of(bus), null, 'savings alone');
+  assert.strictEqual(of(['checking', 5, 'kim Lunch', 15, 900, false]), null, 'a settled one');
+  assert.strictEqual(of(['marcus', 5, 'Bus', -8, 903]), null, 'a Marcus row');
+  assert.strictEqual(of(['checking', 6, 'kim Jo Dinner', 10, 901, true], older[0]), null, 'one that fits and one that does not');
+});
+test("a shop with a friend's name renamed after its share was paid back: nothing to split (its share keeps the old words)", () => {
+  const jo = ['checking', 22, 'Jo Malone London', -45, 8000];
+  assert.strictEqual(kindOf(shareMonth([jo, ['checking', 23, 'kim Jo Malone', 22.5, 7997, false]]), jo), null);
+});
 test('lines of Owed, still owed or settled, have nothing to split', () => {
   [['jo Dinner', -20, 6000], ['jo Dinner', -20, 0], ['jo malone', -45, 0],   // an "I owe": the app writes the person in small letters
     ['kim Dinner', 20, 6000], ['Kim Dinner', 20, 0],

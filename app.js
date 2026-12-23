@@ -4843,6 +4843,11 @@ window.addEventListener('storage', e => {
         rows('checking').filter(r => same(r.desc, 'savings ' + low) && Math.sign(r.amount) === sign).forEach(add(savings));
         rows('checking').filter(r => !isSavings(r) && words(r)[1] === low && Math.sign(r.amount) === sign).forEach(add(people));
       }
+      // A Nationwide row that starts with a friend's name is only taken for a shop (isFriendNamedShop) if the rows found by its time are
+      // for that shop. In months made before 2026-12-22 a settled "Jo Dinner" typed by hand can have other carried-over rows
+      // there, which aren't its shares: Delete must not take them.
+      const forItem = r => r.acct === 'marcus' ? same(r.desc, low) : words(r)[1] === low;
+      if (item.acct === 'checking' && SETTLED_PREFIX.test(desc) && !marcus.concat(savings, people).every(forItem)) return null;
       const byWords = !T && marcus.length + savings.length + people.length > 0;
       // A timed share with these words whose spend isn't stamped just above it: whose it is can't be told. (On money in a
       // minus row like that is an "I owe", saved on its own, so not a share at all.)
