@@ -11,7 +11,7 @@ const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
 const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix', 'activityPaidNote', 'cardPaymentPair'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'isOwedLine', 'AMOUNT_HINT', 'CARD_PAYMENT', 'PAY_FROM', 'paymentName', 'accountCard'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'passedOnWords', 'isFriendNamedShop', 'isOwedLine', 'AMOUNT_HINT', 'CARD_PAYMENT', 'PAY_FROM', 'paymentName', 'accountCard'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -286,9 +286,73 @@ test('a share deleted from the middle: the others are still found (no stop at th
   const r = sharesOf(shareMonth([pizza, ['checking', 16, 'lee Pizza night', 10, 4996, true]]), itemOf(pizza));
   same(r.entries, [{ person: 'lee', amount: 10 }]);
 });
-test('a share whose time was dropped (pruned) is found by its words beside the timed ones', () => {
-  const r = sharesOf(shareMonth([pizza, ['checking', 14, 'kim Pizza night', 10, 4997, true], ['checking', 16, 'lee Pizza night', 10, 0, true]]), itemOf(pizza));
-  same(r.entries, [{ person: 'kim', amount: 10 }, { person: 'lee', amount: 10 }]);
+// A spend the app saved finds its shares by their save times only.
+test('a saved spend does not take a share typed in the sheet with the same words, whether or not it has shares of its own', () => {
+  const own = ['checking', 14, 'kim Pizza night', 18, 4997, true];
+  [['sam pizza night', 10, true], ['sam Pizza night', 10, false], ['kim Pizza night', 18, true], ['savings Pizza night', 5, true]].forEach(([desc, amount, need]) => {
+    const r = sharesOf(shareMonth([pizza, own, ['checking', 16, desc, amount, 0, need]]), itemOf(pizza));
+    assert.deepStrictEqual([r.kind, r.locked, r.olds && r.olds.map(o => o.row).join()], ['half', false, '14'], desc);
+    assert.strictEqual(kindOf(shareMonth([pizza, ['checking', 16, desc, amount, 0, need]]), pizza), '100_me', desc);
+  });
+  // Nor does a second spend with the same words stop its own shares being told.
+  assert.strictEqual(kindOf(shareMonth([pizza, own, ['checking', 16, 'sam Pizza night', 10, 0, true], ['barclays', 4, 'Pizza night', -20, 0]]), pizza), 'half');
+});
+test('a spend typed in the sheet still finds the share typed with it', () => {
+  const spend = ['amex', 9, 'Pizza night', -36, 0];
+  same(sharesOf(shareMonth([spend, ['checking', 16, 'sam Pizza night', 10, 0, true]]), itemOf(spend)).entries, [{ person: 'sam', amount: 10 }]);
+});
+test('a split change that could not clear its old rows: the spend keeps its new share, and each old row left can be deleted alone', () => {
+  const st = shareMonth([['barclays', 4, 'Pizza night', -36, 5000], ['checking', 17, 'lee Pizza night', 18, 4997, true], ['amex', 9, 'Pizza night', -36, 0], ['checking', 14, 'kim Pizza night', 18, 0, true]]);
+  same(sharesOf(st, itemOf(['barclays', 4, 'Pizza night', -36, 5000])).olds.map(o => o.row), [17]);
+  assert.strictEqual(sharesOf(st, itemOf(['amex', 9, 'Pizza night', -36, 0])).unknown, true);   // plain delete: only its own row goes
+  assert.strictEqual(sharesOf(st, { ...itemOf(['checking', 14, 'kim Pizza night', 18, 0]), need: true }), null);
+});
+
+// A Nationwide spend at a shop whose name starts with a friend's ("Jo Malone": jo is on the test page's list).
+test("a shop that starts with a friend's name can be split, and its shares are found again", () => {
+  const jo = ['checking', 22, 'Jo Malone', -45, 8000];
+  assert.strictEqual(kindOf(shareMonth([jo]), jo), '100_me');
+  assert.strictEqual(kindOf(shareMonth([jo, ['checking', 23, 'kim Jo Malone', 22.5, 7997, true]]), jo), 'half');
+  assert.strictEqual(kindOf(shareMonth([['checking', 22, 'Jo Malone', -45, 0]]), ['checking', 22, 'Jo Malone', -45, 0]), '100_me');
+  assert.strictEqual(kindOf(shareMonth([]), ['checking', 22, "Jo's Cafe", -45, 0]), '100_me');
+});
+test('and found again when part paid, paid back, for savings, or for several people', () => {
+  const jo = ['checking', 22, 'Jo Malone', -45, 8000], found = (...rows) => sharesOf(shareMonth([jo, ...rows]), itemOf(jo));
+  const part = found(['checking', 23, 'kim Jo Malone (paid 10.00)', 22.5, 7997, true]);
+  assert.deepStrictEqual([part.kind, part.locked, part.olds.length], ['half', true, 1]);
+  assert.strictEqual(found(['checking', 23, 'kim jo malone', 22.5, 7997, false]).locked, true);
+  assert.strictEqual(found(['marcus', 5, 'Jo Malone', -45, 7999], ['checking', 23, 'savings Jo Malone', 45, 7998, true]).kind, 'marcus');
+  assert.strictEqual(found(['checking', 23, 'kim Jo Malone', 15, 7997, true], ['checking', 24, 'lee Jo Malone', 15, 7996, true]).olds.length, 2);
+});
+// A month made before 2026-12-22 holds its carried-over rows 1 ms apart: beside a settled "Jo Dinner" typed by hand, with the row
+// just under it since deleted, the older ones sit where a spend's shares do. Delete would take them with it.
+test("a settled \"I owe\" typed with a capital never takes other carried-over rows for its shares", () => {
+  const jo = ['checking', 9, 'Jo Dinner', -20, 904], older = [['checking', 5, 'kim Lunch', 15, 900, true], ['checking', 6, 'lee Gig', 22, 901, true]];
+  const bus = ['checking', 7, 'savings Bus', 8, 902, true], of = (...rows) => sharesOf(shareMonth([...rows, jo]), itemOf(jo));
+  assert.strictEqual(of(...older), null, 'nothing at T-2');
+  assert.strictEqual(of(...older, bus), null, 'savings at T-2');
+  assert.strictEqual(of(bus), null, 'savings alone');
+  assert.strictEqual(of(['checking', 5, 'kim Lunch', 15, 900, false]), null, 'a settled one');
+  assert.strictEqual(of(...older, ['checking', 8, 'sam Tea', 5, 903, true]), null, 'the row just under it still there');
+  assert.strictEqual(of(...older, ['checking', 7, 'sam Tea', 5, 902, true]), null, 'and at T-2');
+  assert.strictEqual(of(['marcus', 5, 'Bus', -8, 903]), null, 'a Marcus row');
+  assert.strictEqual(of(['checking', 6, 'kim Jo Dinner', 10, 901, true], older[0]), null, 'one that fits and one that does not');
+});
+test("a shop with a friend's name renamed after its share was paid back: nothing to split (its share keeps the old words)", () => {
+  const jo = ['checking', 22, 'Jo Malone London', -45, 8000];
+  assert.strictEqual(kindOf(shareMonth([jo, ['checking', 23, 'kim Jo Malone', 22.5, 7997, false]]), jo), null);
+});
+test('lines of Owed, still owed or settled, have nothing to split', () => {
+  [['jo Dinner', -20, 6000], ['jo Dinner', -20, 0], ['jo malone', -45, 0],   // an "I owe": the app writes the person in small letters
+    ['kim Dinner', 20, 6000], ['Kim Dinner', 20, 0],
+    ['jo Tesco less', -5, 6000], ['Jo Tesco less', -5, 0], ['jo Refund Tesco', -5, 6000], ['Jo Refund Tesco', -5, 0],
+    ['savings Bus', -5, 6000], ['Savings', -200, 0], ['SAVINGS Bus', -5, 0],
+    ['Jo', -50, 0], ['Jo Dinner (paid 10.00)', -20, 0]].forEach(([desc, amount, ts]) =>
+    assert.strictEqual(sharesOf(shareMonth([]), itemOf(['checking', 22, desc, amount, ts])), null, desc));
+  assert.strictEqual(sharesOf(shareMonth([]), { ...itemOf(['checking', 22, 'Jo Malone', -45, 0]), need: true }), null);
+  // Beside their spend, whatever the capitals: a share of a refund typed by hand, and one found by its time.
+  assert.strictEqual(kindOf(shareMonth([['amex', 9, 'Tesco', 20]]), ['checking', 22, 'Jo Tesco', -10]), null);
+  assert.strictEqual(kindOf(shareMonth([['amex', 9, 'Tesco', 20, 5000]]), ['checking', 22, 'Jo Asda', -10, 4997]), null);
 });
 test('a timed share with no spend stamped just above it: not a spend with its own time\'s (it may be carried over); beside one with no time, can\'t tell', () => {
   const st = shareMonth([['barclays', 4, 'Pizza night', -36, 9000], ['checking', 14, 'kim Pizza night', 18, 4997, false]]);
@@ -832,7 +896,7 @@ test('sharesOf: a time-linked share whose words end in "Extra" is still found wh
   const tesco = ['amex', 12, 'Tesco', -40, 5000];
   const r = sharesOf(shareMonth([tesco, ['checking', 41, 'kim Tesco Extra', 15, 4997, false]]), itemOf(tesco));
   assert.ok(r && !r.unknown && r.entries.length === 1, JSON.stringify(r)); assert.strictEqual(r.entries[0].person, 'kim'); assert.strictEqual(r.entries[0].amount, 15); assert.strictEqual(r.locked, true);
-  const typed = sharesOf(shareMonth([tesco, ['checking', 41, 'kim Tesco extra', 15, 0, true]]), itemOf(tesco));
+  const untimed = tesco.slice(0, 4), typed = sharesOf(shareMonth([untimed, ['checking', 41, 'kim Tesco extra', 15, 0, true]]), itemOf(untimed));
   assert.strictEqual(typed.entries.length, 0, 'a typed "extra" row is not the share of "Tesco"');
 });
 // "Just <name>'s" refund: the most is her own share of this spend (the row stamped with it, passed in), with her extra, less and refund lines of it,
@@ -867,7 +931,7 @@ test('spendLineKind: whole words only (share, extra, less, refund, or nothing)',
 test('sharesOf: a marker row is the share, and locks the edit', () => {
   const r = sharesOf(shareMonth([waitrose, ['checking', 41, 'kim Waitrose (paid 20.00)', 32.3, 4997, true]]), itemOf(waitrose));
   assert.strictEqual(r.locked, true); assert.strictEqual(r.entries[0].person, 'kim'); assert.strictEqual(r.entries[0].amount, 32.3);
-  const typed = sharesOf(shareMonth([waitrose, ['checking', 41, 'kim Waitrose (paid 20)', 32.3, 0, true]]), itemOf(waitrose));
+  const untimed = waitrose.slice(0, 4), typed = sharesOf(shareMonth([untimed, ['checking', 41, 'kim Waitrose (paid 20)', 32.3, 0, true]]), itemOf(untimed));
   assert.strictEqual(typed.locked, true); assert.strictEqual(typed.entries.length, 1);
 });
 test('sharesOf: unpaid rows still unlocked', () => assert.strictEqual(sharesOf(shareMonth([waitrose, ['checking', 41, 'kim Waitrose', 32.3, 4997, true]]), itemOf(waitrose)).locked, false));
