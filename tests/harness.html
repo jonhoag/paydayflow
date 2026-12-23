@@ -174,7 +174,7 @@
     throw new Error('There is no room for another bill this month. Delete an old one first.');
   };
   // The sheet a request names. A write to one that doesn't exist is refused; a read of one falls back to the newest month.
-  const SHEET_WRITES = ['addCardPayment', 'addTransactionBundle', 'addIOwe', 'editSpendSplit', 'editSpendLines', 'deleteSpend', 'restoreSpend', 'owedPayment', 'editOrMoveTransaction', 'deleteTransactionRow',
+  const SHEET_WRITES = ['addCardPayment', 'editCardPayment', 'deleteCardPayment', 'addTransactionBundle', 'addIOwe', 'editSpendSplit', 'editSpendLines', 'deleteSpend', 'restoreSpend', 'owedPayment', 'editOrMoveTransaction', 'deleteTransactionRow',
     'toggleNeedFlag', 'settleAllNeeds', 'updateBudgetRow', 'saveBudgetItem', 'deleteBudgetItem', 'startNewMonth'];
 
   const MOCK = window.MOCK = {
@@ -212,16 +212,32 @@
   // Only the newest 100 are kept (SAVED_CIDS_MAX in the backend's PF_SAVED_CIDS), the oldest forgotten first.
   const SAVED_CIDS_MAX = 100;
   const rememberSaved = p => { if (!p.clientId) return; seenClientIds.delete(p.clientId); seenClientIds.add(p.clientId); if (seenClientIds.size > SAVED_CIDS_MAX) seenClientIds.delete(seenClientIds.values().next().value); };
-  // keepTs (optional): the save time a spend had before (Undo of a delete). Absent = now; null counts as sent (and is refused); not for
-  // a card payment; a whole number of ms, no more than a minute ahead and no older than KEEP_TS_MAX_AGE_MS (400 days). As keepTs_ in the backend.
+  // keepTs (optional): the save time a spend had before (Undo of a delete). Absent = now; null counts as sent (and is refused);
+  // a whole number of ms, no more than a minute ahead and no older than KEEP_TS_MAX_AGE_MS (400 days). As keepTs_ in the backend.
   const KEEP_TS_MAX_AGE_MS = 400 * 24 * 3600 * 1000;
-  function keepTs(p, isCardPayment) {
+  function keepTs(p) {
     const now = Date.now();
     if (p.keepTs === undefined) return now;
-    if (isCardPayment) throw new Error('keepTs is not for a card payment.');
     const t = p.keepTs;
     if (!Number.isInteger(t) || t > now + 60000 || t < now - KEEP_TS_MAX_AGE_MS) throw new Error('Invalid keepTs.');
     return t;
+  }
+  const PAY_FROM_TS_BACK = 1;   // (as in Code.js)
+  const PAYS_TOO_MUCH = "that's more than the card owes now, so nothing was ";
+  const balanceIn = (d, acct) => +acctRows(d, acct).reduce((t, r) => t + Number(r.amount || 0), 0).toFixed(2);
+  // The two rows of a saved card payment, checked as the backend's cardPaymentRows_ does.
+  function cardPaymentRows(p, d) {
+    const read = half => {
+      const rows = acctRows(d, half && half.acct), row = txRow(d, half.row), it = rows.find(r => r.row === row);
+      checkExpect(it, half);
+      return { acct: half.acct, rows, it, key: half.acct + '|' + row };
+    };
+    const card = read(p.card), from = read(p.from), ts = timesOf(d);
+    if (!['amex', 'barclays'].includes(card.acct) || from.acct === card.acct) throw new Error('Not a card payment.');
+    const pair = ts[card.key] - ts[from.key] === PAY_FROM_TS_BACK && String(card.it.desc).trim() === String(from.it.desc).trim()
+      && card.it.amount > 0 && Math.abs(card.it.amount + from.it.amount) < 0.005 && !from.it.need;
+    if (!pair) throw coded('STALE', STALE_ENTRY);
+    return { card, from };
   }
   // A new spend (or card payment) saved as the server saves it. Everything is checked first; a card payment (addCardPayment)
   // is only ever money in on Amex or Barclays, more than £0, out of another account, never split.
@@ -240,16 +256,18 @@
     if (p.iOwe != null && p.iOwe !== false) throw new Error('An I owe is sent as addIOwe.');
     // Like the server, a repeat of a spend already saved (same clientId) is ignored.
     if (repeatOfSaved(p)) return snapshot(d, n);
-    // Never more than the card owes in the sheet now, whatever the page's figures say.
-    if (payFrom && gross > -acctRows(d, p.account).reduce((t, r) => t + Number(r.amount || 0), 0).toFixed(2)) {
-      throw new Error("that's more than the card owes now, so nothing was paid. Check the card before paying it again.");
+    // Never more than the card owes in the sheet now, whatever the page's figures say. An Undo (keepTs) may be, unless the card has been paid again since.
+    const now = keepTs(p);
+    const paidAgain = () => d[p.account].some(r => timesOf(d)[p.account + '|' + r.row] > now && String(r.desc).trim() === merchant && r.amount > 0);
+    if (payFrom && gross > -balanceIn(d, p.account) && (p.keepTs === undefined || paidAgain())) {
+      throw new Error(PAYS_TOO_MUCH + 'paid. Check the card before paying it again.');
     }
     // Like the server: the spend on its card (and a payment's other half out of payFrom); a savings share as a Marcus
     // row and a "savings" Nationwide row; each person's share as "<person> <shop>" (owed to you on a spend, by you on a refund).
     // Every row is claimed first, from the rows as they were, then they are all written.
-    const now = keepTs(p, isCardPayment), sign = p.isRefund ? -1 : 1, claimed = new Set();
+    const sign = p.isRefund ? -1 : 1, claimed = new Set();
     const rows = [{ acct: p.account, desc: merchant, amount: p.isRefund ? gross : -gross, need: p.need === true, ts: now }];
-    if (payFrom) rows.push({ acct: payFrom, desc: merchant, amount: -gross, need: false, ts: now - 1 });
+    if (payFrom) rows.push({ acct: payFrom, desc: merchant, amount: -gross, need: false, ts: now - PAY_FROM_TS_BACK });
     shareRows(merchant, sign, shares).forEach(s => rows.push({ acct: s.acct, desc: s.desc, amount: s.amount, need: s.need, ts: now - s.back }));
     rows.forEach(r => { r.row = freeRow(d, r.acct, claimed); });
     rememberSaved(p);
@@ -393,6 +411,20 @@
     getCachedSheetState: (p, d, n) => snapshot(d, n),
     addCardPayment: (p, d, n) => saveSpend(p, d, n, true),
     addTransactionBundle: (p, d, n) => saveSpend(p, d, n, false),
+    // Like the server: both rows of a card payment get the new amount, or both go. No clientId: a repeat is STALE.
+    editCardPayment: (p, d, n) => {
+      const amount = pennies_(p.newAmount, 'amount');
+      if (!(amount > 0)) throw new Error('Invalid amount.');
+      const { card, from } = cardPaymentRows(p, d);
+      if (amount > +(card.it.amount - balanceIn(d, card.acct)).toFixed(2)) throw new Error(PAYS_TOO_MUCH + 'changed.');
+      card.it.amount = amount; from.it.amount = -amount;
+      return snapshot(d, n);
+    },
+    deleteCardPayment: (p, d, n) => {
+      const { card, from } = cardPaymentRows(p, d);
+      [card, from].forEach(h => { h.rows.splice(h.rows.indexOf(h.it), 1); delete timesOf(d)[h.key]; });
+      return snapshot(d, n);
+    },
     // Like the server: someone paid and you owe them your share (grossAmount): one Nationwide row "<person> <what>",
     // minus your share, in Owed; no card row. A repeat of one already saved is ignored.
     addIOwe: (p, d, n) => {

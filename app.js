@@ -1388,7 +1388,8 @@ window.addEventListener('storage', e => {
     // submitPayCard); the other card names and "card payment" / "credit card payment" are ones typed by hand. Any other
     // words that include "payment" are spends ("Holiday payment", "Parking payment").
     const BANK_FIX_KEY = 'bank correction';   // spendKey of the row My bank says adds (isBankFix, SPEND_SKIP)
-    const SPEND_SKIP = new RegExp('^(?:(?:amex|barclays|barclaycard|virgin|nationwide|marcus|card|credit card)(?: cc)? |cc )?payment$|^balance$|^start$|^' + BANK_FIX_KEY + '$');
+    const CARD_PAYMENT = /^(?:(?:amex|barclays|barclaycard|virgin|nationwide|marcus|card|credit card)(?: cc)? |cc )?payment$/;
+    const SPEND_SKIP = new RegExp(CARD_PAYMENT.source + '|^balance$|^start$|^' + BANK_FIX_KEY + '$');
     function spendKey(desc) { return String(desc || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 60); }
     // The sheet's fixed rows: "start" holds the opening balances, "paycheck" the pay. (The backend trims descriptions, so
     // matching by spendKey, which trims and ignores case, is the same as the plain lower-case checks used before.)
@@ -4354,9 +4355,11 @@ window.addEventListener('storage', e => {
     // ================= PAY OFF A CARD =================
     // A tap on the Amex or Barclays tile: money in on the card and the same amount out of the account it was paid from,
     // sent through sendNewSpend as a card payment (addCardPayment, with payFrom), so it is queued offline and never saved
-    // twice like a spend. Both rows are named "<Card> CC Payment", which SPEND_SKIP keeps out of Spending. Once saved they are two ordinary rows, edited or deleted one at a time. PAY_FROM is the one list of
-    // cards that can be paid off and where from; the first account in each is the usual one, picked when the sheet opens.
+    // twice like a spend. Both rows are named "<Card> CC Payment", which SPEND_SKIP keeps out of Spending. Once saved, Delete
+    // and a new amount change both (cardPaymentPair). PAY_FROM is the one list of cards that can be paid off and where from;
+    // the first account in each is the usual one, picked when the sheet opens.
     const PAY_FROM = { barclays: ['checking', 'marcus'], amex: ['barclays', 'checking'] };
+    const paymentName = card => accountCard(card).name + ' CC Payment';
     let payFrom = null, payWhole = true;   // the Pay off choices (only a card's sheet has them)
     // The sheet is one for every account (the four tiles): acctSheet is the account it shows (null when closed) and the
     // ONE thing the rest is worked out from, sheetTab 'main' (a card's Pay off, the others' Balance) or 'bank' (My bank
@@ -4380,6 +4383,20 @@ window.addEventListener('storage', e => {
     }
     // The balance as the bank would show it (the tile and the Balance total keep the full figure).
     const bankBalanceOf = acct => { const o = notInBank(acct); return +(balanceOf(acct) - o.toYou + o.youOwe).toFixed(2); };
+    // The two rows of the saved card payment `item` (with its acct) is one side of: { card, from }, each { acct, row, desc,
+    // amount, clientTs }, or null when they can't be told for certain. The server stamps the card's row T and the other
+    // T-1 (PAY_FROM_TS_BACK in Code.js, which checks all this again): the payment's own name on both, the same amount in and
+    // out, and only one row that fits. A spend's Marcus share is stamped T-1 too, but goes the other way.
+    function cardPaymentPair(st, item) {
+      if (!item || !item.clientTs) return null;
+      const rows = ACCTS.flatMap(a => (st[a] || []).filter(r => !r.pending && r.clientTs && !r.need).map(r => ({ acct: a, row: r.row, desc: r.desc, amount: Number(r.amount), clientTs: r.clientTs })));
+      const pairs = rows.filter(c => PAY_FROM[c.acct] && c.amount > 0 && spendKey(c.desc) === spendKey(paymentName(c.acct)))
+        .flatMap(card => rows.filter(f => f.acct !== card.acct && f.clientTs === card.clientTs - 1 && f.desc === card.desc && Math.abs(f.amount + card.amount) < 0.005)
+          .map(from => ({ card, from })));
+      const is = r => r.acct === item.acct && r.row === item.row;
+      const mine = pairs.filter(p => is(p.card) || is(p.from));
+      return mine.length === 1 && pairs.filter(p => p.card === mine[0].card || p.from === mine[0].from).length === 1 ? mine[0] : null;
+    }
     // What the card owes (0 if nothing, or if it is in credit): what "Whole" pays, and the most a payment may be.
     const cardOwes = card => Math.max(0, -balanceOf(card));
     // The amount the sheet would pay now, to the penny: the whole balance, or what is typed (NaN if not an amount).
@@ -4478,14 +4495,22 @@ window.addEventListener('storage', e => {
       const amt = payAmountNow();   // to the penny, as the button shows it
       if (amt > owes) return showFieldError('payAmount', `That's more than ${accountCard(payCard).name} owes (${fmtGBP(owes)})`);
       if (!(amt > 0)) return closePayModal();   // nothing owed any more (the figures changed while the sheet was open)
-      const card = payCard, desc = accountCard(card).name + ' CC Payment', now = Date.now();
-      addPendingTx(card, 99, desc, amt, false, now);   // made-up rows until the server says where each went
-      addPendingTx(payFrom, 100, desc, -amt, false, now);
+      const from = payFrom;
       closePayModal();
-      savePhoneCache(activeMonth, state);
-      renderAll();
-      sendNewSpend({ sheetName: activeMonth, merchant: desc, grossAmount: amt, isRefund: true, account: card,
-        payFrom, splits: [], marcusShare: 0, markNeed: false, clientId: newClientId() });
+      sendCardPayment(payCard, from, amt, activeMonth);
+    }
+    // Shows a card payment and sends it. `keepTs`: the save time it had (Undo of a delete). If you've since left `month`,
+    // only the sheet is updated.
+    function sendCardPayment(card, from, amount, month, keepTs) {
+      const desc = paymentName(card), at = keepTs || Date.now();
+      if (month === activeMonth) {
+        addPendingTx(card, 99, desc, amount, false, at);   // made-up rows until the server says where each went
+        addPendingTx(from, 100, desc, -amount, false, at);
+        savePhoneCache(activeMonth, state);
+        renderAll();
+      }
+      sendNewSpend({ sheetName: month, merchant: desc, grossAmount: amount, isRefund: true, account: card,
+        payFrom: from, splits: [], marcusShare: 0, markNeed: false, clientId: newClientId(), ...(keepTs ? { keepTs } : {}) });
     }
 
     // Draws whichever tab of the open sheet is showing, and keeps the tab buttons right.
@@ -4678,6 +4703,7 @@ window.addEventListener('storage', e => {
     // ================= EDIT OR MOVE TRANSACTION MODAL =================
     // What the edit form showed when it opened (see budFormExpect).
     let editTxExpect = null;
+    let editPair = null;   // both rows of the card payment being edited (cardPaymentPair, as the sheet opened), or null
     // The save of a spend with its shares (editSpendSplit) carries a clientId so the server can tell a repeat of the same
     // save (after a failure or a lost reply) from a new one. The id belongs to the CONTENT: the same payload sent again
     // reuses it, any change (amount, shares, row, what it expected) gets a new one, and it is dropped once the save
@@ -4705,6 +4731,11 @@ window.addEventListener('storage', e => {
       // Who's paying: the spend's shares as saved (none for an entry that is itself a share or an "I owe").
       const item = findEditedTx(acct, row, editTxExpect);
       startWho('edit', item ? sharesOf(state, { ...item, acct }) : null);
+      editPair = item ? cardPaymentPair(state, { ...item, acct }) : null;
+      const payment = CARD_PAYMENT.test(spendKey(desc));
+      document.getElementById('editTxTitle').textContent = payment ? 'Edit card payment' : 'Edit spend';
+      document.getElementById('editTxHint').textContent = editPair ? 'The amount and Delete change both sides'
+        : payment ? "Can't find the other side of this payment, so only this side changes" : 'Change the card, the amount, or money out / in';
       syncWhoVisibility();
       setEditTxSign(num >= 0 ? 1 : -1);
       if (editShares) selectSplit(editShares.unknown ? '100_me' : editShares.kind);
@@ -4719,6 +4750,7 @@ window.addEventListener('storage', e => {
       closeWhoList();
       document.getElementById('editTxModal').classList.add('hidden');
       editTxExpect = null;
+      editPair = null;
       halfTapped = false;
       document.getElementById('whoBlock').classList.remove('hidden');
       startWho('add', null);   // the block goes back to the Add sheet, empty, as it rests between sheets
@@ -5181,6 +5213,7 @@ window.addEventListener('storage', e => {
       const rawAbs = checkedAmount('editTxAmt', true);
       if (rawAbs === null) return;
       if (!newDesc) return showFieldError('editTxDesc', 'Add where it was');
+      if (editPair) return saveCardPayment(editPair, { abs: rawAbs, desc: newDesc, moved: newAcct !== oldAcct || editTxSign !== Math.sign(expect.amount) }, expect);
       // The shares go with the spend (editSpendSplit) when they can change: found, none paid back, and there are some
       // now or some wanted. Shares that can't change (one is paid back) still go with a spend moved to another card, just
       // as they are (keepShares: only their save times follow the spend's), so they are found again next time.
@@ -5235,9 +5268,50 @@ window.addEventListener('storage', e => {
         : apiCall('editOrMoveTransaction', { sheetName: activeMonth, oldAcct, newAcct, row, newDesc, newAmount, expect }));
     }
 
+    // ---- Both sides of a card payment ----
+    // Each side as the request names it (the server refuses both if either has changed).
+    const pairPayload = pair => {
+      const side = r => ({ acct: r.acct, row: r.row, expect: { desc: r.desc, amount: r.amount } });
+      return { sheetName: activeMonth, card: side(pair.card), from: side(pair.from) };
+    };
+    // The two rows on screen, or null if either is no longer as the sheet showed it.
+    function pairOnScreen(pair) {
+      const rows = [pair.card, pair.from].map(r => findEditedTx(r.acct, r.row, r));
+      return rows.every(Boolean) ? rows : null;
+    }
+    // Only the amount can change: a payment with another account, direction or name on one side would no longer be a pair.
+    function saveCardPayment(pair, { abs, desc, moved }, expect) {
+      if (desc !== expect.desc) return showFieldError('editTxDesc', "A card payment's name can't be changed");
+      if (moved) return showToast('Only the amount of a card payment can be changed. To change anything else, delete it and pay the card again.', { kind: 'info' });
+      const amount = money2(abs), most = Math.max(0, money2(pair.card.amount - balanceOf(pair.card.acct)));
+      if (amount === pair.card.amount) return closeEditTxModal();
+      if (amount > most) return showFieldError('editTxAmt', `That's more than ${accountCard(pair.card.acct).name} owes without this payment (${fmtGBP(most)})`);
+      const payload = { ...pairPayload(pair), newAmount: amount };
+      closeEditTxModal();
+      mutate('the payment', () => {
+        const rows = pairOnScreen(pair);
+        if (!rows) return;
+        const undos = rows.map(r => keepFields(r, ['amount']));
+        rows[0].amount = amount;
+        rows[1].amount = -amount;
+        return () => undos.forEach(u => u());
+      }, () => apiCall('editCardPayment', payload));
+    }
+    function deleteCardPayment(pair) {
+      const month = activeMonth, payload = pairPayload(pair), rows = pairOnScreen(pair);
+      closeEditTxModal();
+      const deleted = mutate('the deletion', () => {
+        if (!rows) return;
+        const undos = [removeItem(state[pair.card.acct], rows[0]), removeItem(state[pair.from.acct], rows[1])];
+        return () => undos.forEach(u => u());
+      }, () => apiCall('deleteCardPayment', payload));
+      if (rows) offerUndo('Deleted both sides of "' + pair.card.desc + '"', deleted, () => sendCardPayment(pair.card.acct, pair.from.acct, pair.card.amount, month, pair.card.clientTs));
+    }
+
     function deleteCurrentTx() {
       const expect = editTxExpect;
       if (!expect) return;
+      if (editPair) return deleteCardPayment(editPair);
       const oldAcct = document.getElementById('editTxOldAcct').value;
       const row = Number(document.getElementById('editTxRow').value);
 

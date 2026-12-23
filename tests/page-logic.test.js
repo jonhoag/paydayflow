@@ -10,8 +10,8 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix', 'activityPaidNote'];
-const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'isOwedLine', 'AMOUNT_HINT'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix', 'activityPaidNote', 'cardPaymentPair'];
+const NEEDS = ['displayName', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'isOwedLine', 'AMOUNT_HINT', 'CARD_PAYMENT', 'PAY_FROM', 'paymentName', 'accountCard'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -40,11 +40,11 @@ vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t =
 // stand-ins (asked = the months requested from the sheet; reply(i, s) answers the i-th request; token = signed in).
 vm.runInContext("const asked = [], pending = [], savedToDevice = []; const saved = {}; let yearRows = null, token = true; const savedMonth = m => saved[m] || null; const hasValidToken = () => token; const apiCall = (a, p) => { asked.push(p.sheetName); return new Promise(res => pending.push(res)); }; const savePhoneCache = (name) => savedToDevice.push(name); const document = { getElementById: () => ({ classList: { contains: () => true } }) }; const renderSpend = () => {}, renderActSpend = () => {}; const categoryFor = () => 'Other'; this.spendWorld = { asked, pending, saved, savedToDevice, reply(i, s) { pending[i](s); return new Promise(r => setTimeout0(r)); }, setToken(t) { token = t; }, setYear(r) { yearRows = r; }, setLive(name, st) { activeMonth = name; state = { ...st, availableMonths: state.availableMonths }; } };", sandbox);
 vm.runInContext("const MUTED = 'm', STRONG = 's'; const esc = x => String(x); const monthLabel = m => m; const catAmt = (r, c) => r.cats[c];", sandbox);
-vm.runInContext("let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
+vm.runInContext("const ACCOUNT_CARDS = { amex: { name: 'Amex' }, barclays: { name: 'Barclays' }, checking: { name: 'Nationwide' }, marcus: { name: 'Marcus' } }; let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
 const { spendFor, spendMonthTotals } = sandbox.api;
 vm.runInContext('this.spendWorld.resetAsked = () => { monthsAsked.clear(); fetchedMonths.clear(); };', sandbox);
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
-const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, spendLineKindOf, personShareOfSpend, billToTick, parseSigned, bankGap, isBankFix, activityPaidNote } = sandbox.api;
+const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, spendLineKindOf, personShareOfSpend, billToTick, parseSigned, bankGap, isBankFix, activityPaidNote, cardPaymentPair } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
@@ -317,6 +317,35 @@ test('a card payment, and a share for a name not in the list ("dave Pizza night"
   assert.strictEqual(sharesOf(st, itemOf(['checking', 30, 'dave Pizza night', 10])), null);
   assert.strictEqual(sharesOf(st, itemOf(['amex', 11, 'Amex CC Payment', 100, 8000])), null);
   assert.strictEqual(sharesOf(st, itemOf(['checking', 31, 'Amex CC Payment', -100, 7999])), null);
+});
+
+// ---- cardPaymentPair: the two rows of a card payment, or null when they can't be told for certain ----
+const PC = ['amex', 11, 'Amex CC Payment', 100, 8000], PF = ['checking', 31, 'Amex CC Payment', -100, 7999];
+const pairOf = (rows, item) => { const p = cardPaymentPair(shareMonth(rows), itemOf(item)); return p && [p.card.acct + p.card.row, p.from.acct + p.from.row]; };
+test('a card payment is found from either side, whichever account paid (Marcus too)', () => {
+  same([pairOf([PC, PF], PC), pairOf([PC, PF], PF)], [['amex11', 'checking31'], ['amex11', 'checking31']]);
+  const b = ['barclays', 5, 'Barclays CC Payment', 40, 9000], m = ['marcus', 6, 'Barclays CC Payment', -40, 8999];
+  same([pairOf([b, m], b), pairOf([b, m], m)], [['barclays5', 'marcus6'], ['barclays5', 'marcus6']]);
+  const fb = ['barclays', 7, 'Amex CC Payment', -100, 7999];
+  same(pairOf([PC, fb], fb), ['amex11', 'barclays7']);
+});
+test('two equal payments moments apart each keep their own other side', () => {
+  const c2 = ['amex', 12, 'Amex CC Payment', 100, 8002], f2 = ['checking', 32, 'Amex CC Payment', -100, 8001];
+  same([PC, PF, c2, f2].map(r => pairOf([PC, PF, c2, f2], r)), [['amex11', 'checking31'], ['amex11', 'checking31'], ['amex12', 'checking32'], ['amex12', 'checking32']]);
+});
+[
+  ['no save times', [[...PC.slice(0, 4), 0], [...PF.slice(0, 4), 0]]],
+  ['another amount on one side', [PC, ['checking', 31, 'Amex CC Payment', -90, 7999]]],
+  ['another name on one side', [PC, ['checking', 31, 'Amex', -100, 7999]]],
+  ['another time on one side', [PC, ['checking', 31, 'Amex CC Payment', -100, 7998]]],
+  ['the other side gone', [PC]],
+  ['the other side ticked as owed', [PC, [...PF, true]]],
+  ['two rows that could be the other side', [PC, PF, ['marcus', 9, 'Amex CC Payment', -100, 7999]]],
+  ['a refund with a Marcus share (money in on both)', [PC, ['marcus', 31, 'Amex CC Payment', 100, 7999]]],
+].forEach(([what, rows]) => test('a card payment with ' + what + ' has no pair', () => rows.forEach(r => assert.strictEqual(pairOf(rows, r), null))));
+test('a spend and its savings share are never a card payment', () => {
+  const rows = [['amex', 9, 'Sofa', -80, 5000], ['marcus', 9, 'Sofa', -80, 4999], ['checking', 9, 'savings Sofa', 80, 4998, true], ['barclays', 9, 'Refund Sofa', 80, 6000], ['marcus', 10, 'Refund Sofa', -80, 5999]];
+  rows.forEach(r => assert.strictEqual(pairOf(rows, r), null));
 });
 
 // ---- monthBefore (X1): a dated month with nothing older has no month before it, whatever the tab order ----
