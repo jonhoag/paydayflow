@@ -132,6 +132,32 @@ uiSuite(async ({ open, step }) => {
     }
   });
 
+  await step('part paid on another device: the server refuses the whole, nothing is saved, and the tile shows what the card owes now', async () => {
+    const add = (desc, amount) => page.evaluate(([desc, amount]) => {
+      MOCK.db.barclays.push({ row: 1 + Math.max(...MOCK.db.barclays.map(r => r.row)), desc, amount, need: false });
+    }, [desc, amount]);
+    const rows = () => page.evaluate(() => ['barclays', 'checking'].map(a => MOCK.db[a].filter(r => r.desc === 'Barclays CC Payment').length));
+    await settled();   // the step before fetches the sheet afresh; its reply would hide the spend added here
+    try {
+      await add('big shop', -500);
+      await page.evaluate(() => forceSyncSheet());
+      await page.waitForFunction(() => state.barclays.some(r => r.desc === 'big shop'));
+      await settled();
+      const due = await owes('barclays'), before = await rows();
+      await page.click('#payTileBarclays');
+      await add('paid elsewhere', 20);   // (the other device's payment, while this sheet is open)
+      await page.click('#btnPay');
+      await page.waitForFunction(() => loadOutbox().some(x => x.setAside) && state.barclays.some(r => r.desc === 'paid elsewhere'), null, { timeout: 8000 });
+      await settled();
+      assert.deepStrictEqual(await rows(), before, 'the sheet changed');
+      assert.ok(/Couldn't send Barclays CC Payment .*more than the card owes now, so nothing was paid/.test(await page.textContent('#toast')), await page.textContent('#toast'));
+      const left = await page.evaluate(n => fmtGBP(n), +(due - 20).toFixed(2)), tile = await page.textContent('#payTileBarclays');
+      assert.ok(tile.includes(left), tile + ' does not show ' + left);
+    } finally {
+      await page.evaluate(() => { saveOutbox([]); MOCK.db.barclays = MOCK.db.barclays.filter(r => !['big shop', 'paid elsewhere'].includes(r.desc)); return forceSyncSheet(); });
+    }
+  });
+
   await step('a card at £0 or in credit: the sheet opens on My bank says, and says there is nothing to pay off', async () => {
     await settled();   // the step before fetches the sheet afresh; its reply would replace the figures set below
     for (const amount of [0, 25]) {
