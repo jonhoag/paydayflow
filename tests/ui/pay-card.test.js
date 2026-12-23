@@ -132,6 +132,30 @@ uiSuite(async ({ open, step }) => {
     }
   });
 
+  await step('already paid on another device: the server refuses it, nothing is saved, and the screen shows what the card owes now', async () => {
+    const rows = () => page.evaluate(() => ['barclays', 'checking'].map(a => MOCK.db[a].filter(r => r.desc === 'Barclays CC Payment').length));
+    await page.evaluate(() => {
+      const row = 1 + Math.max(...MOCK.db.barclays.map(r => r.row));
+      MOCK.db.barclays.push({ row, desc: 'big shop', amount: -60, need: false });
+      return forceSyncSheet();
+    });
+    await page.waitForFunction(() => state.barclays.some(r => r.desc === 'big shop') && cardOwes('barclays') === -MOCK.db.barclays.reduce((t, r) => Math.round((t + r.amount) * 100) / 100, 0));
+    await page.click('#payTileBarclays');
+    await page.evaluate(() => {   // (the other device's payment, while this sheet is open)
+      const row = 1 + Math.max(...MOCK.db.barclays.map(r => r.row));
+      MOCK.db.barclays.push({ row, desc: 'paid elsewhere', amount: cardOwes('barclays'), need: false });
+    });
+    const before = await rows();
+    await page.click('#btnPay');
+    try {
+      await page.waitForFunction(() => loadOutbox().some(x => x.setAside) && cardOwes('barclays') === 0, null, { timeout: 8000 });
+      assert.deepStrictEqual(await rows(), before, 'the sheet changed');
+      assert.ok(/Couldn't send Barclays CC Payment .*more than the card owes now, so nothing was paid/.test(await page.textContent('#toast')), await page.textContent('#toast'));
+    } finally {
+      await page.evaluate(() => { saveOutbox([]); MOCK.db.barclays = MOCK.db.barclays.filter(r => !['big shop', 'paid elsewhere'].includes(r.desc)); return forceSyncSheet(); });
+    }
+  });
+
   await step('a card at £0 or in credit: the sheet opens on My bank says, and says there is nothing to pay off', async () => {
     await settled();   // the step before fetches the sheet afresh; its reply would replace the figures set below
     for (const amount of [0, 25]) {
