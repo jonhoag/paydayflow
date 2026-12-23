@@ -257,14 +257,15 @@
     // Like the server, a repeat of a spend already saved (same clientId) is ignored.
     if (repeatOfSaved(p)) return snapshot(d, n);
     // Never more than the card owes in the sheet now, whatever the page's figures say. An Undo (keepTs) may be, unless the card has been paid again since.
-    const paidAgain = () => d[p.account].some(r => timesOf(d)[p.account + '|' + r.row] > p.keepTs && String(r.desc).trim() === merchant && r.amount > 0);
+    const now = keepTs(p);
+    const paidAgain = () => d[p.account].some(r => timesOf(d)[p.account + '|' + r.row] > now && String(r.desc).trim() === merchant && r.amount > 0);
     if (payFrom && gross > -balanceIn(d, p.account) && (p.keepTs === undefined || paidAgain())) {
       throw new Error(PAYS_TOO_MUCH + 'paid. Check the card before paying it again.');
     }
     // Like the server: the spend on its card (and a payment's other half out of payFrom); a savings share as a Marcus
     // row and a "savings" Nationwide row; each person's share as "<person> <shop>" (owed to you on a spend, by you on a refund).
     // Every row is claimed first, from the rows as they were, then they are all written.
-    const now = keepTs(p), sign = p.isRefund ? -1 : 1, claimed = new Set();
+    const sign = p.isRefund ? -1 : 1, claimed = new Set();
     const rows = [{ acct: p.account, desc: merchant, amount: p.isRefund ? gross : -gross, need: p.need === true, ts: now }];
     if (payFrom) rows.push({ acct: payFrom, desc: merchant, amount: -gross, need: false, ts: now - PAY_FROM_TS_BACK });
     shareRows(merchant, sign, shares).forEach(s => rows.push({ acct: s.acct, desc: s.desc, amount: s.amount, need: s.need, ts: now - s.back }));
