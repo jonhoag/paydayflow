@@ -241,7 +241,7 @@
     // Like the server, a repeat of a spend already saved (same clientId) is ignored.
     if (repeatOfSaved(p)) return snapshot(d, n);
     // Never more than the card owes in the sheet now, whatever the page's figures say.
-    if (payFrom && penniesOf(gross) > -penniesOf(acctRows(d, p.account).reduce((t, r) => t + Number(r.amount || 0), 0))) {
+    if (payFrom && gross > -acctRows(d, p.account).reduce((t, r) => t + Number(r.amount || 0), 0).toFixed(2)) {
       throw new Error("that's more than the card owes now, so nothing was paid. Check the card before paying it again.");
     }
     // Like the server: the spend on its card (and a payment's other half out of payFrom); a savings share as a Marcus
