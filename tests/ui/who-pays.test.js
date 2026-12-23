@@ -455,6 +455,43 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.notStrictEqual(changed, lost, 'a different edit reused the id of the lost one');
     dropExpectedSyncErrors(from);
   });
+  await step('a Nationwide spend at a shop that starts with a friend\'s name ("Jo Malone") can be split, changed and deleted with its share', async () => {
+    await page.evaluate(() => { openAddModal(); selectAcct('checking'); document.activeElement.blur(); });
+    await page.fill('#inpAmount', '45');
+    await page.fill('#inpMerchant', 'Jo Malone');
+    await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnSubmitTx'));
+    await openEdit('checking', 'Jo Malone');
+    assert.strictEqual((await row()).main, 'Just me');
+    await pick('half');
+    let p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
+    assert.deepStrictEqual([p.oldShares, p.splits], [[], [{ person: 'kim', amount: 22.5, need: true }]]);
+    await openEdit('checking', 'Jo Malone');
+    assert.strictEqual((await row()).main, 'Half with Kim');
+    p = await sendsAndSettles(page, 'deleteSpend', () => page.click('#editTxModal [data-action="deleteCurrentTx"]'));
+    assert.deepStrictEqual(p.shares.map(x => [x.expect.desc, x.how]), [['kim Jo Malone', 'clear']]);
+    assert.strictEqual(await rowOf('checking', 'kim Jo Malone'), undefined);
+  });
+  await step('a share typed in the sheet with the same words as a split spend stays put when that spend is changed or deleted', async () => {
+    await fillAdd('40', 'Typed Shop');
+    await page.evaluate(() => selectAcct('amex'));
+    await pick('half');
+    await sendsAndSettles(page, 'addTransactionBundle', () => page.click('#btnSubmitTx'));
+    await page.evaluate(() => {
+      MOCK.db.checking.push({ row: Math.max(...MOCK.db.checking.map(r => r.row)) + 1, desc: 'sam typed shop', amount: 10, need: true });
+      forceSyncSheet();
+    });
+    await page.waitForFunction(() => apiInflight === 0 && state.checking.some(r => r.desc === 'sam typed shop'));
+    const typed = await rowOf('checking', 'sam typed shop');
+    await openEdit('amex', 'Typed Shop');
+    assert.strictEqual((await row()).main, 'Half with Kim');
+    await pick('all');
+    let p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
+    assert.deepStrictEqual(p.oldShares.map(x => x.expect.desc), ['kim Typed Shop']);
+    await openEdit('amex', 'Typed Shop');
+    p = await sendsAndSettles(page, 'deleteSpend', () => page.click('#editTxModal [data-action="deleteCurrentTx"]'));
+    assert.deepStrictEqual(p.shares.map(x => x.expect.desc), ['kim Typed Shop']);
+    assert.deepStrictEqual(await rowOf('checking', 'sam typed shop'), typed);
+  });
   await step('editSpendSplit clientId: an id older than ten minutes is not reused (the real clock stays as it was)', async () => {
     const r = await page.evaluate(async () => {
       const real = apiCall, realNow = Date.now, seen = [];
