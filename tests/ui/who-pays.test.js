@@ -484,12 +484,12 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     const typed = await rowOf('checking', 'sam typed shop');
     await openEdit('amex', 'Typed Shop');
     assert.strictEqual((await row()).main, 'Half with Kim');
-    await pick('all');
-    let p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
+    await pick('100_me');
+    const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
     assert.deepStrictEqual(p.oldShares.map(x => x.expect.desc), ['kim Typed Shop']);
     await openEdit('amex', 'Typed Shop');
-    p = await sendsAndSettles(page, 'deleteSpend', () => page.click('#editTxModal [data-action="deleteCurrentTx"]'));
-    assert.deepStrictEqual(p.shares.map(x => x.expect.desc), ['kim Typed Shop']);
+    assert.strictEqual((await row()).main, 'Just me', 'the typed row was taken for its share');
+    await sendsAndSettles(page, 'deleteTransactionRow', () => page.click('#editTxModal [data-action="deleteCurrentTx"]'));
     assert.deepStrictEqual(await rowOf('checking', 'sam typed shop'), typed);
   });
   await step('editSpendSplit clientId: an id older than ten minutes is not reused (the real clock stays as it was)', async () => {

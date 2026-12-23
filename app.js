@@ -1465,7 +1465,7 @@ window.addEventListener('storage', e => {
     // A spend at a shop that starts with a friend's name ("Jo Malone") is not a line of Owed: money out, not ticked, no words of
     // money passed on, and a capital letter, which the page's boxes give a shop. The app writes a person in small letters
     // ("jo Dinner"), so a row in small letters could be a settled "I owe" and counts as one.
-    const isFriendNamedShop = r => Number(r.amount) < 0 && /^(?![Ss]avings\b)\p{Lu}/u.test(String(r.desc).trim()) && !passedOnWords(r.desc);
+    const isFriendNamedShop = r => Number(r.amount) < 0 && /^\p{Lu}/u.test(String(r.desc).trim()) && !/^savings\b/i.test(String(r.desc).trim()) && !passedOnWords(r.desc);
     const isOwedLine = r => !!r.need || (SETTLED_PREFIX.test(String(r.desc).trim()) && !isFriendNamedShop(r));
     const REFUND_WORDS = /^refund\s+(?=\S)/i;
     const refundShopOf = desc => REFUND_WORDS.test(String(desc || '').trim()) ? String(desc).trim().replace(REFUND_WORDS, '') : '';
@@ -4773,9 +4773,9 @@ window.addEventListener('storage', e => {
     // their spend, so they are found by their save times: the server stamps the spend T, Marcus T-1, savings T-2 and
     // person i T-3-i (SHARE_TS_BACK in Code.js; the test page's shareRows the same), and keeps them in step when the spend
     // is edited with its shares (editSpendSplit). A time is the spend's own, so a share found by it counts whatever it
-    // says (the spend may have been renamed since). Shares with no time (typed in the sheet) are found by their
-    // words, and only for a spend with none found by time: beside a spend's own shares, a typed row is something else. That
-    // only works when no other spend that month has the same words.
+    // says (the spend may have been renamed since). A spend with no time (typed in the sheet, or in a month
+    // older than the times kept) has its shares found by their words instead, among rows with no time either; that only works when
+    // no other spend that month has the same words. A spend the app saved never takes a typed row: its own shares have times.
     // Returns null for an entry that can't be split (a share, an "I owe", a card payment, a Marcus row);
     // { unknown: true } when its shares can't be told apart from another spend's (or a share's time links it to none);
     // else { olds, kind, entries, locked }: the share rows (with what each held), the choice they make ('100_me',
@@ -4830,26 +4830,23 @@ window.addEventListener('storage', e => {
       // Start New Month stamped the owed rows it carried over 1 ms apart until 2026-12-21, so in those months the newest looks
       // like a spend with shares. A real one never has a Nationwide row at T-1, or one at T-2 that isn't savings: that is a carried row.
       const isCarried = rows('checking').some(r => r.clientTs === T - 1 || (r.clientTs === T - 2 && !isSavings(r)));
+      const timed = [];   // rows with the right words that have a time (only looked for when the spend has none)
       if (T && !isCarried) {
         marcus.push(...rows('marcus').filter(r => r.clientTs === T - 1));
         savings.push(...rows('checking').filter(r => r.clientTs === T - 2 && isSavings(r)));
         for (let i = 0; i < SHARE_ROWS_MAX; i++) people.push(...rows('checking').filter(r => r.clientTs === T - 3 - i && words(r)[0] && !isSavings(r)));
-      }
-      // None by time: by words, rows with no save time of their own. One with a time is another spend's (stamped beside
-      // it), or its spend can't be found, so it is never taken by its words.
-      const timed = [], add = list => r => { (r.clientTs ? timed : list).push(r); };
-      const byTime = marcus.length + savings.length + people.length > 0;
-      if (!byTime) {
+      } else if (!T) {
+        // By words: rows with no save time of their own. One with a time is another spend's (stamped beside it), or its
+        // spend can't be found, so it is never taken by its words.
+        const add = list => r => { (r.clientTs ? timed : list).push(r); };
         rows('marcus').filter(r => same(r.desc, low) && Math.sign(r.amount) === -sign).forEach(add(marcus));
         rows('checking').filter(r => same(r.desc, 'savings ' + low) && Math.sign(r.amount) === sign).forEach(add(savings));
         rows('checking').filter(r => !isSavings(r) && words(r)[1] === low && Math.sign(r.amount) === sign).forEach(add(people));
       }
-      const byWords = !byTime && marcus.length + savings.length + people.length > 0;
+      const byWords = !T && marcus.length + savings.length + people.length > 0;
       // A timed share with these words whose spend isn't stamped just above it: whose it is can't be told. (On money in a
       // minus row like that is an "I owe", saved on its own, so not a share at all.)
-      // A spend with a time of its own never owns a timed row stamped for another (a row Start New Month carried over, say),
-      // so only a spend typed in the sheet, with no time, can't tell.
-      const stray = sign > 0 && !T && timed.some(r => !parentOf(r));
+      const stray = sign > 0 && timed.some(r => !parentOf(r));
       // Another spend with the same words (a Marcus share has them too, so not in Marcus), or the same share twice.
       const twin = spends.some(r => same(r.desc, low));
       const twice = marcus.length > 1 || savings.length > 1 || new Set(people.map(r => words(r)[0])).size < people.length;
