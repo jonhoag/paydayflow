@@ -1463,9 +1463,12 @@ window.addEventListener('storage', e => {
     // Words of money passed on: a "less" line, or "<person> Refund <shop>".
     const passedOnWords = desc => extraLess(desc) === 'less' || /^\S+ refund /i.test(partPaid(desc).base);
     // A spend at a shop that starts with a friend's name ("Jo Malone") is not a line of Owed: money out, not ticked, no words of
-    // money passed on, and a capital letter, which the page's boxes give a shop. The app writes a person in small letters
-    // ("jo Dinner"), so a row in small letters could be a settled "I owe" and counts as one.
-    const isFriendNamedShop = r => Number(r.amount) < 0 && /^\p{Lu}/u.test(String(r.desc).trim()) && !/^savings\b/i.test(String(r.desc).trim()) && !passedOnWords(r.desc);
+    // money passed on or part paid, and a capital letter, which the page's boxes give a shop. The app writes a person in small
+    // letters ("jo Dinner"), so a row in small letters could be a settled "I owe" and counts as one. So does a name on its own ("Jo").
+    function isFriendNamedShop(r) {
+      const desc = String(r.desc).trim();
+      return Number(r.amount) < 0 && /^\p{Lu}\S* +\S/u.test(desc) && !/^savings\b/i.test(desc) && !passedOnWords(desc) && !partPaid(desc).paid;
+    }
     const isOwedLine = r => !!r.need || (SETTLED_PREFIX.test(String(r.desc).trim()) && !isFriendNamedShop(r));
     const REFUND_WORDS = /^refund\s+(?=\S)/i;
     const refundShopOf = desc => REFUND_WORDS.test(String(desc || '').trim()) ? String(desc).trim().replace(REFUND_WORDS, '') : '';

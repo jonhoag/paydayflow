@@ -314,6 +314,7 @@ test("a shop that starts with a friend's name can be split, and its shares are f
   assert.strictEqual(kindOf(shareMonth([jo]), jo), '100_me');
   assert.strictEqual(kindOf(shareMonth([jo, ['checking', 23, 'kim Jo Malone', 22.5, 7997, true]]), jo), 'half');
   assert.strictEqual(kindOf(shareMonth([['checking', 22, 'Jo Malone', -45, 0]]), ['checking', 22, 'Jo Malone', -45, 0]), '100_me');
+  assert.strictEqual(kindOf(shareMonth([]), ['checking', 22, "Jo's Cafe", -45, 0]), '100_me');
 });
 test('and found again when part paid, paid back, for savings, or for several people', () => {
   const jo = ['checking', 22, 'Jo Malone', -45, 8000], found = (...rows) => sharesOf(shareMonth([jo, ...rows]), itemOf(jo));
@@ -345,7 +346,8 @@ test('lines of Owed, still owed or settled, have nothing to split', () => {
   [['jo Dinner', -20, 6000], ['jo Dinner', -20, 0], ['jo malone', -45, 0],   // an "I owe": the app writes the person in small letters
     ['kim Dinner', 20, 6000], ['Kim Dinner', 20, 0],
     ['jo Tesco less', -5, 6000], ['Jo Tesco less', -5, 0], ['jo Refund Tesco', -5, 6000], ['Jo Refund Tesco', -5, 0],
-    ['savings Bus', -5, 6000], ['Savings', -200, 0], ['SAVINGS Bus', -5, 0]].forEach(([desc, amount, ts]) =>
+    ['savings Bus', -5, 6000], ['Savings', -200, 0], ['SAVINGS Bus', -5, 0],
+    ['Jo', -50, 0], ['Jo Dinner (paid 10.00)', -20, 0]].forEach(([desc, amount, ts]) =>
     assert.strictEqual(sharesOf(shareMonth([]), itemOf(['checking', 22, desc, amount, ts])), null, desc));
   assert.strictEqual(sharesOf(shareMonth([]), { ...itemOf(['checking', 22, 'Jo Malone', -45, 0]), need: true }), null);
   // Beside their spend, whatever the capitals: a share of a refund typed by hand, and one found by its time.

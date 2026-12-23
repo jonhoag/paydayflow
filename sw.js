@@ -8,10 +8,10 @@ const CACHE_NAME = 'paydayflow-v6';
 // changes this list, and so this file, which is how each device picks up a new version.
 const SITE_HASHES = {
   // <site-hashes>
-  '/': 'e0a421126d6cc2499d25e601eb287d1aab612cc6404c5ded038a5e6fd0d948d7',
+  '/': 'ca8732e3d2a0be0d6a94f3b1bb6e9726c3eeacd5724463421cac554afc95adfa',
   '/guard.js': 'f8d4ca9cba1a71963b8f19262e9381ba7743f9a1f8c397ee3cb776437517a7cc',
   '/net.js': '2eba97244e6b0dacfc11fd1e63efa2d38dabaf99e60ecbf11da312ddb129930f',
-  '/app.js': '4ecd9c140ef57bb8c212c0ae1466e13a66eacdb84331905b0d01a946115cbb0b',
+  '/app.js': 'f023beb414fe78e7a6286d2be9eef8894e1918aa494212aa0c70fda014c20011',
   '/tailwind.css': '2f0dbcd7877b7cdef475855f30e492ec04fceffcbb1d12db8a4aca978f3b86a0',
   '/manifest.json': 'f41e3736fbec8f5861c2d60e992c5b8133e1d06a9afdf527bf753728abb69784',
   '/icons/icon-192.png': '4d5d98ee6b7399e36c0608ae5214ef8bb0b2b5b6f93f0b2b78a0232a4f615da6',
