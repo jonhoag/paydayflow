@@ -3054,7 +3054,7 @@ window.addEventListener('storage', e => {
       document.getElementById('panel_pending').classList.toggle('hidden', mode !== 'pending');
       document.getElementById('panel_settled').classList.toggle('hidden', mode !== 'settled');
       markChoice('pill_', ['pending', 'settled'], mode, SEG_ON, SEG_OFF);
-      showSettleAll(owedGroupsNow());
+      showSettleAll();
     }
 
     // Friends you split with: their quick-tap chips, the split rows and the "Paid back" list all use this list. The
@@ -3167,12 +3167,10 @@ window.addEventListener('storage', e => {
       if (!(want > 0)) return { ok: false, error: 'amount', message: AMOUNT_HINT, net: net / 100, rows: [], preview: [] };
       if (want > net) return { ok: false, error: 'over', net: net / 100, rows: [], preview: [],
         message: (name || 'They') + ' owe' + (name ? 's' : '') + ' ' + fmtGBPReal(net / 100) + ', so ' + fmtGBPReal(want / 100) + ' is more than that.' };
-      const inOrder = payOrder(lines), minus = inOrder.filter(l => l.owed < 0), plus = inOrder.filter(l => l.owed > 0);
       let pool = want;
       const rows = [], preview = [], expectOf = l => ({ desc: l.desc, amount: l.amount, need: true });
-      minus.forEach(l => { pool -= toP(l.owed); rows.push({ row: l.row, expect: expectOf(l), set: { need: false, paid: 0 } }); preview.push({ row: l.row, state: 'cleared', left: 0, paid: 0 }); });
-      plus.forEach(l => {
-        const left = toP(l.owed);
+      payOrder(lines).forEach(l => {
+        const left = toP(l.owed);   // (below zero for what you owe them: always cleared, and it adds to the pool)
         if (pool >= left && pool > 0) {
           pool -= left;
           rows.push({ row: l.row, expect: expectOf(l), set: { need: false, paid: 0 } });
@@ -3250,7 +3248,7 @@ window.addEventListener('storage', e => {
         : (owedToYou >= 0.005 ? `<span class="block">${esc(fmtGBP(owedToYou))} owed to you</span>` : '')
           + `<span class="block text-rose-600 dark:text-rose-400">You owe ${esc(fmtGBP(youOwe))}</span>`;
 
-      showSettleAll(groups);
+      showSettleAll();
       const avatar = g => `<span class="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center text-sm font-bold" style="background:${personColour(g.key)}26;color:${personColour(g.key)}">${esc(g.name.charAt(0) || '?')}</span>`;
       const now = new Date();
       // The faint lines under an item's name: the day it was saved (a row typed into the sheet has none: no made-up day), and,
@@ -3431,12 +3429,17 @@ window.addEventListener('storage', e => {
     }
 
     // Who "Everyone paid" clears: everyone but the people you owe on balance (Jon, 2026-12-24: what he owes is left alone).
-    // Someone who owes you on balance is cleared whole, the odd line you owe them included, as their own "All paid back" does.
-    const settleAllGroups = groups => groups.filter(g => g.side !== 'owe');
+    // Someone who owes you on balance (or is all square) is cleared whole, the odd line you owe them included, as their own
+    // "All paid back" does; so is the month's savings share. Only saved rows can be cleared, so you must not owe them on
+    // those alone either: a share still saving could tip the balance on screen.
+    function settleAllKeys() {
+      const saved = owedLines(state), owe = saved.concat(owedGroupsNow()).filter(g => g.side === 'owe').map(g => g.key);
+      return saved.map(g => g.key).filter(k => !owe.includes(k));
+    }
     // Shown on the Still owed list only (it acts on that list), and only for two people or more: with one, their own
     // "All paid back" (or the item's tick) does the same job.
-    function showSettleAll(groups) {
-      document.getElementById('btnSettleAll').classList.toggle('hidden', splitPanelMode !== 'pending' || settleAllGroups(groups).length < 2);
+    function showSettleAll() {
+      document.getElementById('btnSettleAll').classList.toggle('hidden', splitPanelMode !== 'pending' || settleAllKeys().length < 2);
     }
 
     // "All paid back" for one person: same save as the overall button, just their rows.
@@ -3446,7 +3449,7 @@ window.addEventListener('storage', e => {
 
     // Items still saving have no real row yet, so they are left as they are (they stay in the list as "saving…").
     function handleSettleAll() {
-      const keys = settleAllGroups(owedGroupsNow()).map(g => g.key);
+      const keys = settleAllKeys();
       settleOwed(state.checking.filter(r => r.need && !r.pending && keys.includes(owedPerson(r.desc).key)));
     }
 
@@ -3464,7 +3467,7 @@ window.addEventListener('storage', e => {
         () => undoSettle(rows, expect, month));
     }
 
-    // Undo of "All paid back" (offerUndo waits for it to be in the sheet): one save ticks every row as owed again,
+    // Undo of "All paid back" or "Everyone paid" (offerUndo waits for it to be in the sheet): one save ticks every row as owed again,
     // after the server has checked each still holds what it did; if any changed meanwhile, none is ticked, the screen
     // goes back and the sheet is fetched to show what it holds.
     // Shown at once like any save. If you've since left that month, only the sheet is updated.
@@ -3534,7 +3537,8 @@ window.addEventListener('storage', e => {
       const cats = sum.categories.filter(c => c[k] > 0.005).sort((a, b) => b[k] - a[k]);
       if (actCat && !cats.some(c => c.cat === actCat)) actCat = null;
       const sel = actCat && cats.find(c => c.cat === actCat);
-      const chips = box.querySelector('.chip-row'), along = chips ? chips.scrollLeft : 0;   // the row stays where it was scrolled to, so the chip you tapped stays in sight
+      // Redrawn on every tap: the row stays where it was scrolled to, so the chip you tapped stays in sight.
+      const oldChips = box.querySelector('.chip-row'), along = oldChips ? oldChips.scrollLeft : 0;
       const what = k === 'share' ? (sel ? esc(sel.cat) + ', your share' : 'Your spending this month') : (sel ? esc(sel.cat) + ' on cards' : 'Spent on cards this month');
       box.innerHTML = `
         <div class="flex items-center gap-3.5 pb-3">
@@ -3550,7 +3554,8 @@ window.addEventListener('storage', e => {
                     class="hit shrink-0 h-9 px-3 rounded-full border text-sm font-semibold inline-flex items-center gap-1.5 ${on ? 'border-emerald-500 bg-emerald-500/10 text-slate-900 dark:text-white' : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'}">
                     ${esc(c.cat)}<span class="tabular-nums font-medium text-slate-500 dark:text-slate-400">${fmtGBP(c[k])}</span></button>`;
         }).join('')}</div>` : '<p class="text-sm text-slate-500 dark:text-slate-400">' + (k === 'share' && sum.charged > 0.005 ? 'All of this month\'s card spending was paid back.' : 'No card spending recorded in this month yet.') + '</p>'}`;
-      if (along) box.querySelector('.chip-row')?.scrollTo({ left: along });
+      const chips = box.querySelector('.chip-row');
+      if (chips) chips.scrollLeft = along;
     }
 
     // Activity shows a part-paid share (a Nationwide owed row whose words end "(paid X.XX)", the rows owedLines counts as
@@ -4060,8 +4065,11 @@ window.addEventListener('storage', e => {
       editWhoPicked = true;
       selectSplit(kind);
       closeWhoList();
-      // On a short screen the group box opens below the sheet's Save button: bring it into sight.
-      if (kind === 'custom') document.getElementById('customSplitBox').scrollIntoView({ block: 'nearest', behavior: scrollMotion() });
+      if (kind === 'custom') showSplitBox();
+    }
+    // On a short screen the group box opens below the sheet's Save button: bring it into sight.
+    function showSplitBox() {
+      document.getElementById('customSplitBox').scrollIntoView({ block: 'nearest', behavior: scrollMotion() });
     }
 
     // ---- Someone paid for me ----
@@ -4957,6 +4965,7 @@ window.addEventListener('storage', e => {
       customSplitEntries = [{ person: held.person, amount: held.amount }];
       renderDynamicSplitRows();
       updateSplitSummary();
+      showSplitBox();
     }
     function toggleHalf() {
       halfTapped = !halfTapped;
@@ -5412,7 +5421,7 @@ window.addEventListener('storage', e => {
     // This month's figure for an entry like "paycheck", as a starting point for next month (blank if there isn't one).
     function thisMonthAmount(re) {
       const r = (state.checking || []).find(x => re.test(String(x.desc).trim()));
-      return r ? boxAmount(r.amount) : '';
+      return boxAmount(r && r.amount);
     }
 
     // Not while the month is still loading: the bills list is empty then, so every bill would be dropped from the new month.

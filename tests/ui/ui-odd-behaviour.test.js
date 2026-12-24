@@ -6,7 +6,7 @@
 //
 //   node tests/ui/ui-odd-behaviour.test.js   (or: node tests/run-all.js screens)
 const assert = require('assert');
-const { uiSuite, visible, lineCounts } = require('../lib/ui');
+const { uiSuite, visible, lineCounts, sendsAndSettles } = require('../lib/ui');
 
 const touch = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, colorScheme: 'light', reducedMotion: 'reduce' });
 
@@ -89,12 +89,34 @@ uiSuite(async ({ open, step }) => {
     await ctx.close();
   });
 
-  await step('"Everyone paid" clears the people who owe you, and leaves what you owe', async () => {
+  // Put in the pretend sheet, so what is saved and what comes back are checked too.
+  const seedSheet = (page, rows) => page.evaluate(async rs => {
+    MOCK.db.checking = MOCK.db.checking.filter(r => !r.need).concat(rs.map(([row, desc, amount]) => ({ row, desc, amount, need: true })));
+    forceSyncSheet();
+    const since = Date.now();
+    while (apiInflight > 0) { if (Date.now() - since > 8000) throw new Error('the read never came back'); await new Promise(r => setTimeout(r, 20)); }
+    setView('pending');
+  }, rows);
+  const stillOwed = page => page.evaluate(() => [state.checking, MOCK.db.checking].map(l => l.filter(r => r.need).map(r => r.desc).sort()));
+
+  await step('"Everyone paid" clears the people who owe you or are all square, whole, and leaves what you owe', async () => {
     const { ctx, page } = await open(touch(411, 847));
-    await page.evaluate(OWED);
-    // (the rows are only on screen, so what is checked is what would be saved; the pretend sheet may refuse it)
-    const sent = await page.evaluate(() => { let got = null; const real = settleOwed; settleOwed = items => { got = items.map(r => r.row); }; document.getElementById('btnSettleAll').click(); settleOwed = real; return got; });
-    assert.deepStrictEqual(sent.sort(), [901, 902, 903, 904, 905]);
+    await seedSheet(page, [[91, 'kim Taxi', 9.5], [92, 'kim Refund Shoes', -3], [93, 'lee Lunch', 7.1], [94, 'jo Theatre', -32.5], [95, 'sam Tea', 4], [96, 'sam Cake', -4]]);
+    const s = await sendsAndSettles(page, 'settleAllNeeds', () => page.click('#btnSettleAll'));
+    assert.deepStrictEqual([...s.rows].sort(), [91, 92, 93, 95, 96]);
+    assert.deepStrictEqual(await stillOwed(page), [['jo Theatre'], ['jo Theatre']]);
+    await ctx.close();
+  });
+
+  await step('"Everyone paid" leaves what you owe someone, even while a new share of theirs is still saving', async () => {
+    const { ctx, page } = await open(touch(411, 847));
+    await seedSheet(page, [[91, 'kim Theatre', -30], [92, 'lee Lunch', 7.1], [93, 'robin Lunch', 5]]);
+    // On screen Kim now owes on balance (+10), but only the line you owe her is in the sheet.
+    await page.evaluate(() => { state.checking.push({ row: 98, desc: 'kim Shoes', amount: 40, need: true, pending: true }); renderAll(); });
+    const s = await sendsAndSettles(page, 'settleAllNeeds', () => page.click('#btnSettleAll'));
+    assert.deepStrictEqual([...s.rows].sort(), [92, 93]);
+    await page.evaluate(() => { state.checking = state.checking.filter(r => !/^(lee|robin) /.test(r.desc)); state.checking.push({ row: 99, desc: 'lee Tea', amount: 2, need: true }); renderAll(); });
+    assert.ok(!(await visible(page, '#btnSettleAll')), 'it shows with one person to clear');
     await ctx.close();
   });
 
@@ -112,7 +134,7 @@ uiSuite(async ({ open, step }) => {
     await ctx.close();
   });
 
-  await step('saved amounts open with their pence: Edit spend and its shares, a bill, a paid bill, the new month', async () => {
+  await step('saved amounts open with their pence: Edit spend and its shares, a bill, a paid bill, your share', async () => {
     const { ctx, page } = await open(touch(411, 847));
     await page.evaluate(EDIT_PLAIN);
     assert.strictEqual(await page.inputValue('#editTxAmt'), '14.20');
@@ -125,9 +147,11 @@ uiSuite(async ({ open, step }) => {
     assert.strictEqual(await page.inputValue('#inpBudAmt'), '7.50');
     await page.evaluate(() => { closeTopSheet(); openBudgetForm(); });
     assert.strictEqual(await page.inputValue('#inpBudAmt'), '', 'a new bill starts empty');
-    await page.evaluate(() => { closeTopSheet(); openNewMonthModal(); });
-    assert.match(await page.inputValue('#nmPaycheck'), /^\d+\.\d\d$/);
-    assert.match(await page.inputValue('#nmSavings'), /^\d+\.\d\d$/);
+    await page.evaluate(() => { closeTopSheet(); openAddModal(); });
+    await page.fill('#inpAmount', '60');
+    await page.click('#whoSeg_other');
+    await page.evaluate(() => { iOwe = { person: 'kim', share: 'other', amount: 12.5 }; openIOweStep(); });
+    assert.strictEqual(await page.inputValue('#iOweAmt'), '12.50', 'your share of what someone paid for you');
     await ctx.close();
   });
 });

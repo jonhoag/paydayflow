@@ -220,16 +220,21 @@ uiSuite(async ({ open, step: step0 }) => {
 
   await step('R3: "Change amounts" on the half card brings the group box back with the held share, and the card steps aside', async () => {
     await seed('Cafe Q', 100, [{ person: 'amelia', amount: 60, need: true }]);
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 749, height: 638 });   // (short: the box opens below Save)
     await openEdit('amex', 'Cafe Q');
     await typeAmount('50');
     assert.ok(await visible(page, '#btnHalfChange'));
     await page.click('#btnHalfChange');
     assert.strictEqual(await card(), null);
     assert.deepStrictEqual(await customBox(), { shown: true, fields: ['50.00'] }, 'prefilled with the stale or no figure');
+    // (it may glide there) the group box must end up above the Save strip
+    await page.waitForFunction(() => customSplitBox.getBoundingClientRect().bottom <= btnSaveEditTx.parentElement.getBoundingClientRect().top + 1, null, { timeout: 3000 });
     await page.fill('#dynamicSplitRows .split-amt', '30');
     await page.dispatchEvent('#dynamicSplitRows .split-amt', 'input');
     const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
     assert.deepStrictEqual(p.splits.map(x => [x.person, x.amount]), [['amelia', 30]]);
     await closeAll();
+    await page.setViewportSize(size);
   });
 });

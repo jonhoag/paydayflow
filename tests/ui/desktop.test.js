@@ -130,7 +130,7 @@ uiSuite(async ({ browser, open, step }) => {
     assert.strictEqual(out.length, 6, JSON.stringify(out));
     assert.ok(out.every(o => o.text === '£1,234.56' && o.lines === 1 && o.fits), JSON.stringify(out));
   });
-  await step('desktop: the header "All paid back" shows with several people owing; Bills say "to pay"', async () => {
+  await step('desktop: the header "Everyone paid" shows with several people owing; Bills say "to pay"', async () => {
     assert.ok(await visible(page, '#btnSettleAll'));
     assert.ok(/^£[\d,]+\.\d\d to pay$/.test(await page.textContent('#budLeftVal')), await page.textContent('#budLeftVal'));
   });
