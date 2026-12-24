@@ -36,6 +36,7 @@ uiSuite(async ({ open, step }) => {
   await step('Activity: the category you tap stays where it was, and so does the row when you tap it again', async () => {
     const { ctx, page } = await open(touch(344, 760));
     await page.evaluate(() => setView('activity'));
+    await page.waitForFunction(() => apiInflight === 0);   // opening Activity asks for more, and the reply redraws the row
     const last = page.locator('#actSpend [data-action="setActCat"]').last();
     await page.evaluate(async () => { document.body.offsetWidth; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await document.fonts.ready; });   // (the widths settle when the font is in)
     await last.evaluate(e => { e.parentElement.scrollLeft = e.parentElement.scrollWidth; });

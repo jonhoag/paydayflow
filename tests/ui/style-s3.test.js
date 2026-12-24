@@ -221,7 +221,9 @@ uiSuite(async ({ open, step }) => {
     });
 
     await step(`${tag}: fingerprint sheet: Turn off tint, "Tap again to turn off" is ARMED, Test it now grey, nothing wraps`, async () => {
-      await page.evaluate(() => { localStorage.setItem('pf_passkey_cid', 'dev1'); pkDevices = [{ id: 'dev1', label: 'Amelia phone', created: Date.now(), lastUsed: 0 }]; openPasskeyModal(); renderPasskeyModal(); });
+      await page.evaluate(() => { localStorage.setItem('pf_passkey_cid', 'dev1'); openPasskeyModal(); });
+      await idle();   // (the real, empty device list comes back first)
+      await page.evaluate(() => { pkDevices = [{ id: 'dev1', label: 'Amelia phone', created: Date.now(), lastUsed: 0 }]; renderPasskeyModal(); });
       await uses('#pkTestBtn', 'SECONDARY');
       const off = await page.evaluate(() => 'bg-rose-500/10 text-rose-700 dark:text-rose-400'.split(' ').filter(t => !document.getElementById('pkOffBtn').classList.contains(t)));
       assert.deepStrictEqual(off, []);
