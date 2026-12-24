@@ -118,11 +118,11 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     assert.strictEqual((await expanded())[2], 'Activity|activityBody|true');
   });
 
-  await step('owed: with one person owing, the header has no "All paid back" (theirs does the same job)', async () => {
+  await step('owed: with one person owing, the header has no "Everyone paid" (their "All paid back" does the same job)', async () => {
     await page.evaluate(() => setView('home'));
     await page.click('nav [data-nav="pending"]');
     assert.strictEqual(await page.evaluate(() => owedGroupsNow().length), 1, 'test set-up: one person should owe');
-    assert.ok(!(await visible(page, '#btnSettleAll')), 'header "All paid back" shows with one person');
+    assert.ok(!(await visible(page, '#btnSettleAll')), 'header "Everyone paid" shows with one person');
     assert.ok(await visible(page, '.owed-groups button[data-person][data-action="handleSettlePerson"]'), "that person's own button is missing");
     await page.click('nav [data-nav="home"]');
   });
@@ -222,7 +222,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     assert.strictEqual(await owedCount(page), 23);
   });
 
-  await step('owed tab: with several people owing, the header "All paid back" shows', async () => {
+  await step('owed tab: with several people owing, the header "Everyone paid" shows', async () => {
     assert.ok(await visible(page, '#btnSettleAll'), 'should show while 4 people owe');
   });
 

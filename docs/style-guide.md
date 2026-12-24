@@ -13,7 +13,7 @@ Short names: `idx` = index.html, `app` = app.js. Line numbers are approximate an
 1. **Plain words, UK spelling.** Short sentences, no jargon ("Money in", "Money out", "Still owed"). Straight quotes; the ellipsis is the single character `…`, never `...`.
 2. **Money first.** The figure is the biggest thing in a row or sheet, `tabular-nums`, never wraps.
 3. **Calm.** No badges, counters or red dots. Status is the colour of an icon (sync button), a plain line of words, or an Undo toast. Only failures are red.
-4. **Nothing jumps when a choice changes.** A choice may change colour, never size or position: same border and weight on and off, equal-width columns, reserved lines (`#whoLine` keeps 44px, invisible not hidden). `tests/ui/steady-buttons.test.js` measures this.
+4. **Nothing jumps when a choice changes.** A choice may change colour, never size or position: same border and weight on and off, equal-width columns, reserved lines (`#whoLine` keeps 44px, invisible not hidden). `tests/ui/steady-buttons.test.js` measures this. A row that scrolls sideways stays where it was scrolled to, and a list keeps its order while you type. What a choice opens must not stay hidden below the Save button: bring it into sight (`showSplitBox`: `scrollIntoView` with `block: 'nearest'` and `scrollMotion()`).
 5. **One look per job.** One pick-one look, one primary button, one toast, one row shape. Reuse the constant; do not restyle.
 6. **Ask before surprising.** A destructive or large change asks one plain question first, in one sentence.
 7. **Forgiving.** Deletes and corrections offer Undo for 9 s rather than a confirm sheet where possible.
@@ -136,7 +136,7 @@ One look everywhere. **Track** (markup): `grid grid-cols-N gap-1 bg-slate-100 da
 | **Outline green** (optional extra step in a card) | `w-full min-h-[44px] rounded-xl border border-emerald-500/60 text-emerald-600 dark:text-emerald-400 font-bold text-sm` |
 | **Destructive** (opens a question) | `min-h-[44px] px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-400 font-bold text-xs transition` |
 | **Destructive confirm** (second step only) | `min-h-[44px] flex-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm` |
-| **Pill** (small list action) | `PILL_GO` for a pill that does the thing (All paid back, the search chip): `hit h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap border border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300`; `PILL_QUIET` for a quiet one (Undo, Restore, Details, Stop): same size, `bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200` |
+| **Pill** (small list action) | `PILL_GO` for a pill that does the thing (All paid back, Everyone paid, the search chip): `hit h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap border border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300`; `PILL_QUIET` for a quiet one (Undo, Restore, Details, Stop): same size, `bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200` |
 | **Text link-button** | `h-9 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300` |
 | **Tick** (paid / paid back) | `TICK_BTN`: 32px circle with `hit`, a check icon, `aria-label="Mark X paid"`. Solid green tick circles that only show a choice (Paid from, Owed pay sheet, the new-month checklist) are allowed: they are marks, not buttons |
 | **Show all** | `w-full h-11 text-xs font-semibold text-emerald-600 dark:text-emerald-400` |
@@ -150,7 +150,7 @@ A sheet has **one** solid green button. Destructive is rose tint first, rose sol
 - Text box: same colours, `rounded-xl px-3 py-2 text-sm`. Money box inside an inset panel: `min-h-[44px] rounded-lg ... pl-6`, with a `£` span, **`bg-white dark:bg-slate-900`**.
 - Always a `<label for>`; a group label is a `<p id>` with `aria-labelledby` on the group.
 - `data-enter="<next box or button id>"`: Enter moves on or presses the button. Last box = `enterkeyhint="done"`.
-- **Parse with `parseAmount` / `checkedAmount(id, needed)`**, never `parseFloat`. Money boxes are text with a decimal keypad, never `type=number`.
+- Fill it with `boxAmount(n)`, so a saved figure always shows its pence ("14.20", never "14.2"). **Parse with `parseAmount` / `checkedAmount(id, needed)`**, never `parseFloat`. Money boxes are text with a decimal keypad, never `type=number`.
 - **Error line:** `<p id="<boxId>Err" class="hidden mt-1 text-xs text-rose-700 dark:text-rose-400"></p>`; call `showFieldError(id, msg)` and `clearFieldError(id)` (cleared on typing). A sheet-level problem uses a rose-tint line or the sheet's own error `<p>`.
 - Disabled: `disabled:opacity-50`. Checkbox: `w-5 h-5 rounded accent-emerald-500` inside a `min-h-[44px]` label.
 - **Drop-down (`<select>`):** one look, the header month box: `SELECT_BOX` in a `relative` wrapper with `SELECT_ARROW` (▼) beside it; `text-xs` inside sheets.

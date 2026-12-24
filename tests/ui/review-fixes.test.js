@@ -10,8 +10,12 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   let ctx, page;
   // ---------------- review fixes (desktop) ----------------
   ({ ctx, page } = await open(desk));
-  await step('"All paid back" while a spend is still saving leaves that one alone (no made-up row numbers)', async () => {
-    await page.evaluate(() => {
+  await step('"Everyone paid" while a spend is still saving leaves that person alone (no made-up row numbers)', async () => {
+    await page.evaluate(async () => {
+      MOCK.db.checking.push({ row: 96, desc: 'lee Lunch', amount: 6, need: true });   // (the button needs two people to clear)
+      MOCK.db.checking.push({ row: 95, desc: 'kim Before', amount: 4, need: true });
+      forceSyncSheet();
+      while (apiInflight > 0) await new Promise(r => setTimeout(r, 20));
       MOCK.latency = 1500;
       openAddModal();
       document.getElementById('inpMerchant').value = 'Saving now';
@@ -21,10 +25,15 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     });
     const s = await sendsAndSettles(page, 'settleAllNeeds', () => page.click('#btnSettleAll'));   // and the spend's save before it
     await page.evaluate(() => { MOCK.latency = 50; });
-    assert.ok(s && s.rows.length === 3 && s.rows.every(r => r < 98), 'rows sent: ' + JSON.stringify(s));
-    assert.ok(Array.isArray(s.expect) && s.expect.length === 3 && s.expect.every(e => /^robin /.test(e.desc) && typeof e.amount === 'number'), JSON.stringify(s.expect));
+    assert.ok(s && s.rows.length === 4 && s.rows.every(r => r < 98), 'rows sent: ' + JSON.stringify(s));
+    assert.ok(Array.isArray(s.expect) && s.expect.length === 4 && s.expect.every(e => /^(robin|lee) /.test(e.desc) && typeof e.amount === 'number'), JSON.stringify(s.expect));
     const still = await page.evaluate(() => state.checking.find(r => r.desc === 'kim Saving now'));
     assert.ok(still && still.need && !still.pending, 'the new item should still be owed once saved: ' + JSON.stringify(still));
+    await page.evaluate(async () => {   // put back as the next tests expect it
+      MOCK.db.checking = MOCK.db.checking.filter(r => r.desc !== 'kim Before');
+      forceSyncSheet();
+      while (apiInflight > 0) await new Promise(r => setTimeout(r, 20));
+    });
   });
 
   await step('owed: ticking one item sends what that row held', async () => {
@@ -52,14 +61,14 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     errors.splice(i, 1);
   };
 
-  // Audit 4.1: "All paid back" acts at once, so it gets "Done / Undo" like a delete. 3.9: one toast slot, so an Undo
+  // Audit 4.1: "Everyone paid" acts at once, so it gets "Done / Undo" like a delete. 3.9: one toast slot, so an Undo
   // covered by a newer message comes back afterwards; local add-times no longer mix up identical purchases.
   const UNDO_OWED = ['lee Undo cafe', 'jo Undo bus'];
   const sheetOwed = () => page.evaluate(n => MOCK.db.checking.filter(r => n.includes(r.desc)).map(r => r.need), UNDO_OWED);
   const toastHidden = () => page.evaluate(() => document.getElementById('toast').classList.contains('hidden'));
-  // Undo of "All paid back" is one save: settleAllNeeds with setNeed: true (never a tick per row).
+  // Undo of "Everyone paid" is one save: settleAllNeeds with setNeed: true (never a tick per row).
   const reticks = async () => (await calls(page, 'settleAllNeeds')).filter(c => c.setNeed === true);
-  await step('"All paid back" says what it did, with Undo; Undo marks them owed again, on screen and in the sheet', async () => {
+  await step('"Everyone paid" says what it did, with Undo; Undo marks them owed again, on screen and in the sheet', async () => {
     await page.evaluate(names => {
       const ch = MOCK.db.checking;
       ch.forEach(r => { r.need = false; });
@@ -82,26 +91,26 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     assert.strictEqual((await calls(page, 'toggleNeedFlag')).length, toggles, 'Undo also ticked rows one by one');
     assert.strictEqual(await owedCount(page), 2);
   });
-  await step('"All paid back" that didn\'t go through: Undo tapped before the reply sends nothing', async () => {
+  await step('"Everyone paid" that didn\'t go through: Undo tapped before the reply sends nothing', async () => {
     const from = errors.length;
     try {
       const toggles = (await calls(page, 'toggleNeedFlag')).length, before = (await reticks()).length;
       await page.evaluate(() => { MOCK.failNext = 1; MOCK.nextLatencies = [600]; });
       await page.click('#btnSettleAll');
-      await page.click('#toastAction');   // while "All paid back" is still on its way
+      await page.click('#toastAction');   // while "Everyone paid" is still on its way
       await page.waitForFunction(() => apiInflight === 0 && MOCK.calls.filter(c => c.action === 'getCachedSheetState' && c.end).length > 0);
       await page.waitForTimeout(300);   // kept on purpose (nothing must happen): no late tick from the Undo
       assert.strictEqual((await calls(page, 'toggleNeedFlag')).length + (await reticks()).length, toggles + before, 'Undo sent ticks for a change that never happened');
       assert.deepStrictEqual(await sheetOwed(), [true, true]);
     } finally { await resetFailures(page); dropExpectedSyncErrors(from); }
   });
-  await step('a refused "All paid back": once the failure message goes, its Undo does not come back', async () => {
+  await step('a refused "Everyone paid": once the failure message goes, its Undo does not come back', async () => {
     const from = errors.length;
     try {
       await page.waitForFunction(() => apiInflight === 0);
       await page.evaluate(() => { toastsAside.length = 0; MOCK.failNext = 1; });   // no older Undo waiting to come back
       await page.click('#btnSettleAll');
-      await page.waitForFunction(() => apiInflight === 0 && /^Couldn't save All paid back/.test(document.querySelector('#toast span').textContent));
+      await page.waitForFunction(() => apiInflight === 0 && /^Couldn't save the payback/.test(document.querySelector('#toast span').textContent));
       await page.evaluate(() => closeToast());   // the failure message goes (an older Undo put aside may come back)
       assert.ok(await toastHidden(), 'the refused change\'s Undo came back: ' + (await toastParts(page)).join(' / '));
       assert.strictEqual(await owedCount(page), 2);
@@ -119,7 +128,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     await page.waitForFunction(() => apiInflight === 0);
     assert.deepStrictEqual(await sheetOwed(), [true, true], 'the Undo that came back did not work');
   });
-  await step('Undo of "All paid back" with a row changed on another device meanwhile ticks none, and shows the sheet', async () => {
+  await step('Undo of "Everyone paid" with a row changed on another device meanwhile ticks none, and shows the sheet', async () => {
     await page.waitForFunction(() => apiInflight === 0);
     await page.click('#btnSettleAll');
     await page.waitForFunction(() => apiInflight === 0);
@@ -452,8 +461,8 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
 
   await step('new month: pay and savings are filled in from this month, not figures baked into the page', async () => {
     await page.evaluate(() => openNewMonthModal());
-    assert.strictEqual(await page.inputValue('#nmPaycheck'), '2600');
-    assert.strictEqual(await page.inputValue('#nmSavings'), '500');
+    assert.strictEqual(await page.inputValue('#nmPaycheck'), '2600.00');
+    assert.strictEqual(await page.inputValue('#nmSavings'), '500.00');
     assert.ok(!(await visible(page, '#nmExistsWarn')));
     assert.strictEqual((await page.textContent('#nmCreateBtn')).trim(), 'Create month');
   });
