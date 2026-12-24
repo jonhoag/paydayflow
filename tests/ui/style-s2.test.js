@@ -72,6 +72,7 @@ uiSuite(async ({ open, step, browser, watch, PORT }) => {
       await page.evaluate(() => setSplitPanel('settled'));
       none(await tapProblems(page, '#panel_settled [data-action="undoPaidBack"]', 1));
       await page.evaluate(() => { setSplitPanel('pending'); setView('activity'); });
+      await idle();   // opening Activity asks for more, and the reply redraws the spending box
       none(await tapProblems(page, '#actSpend [data-action="openSpendModal"]', 1));
       await page.evaluate(() => { if (!txFiltersOpen) toggleTxFilters(); });
       none(await tapProblems(page, '#txSearch', 1, 44, true));
