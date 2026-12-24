@@ -97,10 +97,10 @@ uiSuite(async ({ open, step: step0 }) => {
   await step('F6a: lowering a spend with a group share: the half card is in charge, the group box does not show the old figure, Save goes through', async () => {
     await seed('Cafe P', 100, [{ person: 'amelia', amount: 60, need: true }]);
     await openEdit('amex', 'Cafe P');
-    assert.deepStrictEqual(await customBox(), { shown: true, fields: ['60'] });
+    assert.deepStrictEqual(await customBox(), { shown: true, fields: ['60.00'] });
     await typeAmount('50');
     assert.deepStrictEqual(await card(), { l1: "Amelia's share becomes £50.00", button: 'Take off half −£25.00' });
-    assert.deepStrictEqual(await customBox(), { shown: false, fields: ['60'] }, 'the stale £60 is on screen beside the card');
+    assert.deepStrictEqual(await customBox(), { shown: false, fields: ['60.00'] }, 'the stale £60 is on screen beside the card');
     const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));
     assert.deepStrictEqual(p.splits.map(x => [x.person, x.amount]), [['amelia', 50]]);
     await closeAll();
@@ -225,7 +225,7 @@ uiSuite(async ({ open, step: step0 }) => {
     assert.ok(await visible(page, '#btnHalfChange'));
     await page.click('#btnHalfChange');
     assert.strictEqual(await card(), null);
-    assert.deepStrictEqual(await customBox(), { shown: true, fields: ['50'] }, 'prefilled with the stale or no figure');
+    assert.deepStrictEqual(await customBox(), { shown: true, fields: ['50.00'] }, 'prefilled with the stale or no figure');
     await page.fill('#dynamicSplitRows .split-amt', '30');
     await page.dispatchEvent('#dynamicSplitRows .split-amt', 'input');
     const p = await sendsAndSettles(page, 'editSpendSplit', () => page.click('#btnSaveEditTx'));

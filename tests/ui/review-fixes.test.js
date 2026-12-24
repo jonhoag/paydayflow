@@ -101,7 +101,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       await page.waitForFunction(() => apiInflight === 0);
       await page.evaluate(() => { toastsAside.length = 0; MOCK.failNext = 1; });   // no older Undo waiting to come back
       await page.click('#btnSettleAll');
-      await page.waitForFunction(() => apiInflight === 0 && /^Couldn't save All paid back/.test(document.querySelector('#toast span').textContent));
+      await page.waitForFunction(() => apiInflight === 0 && /^Couldn't save the payback/.test(document.querySelector('#toast span').textContent));
       await page.evaluate(() => closeToast());   // the failure message goes (an older Undo put aside may come back)
       assert.ok(await toastHidden(), 'the refused change\'s Undo came back: ' + (await toastParts(page)).join(' / '));
       assert.strictEqual(await owedCount(page), 2);
@@ -452,8 +452,8 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
 
   await step('new month: pay and savings are filled in from this month, not figures baked into the page', async () => {
     await page.evaluate(() => openNewMonthModal());
-    assert.strictEqual(await page.inputValue('#nmPaycheck'), '2600');
-    assert.strictEqual(await page.inputValue('#nmSavings'), '500');
+    assert.strictEqual(await page.inputValue('#nmPaycheck'), '2600.00');
+    assert.strictEqual(await page.inputValue('#nmSavings'), '500.00');
     assert.ok(!(await visible(page, '#nmExistsWarn')));
     assert.strictEqual((await page.textContent('#nmCreateBtn')).trim(), 'Create month');
   });

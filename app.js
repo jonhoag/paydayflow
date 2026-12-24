@@ -2874,7 +2874,7 @@ window.addEventListener('storage', e => {
       document.getElementById('editBudRow').value = row;
       document.getElementById('inpBudName').value = name;
       const numAmt = budFormPaid ? Number(restoreAmount) : Number(amount || 0);
-      document.getElementById('inpBudAmt').value = numAmt !== 0 ? Math.abs(numAmt) : '';
+      document.getElementById('inpBudAmt').value = boxAmount(numAmt);
       setBudFormType(row ? isRecurring : false);
       setBudFormSign(numAmt > 0 ? 1 : -1);
       drawBudFormTitle();
@@ -3054,6 +3054,7 @@ window.addEventListener('storage', e => {
       document.getElementById('panel_pending').classList.toggle('hidden', mode !== 'pending');
       document.getElementById('panel_settled').classList.toggle('hidden', mode !== 'settled');
       markChoice('pill_', ['pending', 'settled'], mode, SEG_ON, SEG_OFF);
+      showSettleAll(owedGroupsNow());
     }
 
     // Friends you split with: their quick-tap chips, the split rows and the "Paid back" list all use this list. The
@@ -3148,9 +3149,15 @@ window.addEventListener('storage', e => {
         youOwe: money2(groups.reduce((t, g) => t - Math.min(0, g.net), 0)),
       };
     }
+    // One person's lines in the order a payback clears them: what you owe them first, then oldest first (save time; rows with
+    // no time after the timed ones, by row).
+    function payOrder(lines) {
+      const order = (a, b) => (a.ts && b.ts ? a.ts - b.ts : a.ts ? -1 : b.ts ? 1 : 0) || a.row - b.row;
+      return lines.filter(l => l.owed < 0).sort(order).concat(lines.filter(l => l.owed > 0).sort(order));
+    }
     // Plans a lump payback of `amount` from one person's lines (owedLines(st)[i].lines). Every minus line (you owe them) is
-    // ticked first and its size joins the money to share out; plus lines are then ticked oldest first (save time; rows with no
-    // time after the timed ones, by row) while the money lasts, and the next one takes the rest as a part-paid marker.
+    // ticked first and its size joins the money to share out; plus lines are then ticked in payOrder while the money lasts, and
+    // the next one takes the rest as a part-paid marker.
     // Refused (ok false, error 'amount' | 'over', message) for an amount that is not above zero or is more than the net owed.
     // Returns { ok, rows: [{ row, expect: { desc, amount, need }, set: { need, paid } }] (only lines that change), preview:
     // [{ row, state: 'cleared' | 'part' | 'untouched', left (still owed on it, plus lines), paid }] in the order they clear,
@@ -3160,8 +3167,7 @@ window.addEventListener('storage', e => {
       if (!(want > 0)) return { ok: false, error: 'amount', message: AMOUNT_HINT, net: net / 100, rows: [], preview: [] };
       if (want > net) return { ok: false, error: 'over', net: net / 100, rows: [], preview: [],
         message: (name || 'They') + ' owe' + (name ? 's' : '') + ' ' + fmtGBPReal(net / 100) + ', so ' + fmtGBPReal(want / 100) + ' is more than that.' };
-      const order = (a, b) => (a.ts && b.ts ? a.ts - b.ts : a.ts ? -1 : b.ts ? 1 : 0) || a.row - b.row;
-      const minus = lines.filter(l => l.owed < 0).sort(order), plus = lines.filter(l => l.owed > 0).sort(order);
+      const inOrder = payOrder(lines), minus = inOrder.filter(l => l.owed < 0), plus = inOrder.filter(l => l.owed > 0);
       let pool = want;
       const rows = [], preview = [], expectOf = l => ({ desc: l.desc, amount: l.amount, need: true });
       minus.forEach(l => { pool -= toP(l.owed); rows.push({ row: l.row, expect: expectOf(l), set: { need: false, paid: 0 } }); preview.push({ row: l.row, state: 'cleared', left: 0, paid: 0 }); });
@@ -3244,8 +3250,7 @@ window.addEventListener('storage', e => {
         : (owedToYou >= 0.005 ? `<span class="block">${esc(fmtGBP(owedToYou))} owed to you</span>` : '')
           + `<span class="block text-rose-600 dark:text-rose-400">You owe ${esc(fmtGBP(youOwe))}</span>`;
 
-      // With one person, their own "All paid back" (or the item's tick) does the same job, so the header has none.
-      document.getElementById('btnSettleAll').classList.toggle('hidden', groups.length < 2);
+      showSettleAll(groups);
       const avatar = g => `<span class="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center text-sm font-bold" style="background:${personColour(g.key)}26;color:${personColour(g.key)}">${esc(g.name.charAt(0) || '?')}</span>`;
       const now = new Date();
       // The faint lines under an item's name: the day it was saved (a row typed into the sheet has none: no made-up day), and,
@@ -3360,7 +3365,7 @@ window.addEventListener('storage', e => {
       const unreadable = has && Number.isNaN(typed);   // e.g. "12,50": say so rather than only greying Save
       const plan = has && !unreadable ? planPayment(g.lines, typed, g.name) : null;
       const byRow = new Map(g.lines.map(l => [l.row, l]));
-      const shown = plan && plan.ok ? plan.preview : g.lines.map(l => ({ row: l.row, state: 'untouched', left: l.owed, paid: l.paid }));
+      const shown = plan && plan.ok ? plan.preview : payOrder(g.lines).map(l => ({ row: l.row, state: 'untouched', left: l.owed, paid: l.paid }));
       const now = new Date();
       document.getElementById('owedPayHint').textContent = 'Ticks off the oldest first.' + (g.lines.some(l => l.owed < 0) ? ' What you owe ' + g.name + ' comes off first.' : '');
       document.getElementById('owedPayList').innerHTML = shown.map(p => {
@@ -3425,6 +3430,15 @@ window.addEventListener('storage', e => {
         applyStateIfViewing(month));
     }
 
+    // Who "Everyone paid" clears: everyone but the people you owe on balance (Jon, 2026-12-24: what he owes is left alone).
+    // Someone who owes you on balance is cleared whole, the odd line you owe them included, as their own "All paid back" does.
+    const settleAllGroups = groups => groups.filter(g => g.side !== 'owe');
+    // Shown on the Still owed list only (it acts on that list), and only for two people or more: with one, their own
+    // "All paid back" (or the item's tick) does the same job.
+    function showSettleAll(groups) {
+      document.getElementById('btnSettleAll').classList.toggle('hidden', splitPanelMode !== 'pending' || settleAllGroups(groups).length < 2);
+    }
+
     // "All paid back" for one person: same save as the overall button, just their rows.
     function handleSettlePerson(personKey) {
       settleOwed(state.checking.filter(r => r.need && !r.pending && owedPerson(r.desc).key === personKey));
@@ -3432,7 +3446,8 @@ window.addEventListener('storage', e => {
 
     // Items still saving have no real row yet, so they are left as they are (they stay in the list as "saving…").
     function handleSettleAll() {
-      settleOwed(state.checking.filter(r => r.need && !r.pending));
+      const keys = settleAllGroups(owedGroupsNow()).map(g => g.key);
+      settleOwed(state.checking.filter(r => r.need && !r.pending && keys.includes(owedPerson(r.desc).key)));
     }
 
     function settleOwed(items) {
@@ -3440,7 +3455,7 @@ window.addEventListener('storage', e => {
       const rows = items.map(r => r.row);
       const expect = items.map(expectOf);
       const month = activeMonth;
-      const settled = mutate('All paid back', () => {
+      const settled = mutate('the payback', () => {
         const undos = items.map(r => keepFields(r, ['need']));
         items.forEach(r => { r.need = false; });
         return () => undos.forEach(u => u());
@@ -3519,6 +3534,7 @@ window.addEventListener('storage', e => {
       const cats = sum.categories.filter(c => c[k] > 0.005).sort((a, b) => b[k] - a[k]);
       if (actCat && !cats.some(c => c.cat === actCat)) actCat = null;
       const sel = actCat && cats.find(c => c.cat === actCat);
+      const chips = box.querySelector('.chip-row'), along = chips ? chips.scrollLeft : 0;   // the row stays where it was scrolled to, so the chip you tapped stays in sight
       const what = k === 'share' ? (sel ? esc(sel.cat) + ', your share' : 'Your spending this month') : (sel ? esc(sel.cat) + ' on cards' : 'Spent on cards this month');
       box.innerHTML = `
         <div class="flex items-center gap-3.5 pb-3">
@@ -3534,6 +3550,7 @@ window.addEventListener('storage', e => {
                     class="hit shrink-0 h-9 px-3 rounded-full border text-sm font-semibold inline-flex items-center gap-1.5 ${on ? 'border-emerald-500 bg-emerald-500/10 text-slate-900 dark:text-white' : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'}">
                     ${esc(c.cat)}<span class="tabular-nums font-medium text-slate-500 dark:text-slate-400">${fmtGBP(c[k])}</span></button>`;
         }).join('')}</div>` : '<p class="text-sm text-slate-500 dark:text-slate-400">' + (k === 'share' && sum.charged > 0.005 ? 'All of this month\'s card spending was paid back.' : 'No card spending recorded in this month yet.') + '</p>'}`;
+      if (along) box.querySelector('.chip-row')?.scrollTo({ left: along });
     }
 
     // Activity shows a part-paid share (a Nationwide owed row whose words end "(paid X.XX)", the rows owedLines counts as
@@ -3640,6 +3657,8 @@ window.addEventListener('storage', e => {
       if (/^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(t)) t = t.replace(/,/g, '');   // thousands commas
       return /^(\d+\.?\d*|\.\d+)$/.test(t) ? +Number(t).toFixed(2) : NaN;
     }
+    // A saved figure as it goes into an amount box: no sign, always with its pence ("14.20"); nothing for none.
+    function boxAmount(n) { const v = Math.abs(Number(n) || 0); return v ? v.toFixed(2) : ''; }
     function amountIn(id) { return parseAmount(document.getElementById(id).value); }
     // An amount box that must hold a real amount: its value, or null after saying what is wrong (`needed`: 0 won't do).
     function checkedAmount(id, needed) {
@@ -4041,6 +4060,8 @@ window.addEventListener('storage', e => {
       editWhoPicked = true;
       selectSplit(kind);
       closeWhoList();
+      // On a short screen the group box opens below the sheet's Save button: bring it into sight.
+      if (kind === 'custom') document.getElementById('customSplitBox').scrollIntoView({ block: 'nearest', behavior: scrollMotion() });
     }
 
     // ---- Someone paid for me ----
@@ -4056,7 +4077,7 @@ window.addEventListener('storage', e => {
       const name = document.getElementById('iOweName'), amt = document.getElementById('iOweAmt');
       name.value = typed ? iOwe.person : '';
       name.classList.toggle('hidden', !typed);
-      amt.value = iOwe.share === 'other' && iOwe.amount ? iOwe.amount.toFixed(2) : '';
+      amt.value = iOwe.share === 'other' ? boxAmount(iOwe.amount) : '';
       ['iOweName', 'iOweAmt'].forEach(clearFieldError);
       showWhoStep(true);
     }
@@ -4218,7 +4239,7 @@ window.addEventListener('storage', e => {
                  class="split-name w-32 min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-white capitalize focus:outline-none focus:border-emerald-500" />
           <div class="relative flex-1">
             <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 text-xs tabular-nums">£</span>
-            <input id="splitAmt_${idx}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="${idx === last ? 'done' : 'next'}" data-enter="${idx === last ? submit : 'splitName_' + (idx + 1)}" aria-label="Their share (£)" value="${entry.amount || ''}" placeholder="0.00" data-input="updatePersonRowAmt" data-idx="${idx}"
+            <input id="splitAmt_${idx}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="${idx === last ? 'done' : 'next'}" data-enter="${idx === last ? submit : 'splitName_' + (idx + 1)}" aria-label="Their share (£)" value="${boxAmount(entry.amount)}" placeholder="0.00" data-input="updatePersonRowAmt" data-idx="${idx}"
                    class="split-amt w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-6 pr-2.5 py-1.5 text-xs tabular-nums font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500" />
           </div>
           <button type="button" data-action="removePersonRow" data-idx="${idx}" aria-label="Take ${esc(displayName(entry.person) || 'this person')} off the split" class="hit hit-32 text-slate-500 dark:text-slate-400 hover:text-rose-500 px-1.5 font-bold">✕</button>
@@ -4735,7 +4756,7 @@ window.addEventListener('storage', e => {
       document.getElementById('editTxRow').value = row;
       document.getElementById('editTxDesc').value = desc;
       const num = Number(amount || 0);
-      document.getElementById('editTxAmt').value = Math.abs(num);
+      document.getElementById('editTxAmt').value = boxAmount(num);
       selectEditTxAcct(acct);
       // Who's paying: the spend's shares as saved (none for an entry that is itself a share or an "I owe").
       const item = findEditedTx(acct, row, editTxExpect);
@@ -5391,7 +5412,7 @@ window.addEventListener('storage', e => {
     // This month's figure for an entry like "paycheck", as a starting point for next month (blank if there isn't one).
     function thisMonthAmount(re) {
       const r = (state.checking || []).find(x => re.test(String(x.desc).trim()));
-      return r ? Math.abs(Number(r.amount)) : '';
+      return r ? boxAmount(r.amount) : '';
     }
 
     // Not while the month is still loading: the bills list is empty then, so every bill would be dropped from the new month.

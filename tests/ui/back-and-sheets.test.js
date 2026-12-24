@@ -147,7 +147,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
           del: !document.getElementById('budDeleteBtn').classList.contains('hidden'), amount: document.getElementById('inpBudAmt').value,
           depth: (history.state && history.state.pfDepth) || 0 };
       });
-      assert.deepStrictEqual(r, { y: before, inSight: true, title: 'Edit Long list bill 15', save: 'Save changes', del: true, amount: '25', depth: 2 });
+      assert.deepStrictEqual(r, { y: before, inSight: true, title: 'Edit Long list bill 15', save: 'Save changes', del: true, amount: '25.00', depth: 2 });
       await backOn(p6);   // Back closes the sheet; still on the Bills tab, still scrolled where you were
       assert.deepStrictEqual(await p6.evaluate(() => [document.getElementById('budgetModal').classList.contains('hidden'), document.body.dataset.view, scrollY]), [true, 'budgets', before]);
     } finally { await c6.close(); }
@@ -372,7 +372,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
         await p9.fill('#dynamicSplitRows .split-amt', '5');
         assert.strictEqual(await p9.inputValue('#dynamicSplitRows .split-amt'), '5');
         await edge('equal0', 'top');
-        assert.deepStrictEqual(await p9.$$eval('#dynamicSplitRows .split-amt', i => i.map(x => x.value)), ['10', '10'], 'Split Equally');
+        assert.deepStrictEqual(await p9.$$eval('#dynamicSplitRows .split-amt', i => i.map(x => x.value)), ['10.00', '10.00'], 'Split Equally');
         const tick = id => p9.evaluate(i => document.getElementById(i).checked, id);
         const me = await tick('chkEqualIncludeMe');
         await edge('includeMe0', 'bottom');

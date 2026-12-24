@@ -451,8 +451,7 @@
             </div>
             <div class="flex items-center gap-2 shrink-0" data-stop>
               <button type="button" id="btnSettleAll" data-action="handleSettleAll" class="hit h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap border border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950">
-                <span class="inline-flex items-center gap-1">
-                  <span data-icon="check" data-class="w-3.5 h-3.5"></span>All paid back</span>
+                Everyone paid
               </button>
               <!-- Fold arrow: keep identical to the Bills and Activity ones -->
               <button type="button" data-action="toggleSection" data-arg="pending" id="chevPending" aria-label="Owed" aria-controls="pendingBody" aria-expanded="true" class="fold-btn hit w-8 h-8 rounded-full bg-slate-500/10 dark:bg-slate-400/15 text-slate-500 dark:text-slate-400 flex items-center justify-center"><span data-icon="chevron_up" data-class="w-[18px] h-[18px] fold-chev"></span></button>
@@ -1200,6 +1199,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=2eba97244e"></script>
-  <script src="app.js?v=f023beb414"></script>
+  <script src="app.js?v=4b714284e7"></script>
 </body>
 </html>

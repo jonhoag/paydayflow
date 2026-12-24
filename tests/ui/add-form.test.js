@@ -115,10 +115,10 @@ uiSuite(async ({ watch, open, step }) => {
       await page.click('#chip_lee');
       assert.deepStrictEqual(await shares(), ['21.25'], 'taking Lee off shares it again');
       await page.fill('#inpAmount', '50');
-      assert.deepStrictEqual(await shares(), ['25'], 'a new amount is shared again');
+      assert.deepStrictEqual(await shares(), ['25.00'], 'a new amount is shared again');
       await page.fill('#dynamicSplitRows .split-amt', '10');   // typed: yours from now on
       await page.click('#chip_lee');
-      assert.deepStrictEqual(await shares(), ['10', ''], 'a typed share stays; the new person starts empty');
+      assert.deepStrictEqual(await shares(), ['10.00', ''], 'a typed share stays; the new person starts empty');
       await page.click('#customSplitBox button:has-text("Split equally")');
       assert.deepStrictEqual(await shares(), ['16.67', '16.67'], '÷ Split equally goes back to equal shares');
     } finally { await resetAddForm(); }
@@ -175,7 +175,7 @@ uiSuite(async ({ watch, open, step }) => {
       await page.fill('#inpAmount', '30');
       await page.evaluate(() => selectSplit('custom'));
       await page.click('#chip_marcus');
-      assert.deepStrictEqual(await shares(), ['15', ''], 'Kim and you share it; Marcus waits for a typed amount');
+      assert.deepStrictEqual(await shares(), ['15.00', ''], 'Kim and you share it; Marcus waits for a typed amount');
       await page.click('#chip_marcus');
       await page.fill('#inpAmount', '20');
       await page.click('#chip_lee');
