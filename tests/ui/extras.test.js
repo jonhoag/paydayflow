@@ -132,7 +132,7 @@ uiSuite(async ({ browser, watch, open, step, PORT }) => {
         setView('pending');
       });
       const g = await p.evaluate(() => owedGroupsNow()[0]);
-      await p.click(`#panel_pending button[aria-label="Send ${g.name} what they owe"]`);
+      await p.click(`#panel_pending button[aria-label="Send what they owe, ${g.name}"]`);
       await p.waitForFunction(() => window.__shared);
       const want = `Hi ${g.name}, here's what you owe me:\n\n` + g.lines.map(l => l.what + '  £' + Number(l.owed).toFixed(2)).join('\n')
         + '\n\nTotal  £' + g.net.toFixed(2) + '\n\nThanks!';
@@ -144,7 +144,7 @@ uiSuite(async ({ browser, watch, open, step, PORT }) => {
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: t => { window.__copied = t; return Promise.resolve(); } } });
       });
       const name = await p.evaluate(() => owedGroupsNow()[0].name);
-      await p.click(`#panel_pending button[aria-label="Send ${name} what they owe"]`);
+      await p.click(`#panel_pending button[aria-label="Send what they owe, ${name}"]`);
       await p.waitForFunction(() => window.__copied);
       assert.ok((await txt(p, '#toast')).startsWith('Copied. Paste it into a message to ' + name));
     });
@@ -154,7 +154,7 @@ uiSuite(async ({ browser, watch, open, step, PORT }) => {
         Object.defineProperty(navigator, 'share', { configurable: true, value: () => Promise.reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })) });
       });
       const name = await p.evaluate(() => owedGroupsNow()[0].name);
-      await p.click(`#panel_pending button[aria-label="Send ${name} what they owe"]`);
+      await p.click(`#panel_pending button[aria-label="Send what they owe, ${name}"]`);
       await p.waitForTimeout(300);   // kept on purpose (nothing must happen): no toast after a cancelled share
       assert.ok(await p.evaluate(() => document.getElementById('toast').classList.contains('hidden')), 'a toast appeared');
     });
@@ -164,7 +164,7 @@ uiSuite(async ({ browser, watch, open, step, PORT }) => {
         Object.defineProperty(navigator, 'share', { configurable: true, value: () => Promise.reject(Object.assign(new Error('not allowed'), { name: 'NotAllowedError' })) });
       });
       const name = await p.evaluate(() => owedGroupsNow()[0].name);
-      await p.click(`#panel_pending button[aria-label="Send ${name} what they owe"]`);
+      await p.click(`#panel_pending button[aria-label="Send what they owe, ${name}"]`);
       await p.waitForFunction(() => window.__copied);
       assert.ok((await txt(p, '#toast')).startsWith('Copied.'));
     });

@@ -76,7 +76,7 @@ Font **Inter**, self-hosted, 400-700; fallback `system-ui`.
 
 ## 4. Spacing, radius, touch targets
 
-- **Touch target 44px minimum** on phones. `min-h-[44px]`, or the `.hit` class, which adds an invisible 44x44 area round a smaller control. Where 44px would reach a neighbour use `hit-36` / `hit-32`. Two controls stacked closer than that (the Owed links) use `min-h-[44px]` instead. `hitAreas` (tests/lib/ui.js) fails a button under 44x44 or one covered by a neighbour.
+- **Touch target 44px minimum** on phones. `min-h-[44px]`, or the `.hit` class, which adds an invisible 44x44 area round a smaller control. Where 44px would reach a neighbour use `hit-36` / `hit-32`. Two controls stacked closer than that (the Owed links, when they wrap) use `min-h-[44px]` instead. `hitAreas` (tests/lib/ui.js) fails a button under 44x44 or one covered by a neighbour.
 - **Desktop may be smaller** (11(f)): controls that only show at `lg:` with a mouse may be 32-36px. Anything a phone also shows keeps 44px.
 - **`.hit` is clipped by `overflow-hidden` / `overflow-x-auto` parents** (its invisible area is a pseudo-element). Pad the parent (as `.chip-row` does) or the extra area is cut off.
 - **Radius.** Sheet `rounded-t-3xl sm:rounded-2xl`; cards, fields, big buttons, tracks `rounded-xl`; options in a track, rows, icon buttons `rounded-lg`; pills and tick circles `rounded-full`. `rounded-md` only on tiny inline chips.
@@ -158,7 +158,7 @@ A sheet has **one** solid green button. Destructive is rose tint first, rose sol
 ### 5.5 Lists and rows
 - **Activity row:** one `<button type="button" data-action="openEditTxForRow">` (a `<div class="opacity-60">` while saving), `tx-row w-[calc(100%+0.75rem)] text-left py-2.5 px-1.5 -mx-1.5 min-h-[48px] rounded-lg flex items-center justify-between gap-2 text-sm`. Left: bank logo, then name (`font-medium truncate`) over the day (11px caption). Right (`shrink-0`): amount `tabular-nums font-semibold whitespace-nowrap` + `moneyTone`, then `SAVING_TAG`. `aria-label="Edit <name>, <signed amount>, <card>"`. The row is the tap target: no pencil.
 - **Bills row:** `py-1 flex items-center justify-between gap-2 text-sm`; name button `min-w-0 flex-1 truncate py-2`, amount, then the tick (or `SAVING_TAG`, or nothing in What if).
-- **Owed row:** group header with avatar, name, net (`amtTone`, `fmtSigned`); lines indented `pl-11`, each a name, amount and tick; `pill` / `link` buttons under.
+- **Owed row:** group header with avatar, name, net (`amtTone`, `fmtSigned`); lines indented `pl-11`, each a name, amount and tick; `pill` in the header; the person's `link` buttons share one line under the items, wrapping only for a long name (below 400px wide the row loses its `pl-11` indent, so both fit).
 - **Dividers:** `divide-y divide-slate-100 dark:divide-slate-800/70` on the page; `divide-slate-200 dark:divide-slate-700` in a bordered panel.
 - **Summary panel:** `rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 divide-y`, rows `flex items-center justify-between gap-3 py-2.5 text-sm`, label `whitespace-nowrap`, figure `font-semibold tabular-nums whitespace-nowrap`.
 - **Long lists** show a preview and "Show all N" / "Show fewer" (`showMoreBtn`).
@@ -199,7 +199,7 @@ One toast on screen. Use `showToast(msg, opts)` only; never draw your own.
 - **Say what the choice means, not the mechanism:** "Money out (−)" / "Money in (+)", "Just me", "Half with Kim", "I have" / "Overdrawn".
 - **Questions** are one sentence ending "?"; the answers repeat the action: "That is £130.00 away from what PaydayFlow says. Is that right?" -> "Check it" | "Yes, add it". "Delete this spend?" -> "Cancel" | "Delete anyway".
 - **Errors:** say what is wrong and what to type: "Type an amount, like 12.50". Failures: "Couldn't <do it>. <what to do>." No codes, no "Error:", no blame.
-- **Names:** first names only, through `displayName`. "Send Amelia what they owe"; "Kim paid…" (ellipsis because it opens a sheet).
+- **Names:** first names only, through `displayName`. "Send what they owe" (the name is in its `aria-label`, after the visible words); "Kim paid…" (ellipsis because it opens a sheet).
 - **Money:** `fmtGBP(v)` -> `£1,234.50`; minus is the real `−` (U+2212); `fmtSigned` adds `+` for money in; whole pounds only in charts and year tables (`fmtGBP0`, `fmtWhole`); `fmtGBPReal` only for what leaves the screen (the message you send). Never build `'£' + n.toFixed(2)`: it skips Pub mode.
 - **Direction words:** "Money in" / "Money out" (not credit/debit). Cards: "Pay off". People: "Owed", "paid back", "You owe Kim".
 - **Dates:** `dayLabel(ts, now, absolute)`: "Today", "Yesterday", then "Tue 3 Dec" (year only if not this year); 24-hour `HH:MM`; "just now", "5 min ago" (`relTime`).
