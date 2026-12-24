@@ -10,9 +10,10 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
   let ctx, page;
   // ---------------- review fixes (desktop) ----------------
   ({ ctx, page } = await open(desk));
-  await step('"Everyone paid" while a spend is still saving leaves that one alone (no made-up row numbers)', async () => {
+  await step('"Everyone paid" while a spend is still saving leaves that person alone (no made-up row numbers)', async () => {
     await page.evaluate(async () => {
       MOCK.db.checking.push({ row: 96, desc: 'lee Lunch', amount: 6, need: true });   // (the button needs two people to clear)
+      MOCK.db.checking.push({ row: 95, desc: 'kim Before', amount: 4, need: true });
       forceSyncSheet();
       while (apiInflight > 0) await new Promise(r => setTimeout(r, 20));
       MOCK.latency = 1500;
@@ -28,6 +29,11 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     assert.ok(Array.isArray(s.expect) && s.expect.length === 4 && s.expect.every(e => /^(robin|lee) /.test(e.desc) && typeof e.amount === 'number'), JSON.stringify(s.expect));
     const still = await page.evaluate(() => state.checking.find(r => r.desc === 'kim Saving now'));
     assert.ok(still && still.need && !still.pending, 'the new item should still be owed once saved: ' + JSON.stringify(still));
+    await page.evaluate(async () => {   // put back as the next tests expect it
+      MOCK.db.checking = MOCK.db.checking.filter(r => r.desc !== 'kim Before');
+      forceSyncSheet();
+      while (apiInflight > 0) await new Promise(r => setTimeout(r, 20));
+    });
   });
 
   await step('owed: ticking one item sends what that row held', async () => {

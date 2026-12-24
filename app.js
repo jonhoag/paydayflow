@@ -3430,11 +3430,11 @@ window.addEventListener('storage', e => {
 
     // Who "Everyone paid" clears: everyone but the people you owe on balance (Jon, 2026-12-24: what he owes is left alone).
     // Someone who owes you on balance (or is all square) is cleared whole, the odd line you owe them included, as their own
-    // "All paid back" does; so is the month's savings share. Only saved rows can be cleared, so you must not owe them on
-    // those alone either: a share still saving could tip the balance on screen.
+    // "All paid back" does; so is the month's savings share. Someone with a line still saving waits until it is saved: only
+    // saved rows can be cleared, and half of what is between you is not to be.
     function settleAllKeys() {
-      const saved = owedLines(state), owe = saved.concat(owedGroupsNow()).filter(g => g.side === 'owe').map(g => g.key);
-      return saved.map(g => g.key).filter(k => !owe.includes(k));
+      const saving = state.checking.filter(r => r.need && r.pending).map(r => owedPerson(r.desc).key);
+      return owedLines(state).filter(g => g.side !== 'owe' && !saving.includes(g.key)).map(g => g.key);
     }
     // Shown on the Still owed list only (it acts on that list), and only for two people or more: with one, their own
     // "All paid back" (or the item's tick) does the same job.
@@ -3450,7 +3450,7 @@ window.addEventListener('storage', e => {
     // Items still saving have no real row yet, so they are left as they are (they stay in the list as "saving…").
     function handleSettleAll() {
       const keys = settleAllKeys();
-      settleOwed(state.checking.filter(r => r.need && !r.pending && keys.includes(owedPerson(r.desc).key)));
+      settleOwed(state.checking.filter(r => r.need && keys.includes(owedPerson(r.desc).key)));
     }
 
     function settleOwed(items) {
@@ -3663,7 +3663,7 @@ window.addEventListener('storage', e => {
       return /^(\d+\.?\d*|\.\d+)$/.test(t) ? +Number(t).toFixed(2) : NaN;
     }
     // A saved figure as it goes into an amount box: no sign, always with its pence ("14.20"); nothing for none.
-    function boxAmount(n) { const v = Math.abs(Number(n) || 0); return v ? v.toFixed(2) : ''; }
+    function boxAmount(n) { const v = Math.abs(Number(n) || 0).toFixed(2); return v === '0.00' ? '' : v; }
     function amountIn(id) { return parseAmount(document.getElementById(id).value); }
     // An amount box that must hold a real amount: its value, or null after saying what is wrong (`needed`: 0 won't do).
     function checkedAmount(id, needed) {

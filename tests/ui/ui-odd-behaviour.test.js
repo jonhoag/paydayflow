@@ -108,17 +108,22 @@ uiSuite(async ({ open, step }) => {
     await ctx.close();
   });
 
-  await step('"Everyone paid" leaves what you owe someone, even while a new share of theirs is still saving', async () => {
-    const { ctx, page } = await open(touch(411, 847));
-    await seedSheet(page, [[91, 'kim Theatre', -30], [92, 'lee Lunch', 7.1], [93, 'robin Lunch', 5]]);
-    // On screen Kim now owes on balance (+10), but only the line you owe her is in the sheet.
-    await page.evaluate(() => { state.checking.push({ row: 98, desc: 'kim Shoes', amount: 40, need: true, pending: true }); renderAll(); });
-    const s = await sendsAndSettles(page, 'settleAllNeeds', () => page.click('#btnSettleAll'));
-    assert.deepStrictEqual([...s.rows].sort(), [92, 93]);
-    await page.evaluate(() => { state.checking = state.checking.filter(r => !/^(lee|robin) /.test(r.desc)); state.checking.push({ row: 99, desc: 'lee Tea', amount: 2, need: true }); renderAll(); });
-    assert.ok(!(await visible(page, '#btnSettleAll')), 'it shows with one person to clear');
-    await ctx.close();
-  });
+  // Half of what is between you must never be cleared: not the line you owe with a new share of theirs still on its way,
+  // and not their line with one you owe still on its way.
+  for (const [saved, saving] of [[-30, 40], [10, -10]]) {
+    await step('"Everyone paid" leaves someone with a line still saving (' + saved + ' saved, ' + saving + ' saving)', async () => {
+      const { ctx, page } = await open(touch(411, 847));
+      await seedSheet(page, [[91, 'kim Theatre', saved], [92, 'lee Lunch', 7.1]]);
+      const adds = rows => page.evaluate(rs => { state.checking.push(...rs); renderAll(); }, rows);
+      await adds([{ row: 98, desc: 'kim Shoes', amount: saving, need: true, pending: true }]);
+      assert.ok(!(await visible(page, '#btnSettleAll')), 'it shows with only Lee to clear');
+      await page.evaluate(() => MOCK.db.checking.push({ row: 93, desc: 'robin Lunch', amount: 5, need: true }));
+      await adds([{ row: 93, desc: 'robin Lunch', amount: 5, need: true }]);
+      const s = await sendsAndSettles(page, 'settleAllNeeds', () => page.click('#btnSettleAll'));
+      assert.deepStrictEqual([...s.rows].sort(), [92, 93]);
+      await ctx.close();
+    });
+  }
 
   await step('"Kim paid…": the list is in the order it clears, before and after an amount is typed', async () => {
     const { ctx, page } = await open(touch(411, 847));
