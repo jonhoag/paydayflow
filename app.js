@@ -3290,10 +3290,12 @@ window.addEventListener('storage', e => {
                   ? SAVING_TAG
                   : `<button type="button" data-action="markPaidBack" data-row="${l.row}" aria-label="Mark ${esc(g.name)} ${esc(onScreen(l.what))} paid back" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
               </div>`).join('')}
-            ${canPayBack(g) && g.lines.some(l => !lineSaving(l)) ? `<div class="pl-11"><button type="button" data-person="${esc(g.key)}" data-action="openOwedPay" aria-label="Record what ${esc(g.name)} paid"
-                      class="${link}">${icon('pound', 'w-3.5 h-3.5')}${esc(g.name)} paid…</button></div>` : ''}
-            ${g.net > 0 ? `<div class="pl-11"><button type="button" data-person="${esc(g.key)}" data-action="shareOwed" aria-label="Send ${esc(g.name)} what they owe"
-                      class="${link}">${icon('share', 'w-3.5 h-3.5')}Send ${esc(g.name)} what they owe</button></div>` : ''}
+            ${g.net > 0 ? `<div class="pl-11 max-[399px]:pl-0 flex flex-wrap gap-x-4">
+              ${canPayBack(g) && g.lines.some(l => !lineSaving(l)) ? `<button type="button" data-person="${esc(g.key)}" data-action="openOwedPay" aria-label="Record what ${esc(g.name)} paid"
+                      class="${link}">${icon('pound', 'w-3.5 h-3.5')}${esc(g.name)} paid…</button>` : ''}
+              <button type="button" data-person="${esc(g.key)}" data-action="shareOwed" aria-label="Send what they owe, ${esc(g.name)}"
+                      class="${link}">${icon('share', 'w-3.5 h-3.5')}Send what they owe</button>
+            </div>` : ''}
           </div>`).join('')}</div>`;
 
       document.getElementById('panel_pending').innerHTML = groups.length ? summary + full

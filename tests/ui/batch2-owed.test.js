@@ -43,6 +43,9 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
   const dbAmelia = page => page.evaluate(() => MOCK.db.checking.filter(r => /^amelia /.test(r.desc)).map(r => [r.row, r.desc, r.amount, r.need]));
   const planFor = (page, amount) => page.evaluate(a => planPayment(owedLines(state).find(g => g.key === 'amelia').lines, a, 'Amelia'), amount);
   const openSheet = async page => { await page.click('button[data-action="openOwedPay"][data-person="amelia"]'); await page.waitForSelector('#owedPayModal:not(.hidden)'); };
+  // Amelia's two links share one line, the second after the first.
+  const linksInRow = page => page.evaluate(() => { const [a, b] = ['openOwedPay', 'shareOwed'].map(x => document.querySelector('.owed-groups button[data-action="' + x + '"][data-person="amelia"]').getBoundingClientRect());
+    return a.width > 0 && a.top === b.top && b.left >= a.right + 8; });
   const type = async (page, v) => { await page.fill('#owedPayAmount', v); };
   const sheet = page => page.evaluate(() => ({
     title: document.getElementById('owedPayTitle').textContent,
@@ -85,7 +88,8 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       { what: 'Waitrose extra', notes: [label(13)], amount: '+£2.50' },
       { what: 'Waitrose', notes: [label(12), '£12.30 left · £20.00 paid'], amount: '+£12.30' },
       { what: 'Cinema', notes: [label(6)], amount: '+£12.50' }], JSON.stringify(view.lines));
-    assert.deepStrictEqual(view.buttons.filter(b => /paid|Send/.test(b)), ['All paid back', 'Amelia paid…', 'Send Amelia what they owe']);
+    assert.deepStrictEqual(view.buttons.filter(b => /paid|Send/.test(b)), ['All paid back', 'Amelia paid…', 'Send what they owe']);
+    assert.ok(await linksInRow(page), 'the two links sit side by side');
   });
 
   await step('Owed: the header adds each person\'s net (yours owed minus what you owe them); a minus-only person adds a "You owe" line and has no paid button', async () => {
@@ -300,6 +304,24 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       }).map(e => e.textContent);
     }));
     assert.deepStrictEqual(multi, [], 'wrapped or clipped: ' + multi);
+    // (at 400 the row gets its indent back; a wider screen must never leave the links less room)
+    let room = 0;
+    for (const width of [344, 380, 399, 400]) {
+      await page.setViewportSize({ width, height: 882 });
+      assert.ok(await linksInRow(page), width + ': the two links sit side by side');
+      const now = await page.evaluate(() => { const r = document.querySelector('.owed-groups button[data-action="shareOwed"]').parentElement; return r.clientWidth - parseFloat(getComputedStyle(r).paddingLeft); });
+      if (width === 344) room = now;
+      assert.ok(now >= room, width + ': less room (' + now + ') than at 344 (' + room + ')');
+      assert.deepStrictEqual(await fits(page, '#panel_pending'), [], width + ': #panel_pending runs off the screen');
+    }
+    await page.setViewportSize(narrow.viewport);
+    // a name too long for one line: the second link drops below the first, clear of it, and nothing runs off
+    const drop = await page.evaluate(() => { const [a, b] = ['openOwedPay', 'shareOwed'].map(x => document.querySelector('.owed-groups button[data-action="' + x + '"][data-person="amelia"]'));
+      a.lastChild.textContent = 'Amelia-Josephine Longname paid…';
+      const [p, q] = [a, b].map(e => e.getBoundingClientRect()); return q.top >= p.bottom && q.left === p.left; });
+    assert.ok(drop, 'a long name puts the second link on its own line');
+    assert.deepStrictEqual(await fits(page, '#panel_pending'), [], 'long name: #panel_pending runs off the screen');
+    await page.evaluate(() => renderAll());
     await shot(page, 'owed-344');
     await openSheet(page);
     await type(page, '20');
