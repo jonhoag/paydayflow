@@ -25,6 +25,7 @@ uiSuite(async ({ browser, errors, watch, open, step, PORT, dropExpectedSyncError
     await page.waitForFunction(() => apiInflight === 0);
     const before = await shownNow(), reads = await sheetReads(page);
     await fail();
+    await page.evaluate(() => { MOCK.nextLatencies = [600]; });   // time to look before the save's reply, on a slow machine too
     await act();
     const changed = await shownNow();
     await page.waitForFunction(n => apiInflight === 0 && MOCK.calls.filter(c => c.action === 'getCachedSheetState').length > n, reads);

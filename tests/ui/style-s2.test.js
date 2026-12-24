@@ -82,6 +82,7 @@ uiSuite(async ({ open, step, browser, watch, PORT }) => {
     await step(`${width}: 44px: Spending selects, fingerprint Remove, Sign out buttons and Send now, split boxes, person chips (28px, clear of each other)`, async () => {
       // Spending: a shop's category box, and the Year period box
       await page.evaluate(() => openSpendModal());
+      await idle();   // (its reply redraws the list)
       await page.click('#spendBody [data-action="toggleSpendCat"]');
       none(await tapProblems(page, '#spendBody select', 1, 44, true));
       await page.evaluate(() => {
@@ -93,7 +94,9 @@ uiSuite(async ({ open, step, browser, watch, PORT }) => {
       none(await tapProblems(page, '#spendBody select', 1, 44, true));
       await page.evaluate(() => { setSpendTab('month'); closeSpendModal(); });
       // Fingerprint: Remove names its device, does not wrap, 44px
-      await page.evaluate(() => { openPasskeyModal(); pkDevices = [{ id: 'd1', label: 'Amelia phone', created: Date.now(), lastUsed: 0 }, { id: 'd2', label: 'Desk', created: Date.now(), lastUsed: 0 }]; renderPasskeyDevices(); });
+      await page.evaluate(() => openPasskeyModal());
+      await idle();   // (the real, empty device list comes back first, or it would replace these)
+      await page.evaluate(() => { pkDevices = [{ id: 'd1', label: 'Amelia phone', created: Date.now(), lastUsed: 0 }, { id: 'd2', label: 'Desk', created: Date.now(), lastUsed: 0 }]; renderPasskeyDevices(); });
       none(await tapProblems(page, '#pkDevices [data-action="removePasskeyDevice"]', 2));
       assert.deepStrictEqual(await page.$$eval('#pkDevices [data-action="removePasskeyDevice"]', bs => bs.map(b => b.getAttribute('aria-label'))), ['Remove Amelia phone', 'Remove Desk']);
       await page.evaluate(() => { pkConfirmId = 'd1'; renderPasskeyDevices(); });
@@ -271,7 +274,9 @@ uiSuite(async ({ open, step, browser, watch, PORT }) => {
 
     if (width === 344) {
       await step('344: the fingerprint buttons keep one line and one height when "Turn off" is armed', async () => {
-        await page.evaluate(() => { lsSet(PASSKEY_ID_KEY, 'dev1'); openPasskeyModal(); pkDevices = [{ id: 'dev1', label: 'Amelia phone', created: Date.now(), lastUsed: 0 }]; renderPasskeyModal(); renderPasskeyDevices(); });
+        await page.evaluate(() => { lsSet(PASSKEY_ID_KEY, 'dev1'); openPasskeyModal(); });
+        await idle();   // (the real, empty device list comes back first)
+        await page.evaluate(() => { pkDevices = [{ id: 'dev1', label: 'Amelia phone', created: Date.now(), lastUsed: 0 }]; renderPasskeyModal(); renderPasskeyDevices(); });
         const read = () => page.evaluate(() => ['pkTestBtn', 'pkOffBtn'].map(id => { const b = document.getElementById(id), r = b.getBoundingClientRect(); return { id, h: Math.round(r.height), text: b.textContent, lines: new Set([...(() => { const g = document.createRange(); g.selectNodeContents(b); return g.getClientRects(); })()].map(x => Math.round(x.top))).size, right: Math.round(r.right) }; }));
         const before = await read();
         await page.evaluate(() => { pkConfirmId = 'dev1'; renderPasskeyModal(); });
