@@ -30,7 +30,7 @@ uiSuite(async ({ open, step }) => {
     needs('monthSelector', K.SELECT_BOX, 'SELECT_BOX');
     for (const id of ['soSendBtn', 'nmSendBtn']) { needs(id, 'bg-amber-500 hover:bg-amber-400 text-slate-950', 'Send now'); assert.ok(!/style=/.test(markup(id).tag), id + ' keeps an inline style'); }
     needs('pkOffBtn', 'bg-rose-500/10 text-rose-700 dark:text-rose-400', 'Turn off');
-    needs('soForgetBtn', 'bg-rose-500/10 text-rose-700 dark:text-rose-400', 'Sign out and forget');
+    for (const id of ['soForgetBtn', 'soEverywhereBtn']) needs(id, 'bg-rose-500/10 text-rose-700 dark:text-rose-400', 'Sign out');
     needs('chkEqualIncludeMe', 'w-5 h-5 accent-emerald-500', 'checkbox');
     assert.ok(markup('chkEqualIncludeMe').tag.includes('type="checkbox"'));
     assert.ok(!/text-emerald-500/.test(markup('chkEqualIncludeMe').tag));
@@ -117,13 +117,13 @@ uiSuite(async ({ open, step }) => {
       await page.evaluate(() => { closeWhoList(); closeAddModal(); });
     });
 
-    await step(`${tag}: pills and grey buttons: All paid back, Details, Undo, Restore; Check it, Test it now, Add, Half, Send again`, async () => {
+    await step(`${tag}: pills and grey buttons: All paid back, Details, Undo; Check it, Test it now, Add, Half, Send again`, async () => {
       await page.evaluate(() => { setView('pending'); });
       await uses('.owed-groups [data-action="handleSettlePerson"]', 'PILL_GO');
       await uses('#btnSettleAll', 'PILL_GO');
       await page.evaluate(() => { setView('budgets'); document.getElementById('paidFold').open = true; });
       await uses('#btnAddBill', 'SECONDARY');
-      // a paid bill's Restore, and a paid-back line's Undo: the quiet pill
+      // a paid bill's Undo, and a paid-back line's: the quiet pill
       await page.evaluate(() => { const b = state.budgets.find(x => !x.pending && Number(x.amount)); window.__paid = [b, b.amount]; b.originalBudget = b.amount; b.amount = 0; renderAll(); document.getElementById('paidFold').open = true; });
       await uses('[data-action="restoreBudget"]', 'PILL_QUIET');
       await page.evaluate(() => { const [b, a] = window.__paid; b.amount = a; renderAll(); setView('pending'); setSplitPanel('settled'); });
@@ -155,7 +155,7 @@ uiSuite(async ({ open, step }) => {
       await page.evaluate(() => { clearTxSearch(); setView('home'); });
     });
 
-    await step(`${tag}: bill rows while saving are dim and say "saving…" instead of Restore`, async () => {
+    await step(`${tag}: bill rows while saving are dim and say "saving…" instead of Undo`, async () => {
       await page.evaluate(() => { state.budgets.push({ row: 98, name: 'Gym', amount: -10, originalBudget: -10, isRecurring: true, pending: true }, { row: 99, name: 'Cable', amount: 0, originalBudget: -20, isRecurring: true, pending: true }); setView('budgets'); renderAll(); document.getElementById('paidFold').open = true; });
       const r = await page.evaluate(() => { const rows = [...document.querySelectorAll('#upcomingBudgetsList > div, #clearedBudgetsList > div')].filter(d => /Gym|Cable/.test(d.textContent));
         return rows.map(d => ({ dim: d.classList.contains('opacity-60'), saving: /saving…/.test(d.textContent), restore: !!d.querySelector('[data-action="restoreBudget"]') })); });

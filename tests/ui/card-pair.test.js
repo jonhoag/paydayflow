@@ -162,9 +162,9 @@ uiSuite(async ({ open, step, dropExpectedSyncErrors, errors }) => {
     await sendsAndSettles(page, 'deleteTransactionRow', tapDelete);
   });
 
-  await step('an ordinary spend keeps its own title and hint', async () => {
+  await step('an ordinary spend keeps its own title, with no hint', async () => {
     await page.evaluate(() => { const r = state.amex.find(x => x.desc !== 'start' && Number(x.amount) < 0 && !x.pending); openEditTxModal('amex', r.row, r.desc, r.amount); });
-    assert.deepStrictEqual(await sheet(), ['Edit spend', 'Change the card, the amount, or money out / in']);
+    assert.deepStrictEqual(await sheet(), ['Edit spend', '']);
     await page.evaluate(() => closeEditTxModal());
   });
 

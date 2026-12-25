@@ -405,9 +405,9 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       assert.strictEqual(await page.inputValue('#inpBudAmt'), '7');
     } finally { await page.evaluate(() => closeBudgetForm()); }
   });
-  await step('bills: Restore of a paid bill with no remembered amount puts the cursor in Amount', async () => {
+  await step('bills: Undo on a paid bill with no remembered amount puts the cursor in Amount', async () => {
     try {
-      // (through Restore itself: opening the bill to look at it brings no keypad (11(g)), Restore asks for the amount)
+      // (through its Undo: opening the bill to look at it brings no keypad (11(g)), Undo asks for the amount)
       await page.evaluate(() => { const b = state.budgets.find(x => !x.pending && Number(x.amount) !== 0); window.__keep = { b, amount: b.amount, originalBudget: b.originalBudget }; Object.assign(b, { amount: 0, originalBudget: 0 }); restoreBudget(b.row); });
       assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'inpBudAmt');
       await page.evaluate(() => { const k = window.__keep; Object.assign(k.b, { amount: k.amount, originalBudget: k.originalBudget }); });
@@ -415,7 +415,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       assert.notStrictEqual(await page.evaluate(() => document.activeElement.id), 'inpBudAmt', 'editing a bill with an amount should not pop the keyboard');
     } finally { await page.evaluate(() => closeBudgetForm()); }
   });
-  await step('bills: Restore of a paid bill with no remembered amount, then Save, un-pays it with the amount typed', async () => {
+  await step('bills: Undo on a paid bill with no remembered amount, then Save, un-pays it with the amount typed', async () => {
     const bill = await page.evaluate(() => {
       const b = state.budgets.find(x => !x.pending && Number(x.amount) !== 0);
       // Paid, with nothing remembered (as on an old sheet), on the page and in the pretend backend alike.
@@ -425,7 +425,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
       return { row: b.row, name: b.name };
     });
     await page.evaluate(r => restoreBudget(r), bill.row);
-    assert.ok(await visible(page, '#budgetModal'), 'Restore should open the form to ask for an amount');
+    assert.ok(await visible(page, '#budgetModal'), 'Undo should open the form to ask for an amount');
     await page.fill('#inpBudAmt', '12.34');
     const saved = await sendsAndSettles(page, 'saveBudgetItem', () => page.click('#budSaveBtn'));
     assert.ok(saved && saved.paid === false && saved.amount === -12.34, 'expected an un-paid save of -12.34: ' + JSON.stringify(saved));

@@ -71,9 +71,9 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     await page.click('#upcomingBudgetsList button[aria-label^="Mark"]');
     await page.waitForFunction(() => state.budgets.some(b => Number(b.amount) === 0 && !b.pending));
     assert.ok(await visible(page, '#paidFold'));
-    assert.strictEqual((await page.textContent('#paidFold summary')).replace(/\s+/g, ' ').replace('▼', '').trim(), 'Paid (1)');
+    assert.strictEqual((await page.textContent('#paidFold summary')).replace(/\s+/g, ' ').trim(), 'Paid (1)');
     await page.evaluate(() => { document.getElementById('paidFold').open = true; });
-    await page.click('#clearedBudgetsList button:has-text("Restore")');
+    await page.click('#clearedBudgetsList button:has-text("Undo")');
     await page.waitForFunction(() => !state.budgets.some(b => Number(b.amount) === 0 || b.pending) && MOCK.calls.every(c => c.end));
     assert.ok(!(await visible(page, '#paidFold')), 'the fold-away should go again at 0');
   });
@@ -127,7 +127,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     await page.click('nav [data-nav="home"]');
   });
 
-  await step('bills: Paid saves the bill as paid, Restore brings it back', async () => {
+  await step('bills: Paid saves the bill as paid, its Undo brings it back', async () => {
     await page.evaluate(() => setView('home'));
     const first = await page.$eval('#upcomingBudgetsList button[aria-label^="Mark"]', b => b.getAttribute('aria-label'));
     const paid = await sendsAndSettles(page, 'updateBudgetRow', () => page.click('#upcomingBudgetsList button[aria-label^="Mark"]'));
@@ -135,8 +135,8 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     const name = first.replace(/^Mark | paid$/g, '');
     assert.ok((await page.textContent('#clearedBudgetsList')).includes(name), 'bill should move to Paid');
     await page.evaluate(() => document.querySelector('#clearedBudgetsList').closest('details').open = true);
-    const restored = await sendsAndSettles(page, 'updateBudgetRow', () => page.click('#clearedBudgetsList button:has-text("Restore")'));
-    assert.ok(restored && restored.newAmount < 0, 'Restore should put the amount back: ' + JSON.stringify(restored));
+    const restored = await sendsAndSettles(page, 'updateBudgetRow', () => page.click('#clearedBudgetsList button:has-text("Undo")'));
+    assert.ok(restored && restored.newAmount < 0, 'Undo should put the amount back: ' + JSON.stringify(restored));
   });
 
   await step('bills: editing a paid bill (a new name) keeps it paid; its form shows the amount it would go back to', async () => {
@@ -178,7 +178,7 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     await page.click(sw2);
     assert.ok((await page.textContent('#whatIfHint')).includes('Money Left with 2 bills off'));
     await page.click(sw2);   // back to one off
-    // A bill left out, then marked Paid: nothing is left out any more, so the badge goes (and Restore brings it back counted).
+    // A bill left out, then marked Paid: nothing is left out any more, so the badge goes (and Undo brings it back counted).
     const sw = await page.$$eval('#upcomingBudgetsList button[role="switch"]', s => s.map(b => [b.dataset.row, b.getAttribute('aria-checked')]));
     const off = Number(sw.find(([, on]) => on === 'false')[0]);
     await sendsAndSettles(page, 'updateBudgetRow', () => page.evaluate(r => markBudgetPaid(r), off));

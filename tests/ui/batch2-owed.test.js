@@ -111,7 +111,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.strictEqual(s0.title, 'Amelia paid');
     assert.ok(s0.hint.startsWith('Ticks off the oldest first.'), s0.hint);
     assert.strictEqual(s0.btn, 'Save as paid back');
-    assert.strictEqual(s0.disabled, true);
+    assert.strictEqual(s0.disabled, false, 'ready before anything is typed');
     assert.strictEqual(s0.still, null);
     await type(page, '20');
     const s = await sheet(page);

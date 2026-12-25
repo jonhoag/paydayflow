@@ -20,7 +20,7 @@ Short names: `idx` = index.html, `app` = app.js. Line numbers are approximate an
 
 ## 2. Colour
 
-Neutrals are Tailwind **slate**. Brand = **emerald**. **Rose** = errors, destructive, and money out only where it is a warning. **Amber** = careful / temporary (What if, waiting to send, the over-£100 question). Nothing else (the stray indigo is in the exceptions).
+Neutrals are Tailwind **slate**. Brand = **emerald**. **Rose** = errors, destructive, and money out only where it is a warning. **Amber** = careful / temporary (What if, waiting to send, the over-£100 question). Nothing else, bar the one-off bill's icon; a monthly bill's is slate (`billKindTone`).
 
 | Job | Light | Dark | Where |
 |---|---|---|---|
@@ -131,12 +131,12 @@ One look everywhere. **Track** (markup): `grid grid-cols-N gap-1 bg-slate-100 da
 
 | Kind | Classes |
 |---|---|
-| **Primary** (one per sheet, in `.sheet-foot`) | `w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition` (+ `disabled:opacity-50`) |
+| **Primary** (one per sheet, in `.sheet-foot`) | `w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition` (+ `disabled:opacity-50`). Ready while the form is empty: tapped too soon it says what is missing. Dimmed only while a line on the sheet already says why, or while it is busy |
 | **Secondary** | grey fill (11(c)), `SECONDARY` = `bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold` + the size classes (`min-h-[44px] px-4 rounded-xl text-xs` or `text-sm`): Check it, Cancel, Test it now, ＋ Add bill, Change amounts. On an inset panel (`bg-slate-50 dark:bg-slate-800`), where that fill would vanish, use `SECONDARY_INSET` (`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700`): the Half card button, Send again |
 | **Outline green** (optional extra step in a card) | `w-full min-h-[44px] rounded-xl border border-emerald-500/60 text-emerald-600 dark:text-emerald-400 font-bold text-sm` |
 | **Destructive** (opens a question) | `min-h-[44px] px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-400 font-bold text-xs transition` |
 | **Destructive confirm** (second step only) | `min-h-[44px] flex-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm` |
-| **Pill** (small list action) | `PILL_GO` for a pill that does the thing (All paid back, Everyone paid, the search chip): `hit h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap border border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300`; `PILL_QUIET` for a quiet one (Undo, Restore, Details, Stop): same size, `bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200` |
+| **Pill** (small list action) | `PILL_GO` for a pill that does the thing (All paid back, Everyone paid, the search chip): `hit h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap border border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300`; `PILL_QUIET` for a quiet one (Undo, Details, Stop): same size, `bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200` |
 | **Text link-button** | `h-9 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300` |
 | **Tick** (paid / paid back) | `TICK_BTN`: 32px circle with `hit`, a check icon, `aria-label="Mark X paid"`. Solid green tick circles that only show a choice (Paid from, Owed pay sheet, the new-month checklist) are allowed: they are marks, not buttons |
 | **Show all** | `w-full h-11 text-xs font-semibold text-emerald-600 dark:text-emerald-400` |
@@ -147,7 +147,7 @@ A sheet has **one** solid green button. Destructive is rose tint first, rose sol
 
 ### 5.4 Form fields
 - **Amount first** (what you know at the till): amount box, then words, then card/who. Amount box: `w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-[28px] leading-9 tabular-nums font-bold ... focus:outline-none focus:border-emerald-500`, `type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next|done" placeholder="0.00"`, label "Amount (£)". The Bill form's amount box is the same; Start new month and "Your share" use a smaller `text-sm` box.
-- Text box: same colours, `rounded-xl px-3 py-2 text-sm`. Money box inside an inset panel: `min-h-[44px] rounded-lg ... pl-6`, with a `£` span, **`bg-white dark:bg-slate-900`**.
+- Text box: same colours, `min-h-[44px] rounded-xl px-3 py-2 text-sm`. Money box inside an inset panel: `min-h-[44px] rounded-lg ... pl-6`, with a `£` span, **`bg-white dark:bg-slate-900`**.
 - Always a `<label for>`; a group label is a `<p id>` with `aria-labelledby` on the group.
 - `data-enter="<next box or button id>"`: Enter moves on or presses the button. Last box = `enterkeyhint="done"`.
 - Fill it with `boxAmount(n)`, so a saved figure always shows its pence ("14.20", never "14.2"). **Parse with `parseAmount` / `checkedAmount(id, needed)`**, never `parseFloat`. Money boxes are text with a decimal keypad, never `type=number`.
@@ -186,7 +186,7 @@ One toast on screen. Use `showToast(msg, opts)` only; never draw your own.
 - Position `bottom-24 lg:bottom-6`, `z-[100000]`, `max-w-sm w-[90%]`; message `flex-1 text-left`, action button `h-9 px-2.5` with `hit`.
 
 ### 5.8 Empty, loading, saving, notes
-- **Empty list:** `emptyRow(text, pad)`: centred `text-xs text-slate-500` with a green check ("All clear"). Loading: same row, "Loading…". No match: `<p class="py-3 text-sm text-slate-500 dark:text-slate-400 text-center">`.
+- **Empty list:** `emptyRow(text, pad)`: centred `text-xs text-slate-500` with a green check, for a list that is all done ("All clear"). Never had anything in it, or nothing yet: `quietRow(text)`, plain words, no check ("No bills yet"). Loading: same row, "Loading…". No match: `<p class="py-3 text-sm text-slate-500 dark:text-slate-400 text-center">`.
 - **Saving tag:** `SAVING_TAG` ("saving…", lower case, `text-xs text-slate-500`) where the row's buttons will be; the row is `opacity-60` and not tappable. Never a spinner.
 - **Info note in a sheet:** `px-1 text-xs font-medium text-slate-700 dark:text-slate-200 leading-snug`. Hint under a field: `mt-1 px-1 text-xs text-slate-500 dark:text-slate-400 leading-snug`. A "can't do this now" line replaces the button area: not an error, not red.
 - **Waiting banner** (amber, one action): `rounded-xl px-3 py-2.5 text-xs flex items-center gap-3` + `CAREFUL`; its one button (Send now) is solid amber `bg-amber-500 hover:bg-amber-400 text-slate-950`.
@@ -237,7 +237,7 @@ One toast on screen. Use `showToast(msg, opts)` only; never draw your own.
 
 Where most of the app already agrees, this is the default. Do it in new code even where an old screen differs; the differences are in "Known exceptions".
 
-1. **Sheet spacing:** dialog `p-5 space-y-3.5` (most sheets use it). Field groups `space-y-2.5`, label to box `mb-1`, error `mt-1`.
+1. **Sheet spacing:** dialog `p-5 space-y-3.5`, every sheet. Field groups `space-y-2.5`, label to box `mb-1`, error `mt-1`.
 2. **Track gap:** `gap-1` for every pick-one track.
 3. **44px:** `min-h-[44px]` (not `h-11`, not `py-2.5`), or `hit`. Pills `h-8`, ticks `w-8 h-8` and links `h-9` keep their size but must have `hit`.
 4. **Toast:** always pass `kind` (`'info'` or `'error'`); see 5.7.
@@ -258,14 +258,8 @@ Where most of the app already agrees, this is the default. Do it in new code eve
 
 Line numbers approximate.
 
-- Delete ask title `text-base` (idx ~1005) instead of `text-sm`.
-- Sheet spacing `space-y-3` (Spending ~531, Who's list ~1017) or `space-y-4` (Passkey ~553, Sign out ~575, Not sent ~603).
-- `gap-1.5` tracks: Money out/in (~623), ~896, ~1066, ~1076.
-- Close buttons without the dark hover (12 of them, e.g. ~619) and `owedPayModal` close (~857).
-- Indigo bill-kind icon (`text-indigo-400`, app ~2708, ~5175).
 - Raw hex: sync button, `.sidebar` dark `#1E2631` (idx ~34). The sign-in lock screen is always dark on purpose and keeps its inline colours (not an exception to fix).
 - Start new month: pay box `text-emerald-500`.
-- `#soEverywhereBtn` is a rose outline button, a fourth destructive look.
 - `#passkeyModal` has no backdrop close (no inputs; fine, but not listed in 5.1).
 - Sub-44px targets: close button 40px (relies on `.hit`); person chips in `renderPersonChips` have only `hit-28` (28px), because the Split equally button sits just above them; `hit-28` is for that row only.
 - Hard-coded picked classes in idx (`dir_*`, Spending tabs) repeat `PICKED`; a test keeps them honest.

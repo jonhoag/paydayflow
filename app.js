@@ -62,7 +62,6 @@ const ICON_PATHS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  minus: '<path d="M5 12h14"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>',
   calendar_plus: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/>',
@@ -715,7 +714,7 @@ const SECONDARY = 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate
 const SECONDARY_INSET = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-bold';   // a secondary button's fill (11(c)); size classes go beside it
 const PILL = 'hit h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap';
 const PILL_GO = PILL + ' border border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950';   // a pill that does the thing (All paid back, a filter chip)
-const PILL_QUIET = PILL + ' bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200';   // a pill that is only an option (Undo, Restore, Details, Stop)
+const PILL_QUIET = PILL + ' bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200';   // a pill that is only an option (Undo, Details, Stop)
 // A drop-down list, the look of the month box in the header. Wrap it in `relative` with SELECT_ARROW beside it.
 const SELECT_BOX = 'appearance-none bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold rounded-xl pl-3 pr-7 py-2 min-h-[44px] border border-slate-200 dark:border-slate-700 truncate focus:outline-none focus:border-emerald-500 cursor-pointer';
 const SELECT_ARROW = '<span class="pointer-events-none absolute right-2.5 text-slate-500 dark:text-slate-400 text-xs" aria-hidden="true">▼</span>';
@@ -750,7 +749,7 @@ function renderPasskeyDevices() {
       <div class="py-2 flex items-center justify-between gap-2 text-xs">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0"><span class="font-medium text-slate-800 dark:text-slate-100 truncate min-w-0">${esc(d.label)}</span>${d.id === mine ? '<span class="text-xs px-1.5 py-0.5 rounded-full border border-transparent whitespace-nowrap bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">this device</span>' : ''}${d.pending ? `<span class="text-xs px-1.5 py-0.5 rounded-full whitespace-nowrap ${PENDING_LOOK}">waiting for approval</span>` : ''}</div>
-          <div class="text-xs text-slate-500 dark:text-slate-400">Added ${esc(new Date(d.created).toLocaleDateString('en-GB'))}${d.lastUsed ? ' · last used ' + esc(relTime(new Date(d.lastUsed).getTime())) : ''}</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400">Added ${esc(dayLabel(new Date(d.created).getTime(), null, true))}${d.lastUsed ? ' · last used ' + esc(relTime(new Date(d.lastUsed).getTime())) : ''}</div>
         </div>
         <button type="button" data-id="${esc(d.id)}" data-action="removePasskeyDevice" aria-label="${pkConfirmId === d.id ? 'Tap again to remove' : 'Remove'} ${esc(d.label)}" class="hit h-10 shrink-0 whitespace-nowrap px-3 rounded-lg text-xs font-semibold ${pkConfirmId === d.id ? ARMED : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${pkConfirmId === d.id ? 'Tap again' : 'Remove'}</button>
       </div>`).join('') : '<div class="py-3 text-xs text-slate-500 dark:text-slate-400">No devices yet.</div>';
@@ -944,7 +943,7 @@ function renderSignOutModal() {
   // Each button: its words and look, and the "tap again" words with the one ARMED look (the markup holds the unarmed class copy).
   [['soBtn', 'keep', 'Sign out', 'Tap again to sign out anyway', 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'],
     ['soForgetBtn', 'forget', 'Sign out and forget this device', 'Tap again to sign out anyway', 'bg-rose-500/10 text-rose-700 dark:text-rose-400'],
-    ['soEverywhereBtn', 'everywhere', 'Sign out everywhere', 'Tap again to sign out everywhere', 'border border-rose-500/40 text-rose-700 dark:text-rose-400']].forEach(([id, key, words, armedWords, look]) => {
+    ['soEverywhereBtn', 'everywhere', 'Sign out everywhere', 'Tap again to sign out everywhere', 'bg-rose-500/10 text-rose-700 dark:text-rose-400']].forEach(([id, key, words, armedWords, look]) => {
     const b = document.getElementById(id);
     b.textContent = soArmed === key ? armedWords : words;
     b.className = 'w-full min-h-[44px] rounded-xl text-sm font-bold disabled:opacity-50 ' + (soArmed === key ? ARMED : look);
@@ -2089,7 +2088,7 @@ window.addEventListener('storage', e => {
     // By category over the period, each with its share of the whole; tap one to see it in the chart.
     function yearCatsHtml(rows, totals) {
       const all = totals.reduce((a, x) => a + Math.max(0, x.v), 0);
-      return '<div><div class="flex items-center justify-between gap-2"><div class="text-sm font-semibold ' + MUTED + '">By category</div><div class="text-xs ' + MUTED + '">tap one to see it in the chart</div></div><div class="divide-y divide-slate-100 dark:divide-slate-800/70">'
+      return '<div><div class="flex items-center justify-between gap-2"><div class="text-sm font-semibold ' + MUTED + '">By category</div><div class="text-xs ' + MUTED + '">Tap one to see it in the chart</div></div><div class="divide-y divide-slate-100 dark:divide-slate-800/70">'
         + totals.map(x => {
           const on = yearPickCat === x.c, pct = all > 0 ? Math.round(Math.max(0, x.v) / all * 100) : 0;
           return '<button type="button" data-action="pickYearCat" data-cat="' + esc(x.c) + '" aria-pressed="' + on + '" class="w-full text-left py-2.5 flex items-center gap-3' + (on ? ' bg-emerald-500/10 rounded-xl px-2 -mx-2' : '') + '">'
@@ -2391,8 +2390,8 @@ window.addEventListener('storage', e => {
       const b = state.budgets.find(x => x.row === row && !x.pending);
       if (b) openBudgetForm(b.row, b.name, b.amount, b.isRecurring, isPaidBill(b) ? b.originalBudget : 0);
     }
-    // Paid: shown as 0, with the amount it goes back to on Restore remembered (originalBudget). A 0 with nothing
-    // remembered is not paid: Restore then asks for an amount.
+    // Paid: shown as 0, with the amount it goes back to on Undo remembered (originalBudget). A 0 with nothing
+    // remembered is not paid: Undo then asks for an amount.
     function isPaidBill(b) {
       return Number(b.amount) === 0 && Number(b.originalBudget || 0) !== 0;
     }
@@ -2780,6 +2779,10 @@ window.addEventListener('storage', e => {
       return n < 0 ? fmtGBP(-n) + ' to pay' : '+' + fmtGBP(n) + ' to come in';
     }
 
+    // The little icon that says a bill's kind, and its colour (Bills and Start new month): monthly grey, one-off amber.
+    const billKindIcon = (b, cls) => icon(b.isRecurring ? 'repeat' : 'sparkle', cls);
+    const billKindTone = b => b.isRecurring ? 'text-slate-500 dark:text-slate-400' : 'text-amber-600 dark:text-amber-400';
+
     function renderBudgets() {
       renderBudFilterUi();
       const allUpcoming = state.budgets.filter(b => Number(b.amount) !== 0);
@@ -2789,10 +2792,11 @@ window.addEventListener('storage', e => {
         return true;
       });
       const cleared = state.budgets.filter(b => Number(b.amount) === 0);
-      const totalCount = state.budgets.length;
+      const totalCount = state.budgets.length, noBills = !state.loading && !totalCount;
       const pct = totalCount ? Math.round((cleared.length / totalCount) * 100) : 0;
 
       document.getElementById('budLeftVal').textContent = state.loading ? 'Loading…' : billsLeftText(sheetFigures(state, skippedBudgetRows).budgetRem);
+      document.getElementById('budProgress').classList.toggle('hidden', noBills);   // (no bills: "0 of 0 paid" says nothing)
       document.getElementById('budClearedCount').textContent = state.loading ? '' : `${cleared.length} of ${totalCount} paid`;
       document.getElementById('budProgressBar').style.width = `${pct}%`;
       document.getElementById('clearedBudCount').textContent = cleared.length;
@@ -2800,15 +2804,13 @@ window.addEventListener('storage', e => {
 
       // Tap a bill's name to edit it (Delete lives inside the edit form, with Undo, so it can't be hit by accident).
       // On the left, the bill's kind (monthly or one-off); in What if mode, a switch that counts it in Money Left or not,
-      // with that icon in its knob. The round Paid tick is the only button on the right (none in What if: the switch is the control).
-      const kindIcon = (b, cls) => icon(b.isRecurring ? 'repeat' : 'sparkle', cls);
-      const kindTone = b => b.isRecurring ? 'text-indigo-400' : 'text-amber-600 dark:text-amber-400';
+      // with that icon in its knob (white in dark mode too, so the icon keeps its light-mode colour there). The round Paid tick is the only button on the right (none in What if: the switch is the control).
       const lead = (b, isSkipped) => !whatIfMode || b.pending
-        ? `<span class="w-10 h-10 -ml-2 shrink-0 inline-flex items-center justify-center ${kindTone(b)}" aria-hidden="true">${kindIcon(b, 'w-4 h-4')}</span>`
+        ? `<span class="w-10 h-10 -ml-2 shrink-0 inline-flex items-center justify-center ${billKindTone(b)}" aria-hidden="true">${billKindIcon(b, 'w-4 h-4')}</span>`
         : `<button type="button" data-action="toggleWhatIf" data-row="${b.row}" role="switch" aria-checked="${!isSkipped}" aria-label="Count ${esc(onScreen(b.name))} in Money Left"
                    class="hit w-9 h-10 -ml-1 shrink-0 inline-flex items-center justify-end">
              <span class="w-8 h-5 rounded-full p-0.5 flex items-center transition-colors ${isSkipped ? 'bg-slate-300 dark:bg-slate-700' : 'bg-emerald-500 justify-end'}">
-               <span class="w-4 h-4 rounded-full bg-white inline-flex items-center justify-center ${isSkipped ? 'text-slate-400' : kindTone(b)}">${kindIcon(b, 'w-2.5 h-2.5')}</span>
+               <span class="w-4 h-4 rounded-full bg-white inline-flex items-center justify-center ${isSkipped ? 'text-slate-400' : b.isRecurring ? 'text-slate-600' : 'text-amber-600'}">${billKindIcon(b, 'w-2.5 h-2.5')}</span>
              </span>
            </button>`;
       // The figure a row button says aloud (7.8): what it is now, or for a paid bill what it was; none if there is none.
@@ -2833,7 +2835,7 @@ window.addEventListener('storage', e => {
           </div>
         `;
       }).join('') + (billsTab ? '' : showMoreBtn('bills', upcoming.length, BILLS_PREVIEW))
-        : allUpcoming.length ? quietRow('No bills match') : emptyRow('All clear', 'py-3');
+        : allUpcoming.length ? quietRow('No bills match') : noBills ? quietRow('No bills yet') : emptyRow('All clear', 'py-3');
 
       document.getElementById('clearedBudgetsList').innerHTML = cleared.map(b => `
         <div class="py-1 flex items-center justify-between gap-2 text-sm text-slate-500 dark:text-slate-400${b.pending ? ' opacity-60' : ''}">
@@ -2843,7 +2845,7 @@ window.addEventListener('storage', e => {
             ${b.originalBudget ? `<span class="tabular-nums text-xs shrink-0">(${fmtGBP(b.originalBudget)})</span>` : ''}
           </div>
           ${b.pending ? SAVING_TAG : `<button type="button" data-action="restoreBudget" data-row="${b.row}"
-                  class="${PILL_QUIET} inline-flex items-center gap-1 shrink-0">Restore</button>`}
+                  class="${PILL_QUIET} inline-flex items-center gap-1 shrink-0">Undo</button>`}
         </div>
       `).join('');
     }
@@ -2852,10 +2854,10 @@ window.addEventListener('storage', e => {
     // the screen holds by the time you tap (the figures can refresh while the form is open).
     let budFormExpect = null;
     // A paid bill being edited (shown as 0, with its amount remembered): it is saved as still paid, so renaming it or
-    // changing its monthly setting doesn't un-pay it. Restore is what un-pays a bill.
+    // changing its monthly setting doesn't un-pay it. Undo on its row (restoreBudget) is what un-pays a bill.
     let budFormPaid = false;
     // The bill form is the sheet #budgetModal: "Add bill" or "Edit <name>" with Delete. The cursor goes to Amount when
-    // it is empty (Add, or Restore of a paid bill whose amount wasn't remembered), like Add spend. A paid bill
+    // it is empty (Add, or Undo on a paid bill whose amount wasn't remembered), like Add spend. A paid bill
     // (isPaidBill) is opened with `restoreAmount`, the amount it would go back to, which the form shows.
     // Before any form that saves to the sheet: with no month known yet (the first open on a new device, before the first
     // read) a save would have no sheet to go to.
@@ -2976,7 +2978,7 @@ window.addEventListener('storage', e => {
       applyStateIfViewing(month));
     }
 
-    // Paid sets a bill to 0 and remembers its amount (originalBudget); Restore puts that amount back. A paid bill
+    // Paid sets a bill to 0 and remembers its amount (originalBudget); Undo on its row puts that amount back. A paid bill
     // with no remembered amount opens its form instead, to ask for one rather than guess.
     function markBudgetPaid(row) {
       skippedBudgetRows.delete(row);   // a paid bill has nothing left to leave out (and comes back counted if restored)
@@ -3018,7 +3020,7 @@ window.addEventListener('storage', e => {
       showToast('Tick ' + bill.name + ' paid?', { kind: 'info', cut: [5, 5 + bill.name.length], actionLabel: 'Tick', actionIcon: 'check', duration: 9000, keep: true,
         onAction: () => tickOfferedBill(month, bill.row, bill.name) });
     }
-    // The bill's own tick (markBudgetPaid), if it is still that bill and still to pay; Undo puts it back as Restore does.
+    // The bill's own tick (markBudgetPaid), if it is still that bill and still to pay; Undo puts it back as the Undo on a paid bill's row does.
     function tickOfferedBill(month, row, name) {
       const item = findBudget(row);
       if (month !== activeMonth || whatIfMode || !isTickableBill(item) || item.name !== name) return;
@@ -3392,7 +3394,7 @@ window.addEventListener('storage', e => {
       }
       const btn = document.getElementById('btnOwedPay');
       btn.textContent = plan && plan.ok ? 'Save ' + fmtGBP(typed) + ' as paid back' : 'Save as paid back';
-      btn.disabled = !(plan && plan.ok);
+      btn.disabled = has && !(plan && plan.ok);   // dimmed only while the sheet says why; tapped with nothing typed, it asks for an amount
     }
 
     // The same rows changed on screen at once (forward, or the Undo's reversal): found by row and what they held, never by position.
@@ -4774,8 +4776,10 @@ window.addEventListener('storage', e => {
       editPair = item ? cardPaymentPair(state, { ...item, acct }) : null;
       const payment = CARD_PAYMENT.test(spendKey(desc));
       document.getElementById('editTxTitle').textContent = payment ? 'Edit card payment' : 'Edit spend';
-      document.getElementById('editTxHint').textContent = editPair ? 'The amount and Delete change both sides'
-        : payment ? "Can't find the other side of this payment, so only this side changes" : 'Change the card, the amount, or money out / in';
+      const hint = document.getElementById('editTxHint'), hintText = editPair ? 'The amount and Delete change both sides'
+        : payment ? "Can't find the other side of this payment, so only this side changes" : '';   // (a card payment only)
+      hint.textContent = hintText;
+      hint.classList.toggle('hidden', !hintText);
       syncWhoVisibility();
       setEditTxSign(num >= 0 ? 1 : -1);
       if (editShares) selectSplit(editShares.unknown ? '100_me' : editShares.kind);
@@ -5469,7 +5473,7 @@ window.addEventListener('storage', e => {
               <input type="checkbox" class="ro-bud-chk peer sr-only" value="${b.row}" data-name="${esc(b.name)}" ${on ? 'checked' : ''} data-change="updateRolloverCount" />
               <span class="shrink-0 w-6 h-6 rounded-full border border-emerald-500/40 peer-checked:hidden peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500"></span>
               <span class="shrink-0 w-6 h-6 rounded-full bg-emerald-500 text-slate-950 hidden peer-checked:inline-flex items-center justify-center peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-300">${icon('check', 'w-3.5 h-3.5')}</span>
-              <span class="min-w-0 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">${icon(b.isRecurring ? 'repeat' : 'sparkle', 'w-3.5 h-3.5 shrink-0 ' + (b.isRecurring ? 'text-indigo-400' : 'text-amber-600 dark:text-amber-400'))}<span class="truncate">${esc(onScreen(b.name))}</span></span>
+              <span class="min-w-0 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">${billKindIcon(b, 'w-3.5 h-3.5 shrink-0 ' + billKindTone(b))}<span class="truncate">${esc(onScreen(b.name))}</span></span>
             </div>
             <span class="tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">${fmtGBP(resetAmt)}</span>
           </label>
