@@ -402,12 +402,12 @@ uiSuite(async ({ errors, open, step, dropExpectedSyncErrors }) => {
     const back = await page.evaluate(name => state.budgets.find(y => y.name === name), b.name);
     assert.ok(back && Number(back.amount) === 0 && Number(back.originalBudget) === b.amount, JSON.stringify(back));
   });
-  await step('bills: Restore on a paid bill with no remembered amount asks for the amount instead of guessing', async () => {
+  await step('bills: Undo on a paid bill with no remembered amount asks for the amount instead of guessing', async () => {
     await page.evaluate(() => { MOCK.db.budgets.push({ row: 30, name: 'No amount bill', amount: 0, originalBudget: 0, isRecurring: false }); forceSyncSheet(); });
     await page.waitForFunction(() => apiInflight === 0);   // the read is back and drawn
     await page.evaluate(() => { document.querySelector('#clearedBudgetsList').closest('details').open = true; });
     const before = (await calls(page, 'updateBudgetRow')).length;
-    await page.click('#clearedBudgetsList > div:has-text("No amount bill") button:has-text("Restore")');
+    await page.click('#clearedBudgetsList > div:has-text("No amount bill") button:has-text("Undo")');
     assert.ok(await visible(page, '#budgetModal'), 'the edit form should open');
     assert.strictEqual(await page.inputValue('#inpBudName'), 'No amount bill');
     assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'inpBudAmt', 'the cursor should be in Amount, ready for it');

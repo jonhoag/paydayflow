@@ -50,7 +50,7 @@ uiSuite(async ({ open, step, browser, watch, PORT }) => {
       none(bad);
     });
 
-    await step(`${width}: 44px: Bills names (and the one name that says its figure), Paid fold, Restore; Owed links and Undo; Details; the search box`, async () => {
+    await step(`${width}: 44px: Bills names (and the one name that says its figure), Paid fold and its Undo; Owed links and Undo; Details; the search box`, async () => {
       await page.evaluate(() => {
         state.budgets.push({ row: 99, name: 'Phone', amount: 0, originalBudget: -20, isRecurring: true });
         state.checking.push({ row: 161, acct: 'checking', desc: 'kim Cafe', amount: 5, need: false, clientTs: Date.now() - 5 });

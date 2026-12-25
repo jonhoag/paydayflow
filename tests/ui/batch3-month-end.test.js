@@ -209,10 +209,10 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     await idle(pg);
     const now = await bill('Music sub');
     assert.strictEqual(now.amount, 0);
-    assert.strictEqual(now.original, orig.amount, 'the bill amount must be kept for Restore');
+    assert.strictEqual(now.original, orig.amount, 'the bill amount must be kept for Undo');
   });
 
-  await step('Undo after Tick puts the bill back unpaid (the same request as Restore)', async () => {
+  await step('Undo after Tick puts the bill back unpaid (the same request as Undo on a paid bill)', async () => {
     assert.deepStrictEqual(await toastParts(pg), ['Ticked Music sub paid', 'Undo']);
     const c = await sendsAndSettles(pg, 'updateBudgetRow', () => pg.click('#toastAction'));
     assert.strictEqual(c.newAmount, -12);
