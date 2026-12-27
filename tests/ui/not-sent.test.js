@@ -19,6 +19,8 @@ const captionOf = page => page.evaluate(() => { const n = document.getElementByI
 const cards = page => page.evaluate(() => [...document.querySelectorAll('#nsList > div')].map(c => ({
   shop: c.querySelector('span.font-semibold').textContent, amount: c.querySelector('span.tabular-nums').textContent, line: c.querySelector('p').textContent,
   buttons: [...c.querySelectorAll('button')].map(b => b.textContent.trim()) })));
+// What a screen reader calls each button: which spend it is for, too.
+const spoken = page => page.$$eval('#nsList button', b => b.map(x => x.getAttribute('aria-label')));
 // history.back(), then wait until the page has handled it.
 const back = page => page.evaluate(() => new Promise(r => { addEventListener('popstate', () => setTimeout(r, 0), { once: true }); history.back(); }));
 
@@ -41,6 +43,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
       { shop: 'Corner Cafe', amount: '−£8.40', line: 'Amex · No reply, may already be in your sheet', buttons: ['Send again', 'Remove'] },
       { shop: 'Test Garage', amount: '+£120.00', line: 'Amex · Your sheet turned down this payment', buttons: ['Send again', 'Remove'] }]);
     assert.ok((await page.textContent('#notSentModal')).includes('These are saved on this device only.'));
+    assert.deepStrictEqual(await spoken(page), ['Send again, Corner Cafe', 'Remove Corner Cafe', 'Send again, Test Garage', 'Remove Test Garage']);
   });
 
   await step('the sync button and the caption no longer send spends set aside: only Send again does', async () => {
@@ -85,6 +88,7 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     const labels = () => page.evaluate(() => [...document.querySelectorAll('#nsList [data-action="nsRemove"]')].map(b => [b.textContent.trim(), b.className.includes('bg-rose-600')]));
     await page.click('#nsList > div:nth-child(1) [data-action="nsRemove"]');
     assert.deepStrictEqual(await labels(), [['Tap again', true], ['Remove', false]]);
+    assert.strictEqual((await spoken(page))[1], 'Tap again to remove Corner Cafe');
     assert.deepStrictEqual(await outboxIds(page), ['ns1', 'ns2'], 'one tap removed something');
     await page.click('#nsList > div:nth-child(2) [data-action="nsRemove"]');   // another button: the first goes back
     assert.deepStrictEqual(await labels(), [['Remove', false], ['Tap again', true]]);

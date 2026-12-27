@@ -997,14 +997,15 @@ function notSentReason(x) {
 }
 function notSentCard(x) {
   const p = spendFields(x.payload), gross = Number(p.grossAmount || 0), sending = nsSending.has(x.id), armed = nsArmed === x.id;
+  const name = esc(capFirst(onScreen(spendName(p)))), send = sending ? 'Sending…' : 'Send again';
   const btn = 'flex-1 min-w-0 h-11 rounded-xl text-sm font-bold whitespace-nowrap disabled:opacity-60';
   return '<div class="rounded-xl bg-slate-50 dark:bg-slate-800 p-3">'
-    + '<div class="flex items-center justify-between gap-3"><span class="font-semibold text-sm text-slate-900 dark:text-white truncate">' + esc(capFirst(onScreen(spendName(p)))) + '</span>'
+    + '<div class="flex items-center justify-between gap-3"><span class="font-semibold text-sm text-slate-900 dark:text-white truncate">' + name + '</span>'
     + '<span class="tabular-nums font-semibold text-sm whitespace-nowrap ' + moneyTone(p.isRefund ? gross : -gross) + '">' + fmtSigned(p.isRefund ? gross : -gross) + '</span></div>'
     + '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc((p.iOwe ? 'I owe' : accountCard(p.account).name) + ' · ' + notSentReason(x)) + '</p>'
     + '<div class="flex gap-2 mt-3">'
-    + '<button type="button" data-action="nsSend" data-id="' + esc(x.id) + '" class="' + btn + ' ' + SECONDARY_INSET + '"' + (sending ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send again') + '</button>'
-    + '<button type="button" data-action="nsRemove" data-id="' + esc(x.id) + '" class="' + btn + (armed ? ' ' + ARMED : ' bg-rose-500/10 text-rose-700 dark:text-rose-400') + '"' + (sending ? ' disabled' : '') + '>' + (armed ? 'Tap again' : 'Remove') + '</button>'
+    + '<button type="button" data-action="nsSend" data-id="' + esc(x.id) + '" aria-label="' + send + ', ' + name + '" class="' + btn + ' ' + SECONDARY_INSET + '"' + (sending ? ' disabled' : '') + '>' + send + '</button>'
+    + '<button type="button" data-action="nsRemove" data-id="' + esc(x.id) + '" aria-label="' + (armed ? 'Tap again to remove ' : 'Remove ') + name + '" class="' + btn + (armed ? ' ' + ARMED : ' bg-rose-500/10 text-rose-700 dark:text-rose-400') + '"' + (sending ? ' disabled' : '') + '>' + (armed ? 'Tap again' : 'Remove') + '</button>'
     + '</div></div>';
 }
 function renderNotSent() {
@@ -2844,7 +2845,7 @@ window.addEventListener('storage', e => {
             ${nameBtn(b, '')}
             ${b.originalBudget ? `<span class="tabular-nums text-xs shrink-0">(${fmtGBP(b.originalBudget)})</span>` : ''}
           </div>
-          ${b.pending ? SAVING_TAG : `<button type="button" data-action="restoreBudget" data-row="${b.row}"
+          ${b.pending ? SAVING_TAG : `<button type="button" data-action="restoreBudget" data-row="${b.row}" aria-label="Undo ${esc(onScreen(b.name))} paid"
                   class="${PILL_QUIET} inline-flex items-center gap-1 shrink-0">Undo</button>`}
         </div>
       `).join('');
@@ -3193,6 +3194,9 @@ window.addEventListener('storage', e => {
       return owedLines({ checking: state.checking.map(r => r.pending ? { ...r, pending: false, row: 'p' + n++ } : r) });
     }
     const lineSaving = l => typeof l.row === 'string';
+    // Someone with a line still saving is not cleared by "All paid back" or "Everyone paid" until it is saved: only saved
+    // rows can be cleared, and half of what is between you is not to be.
+    const groupSaving = g => g.lines.some(lineSaving);
     // Only a person who owes you something (never the month's own "savings" share, which is money moved, not paid back by a person).
     const canPayBack = g => g.net > 0 && g.key !== 'savings';
     // ---- "Send them what they owe": a plain message for the phone's own share sheet (copied, on a computer) ----
@@ -3282,7 +3286,7 @@ window.addEventListener('storage', e => {
               <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-900 dark:text-white truncate">${esc(g.name)}</span>
                 <span class="block text-xs text-slate-600 dark:text-slate-300 tabular-nums">${count(g)} · ${g.net <= -0.005
                   ? `<span class="text-rose-600 dark:text-rose-400">you owe ${esc(g.name)} ${esc(fmtGBP(-g.net))}</span>` : fmtSigned(g.net)}</span></span>
-              ${g.lines.length > 1 ? `<button type="button" data-person="${esc(g.key)}" data-action="handleSettlePerson" class="${PILL_GO}">All paid back</button>` : ''}
+              ${g.lines.length > 1 && !groupSaving(g) ? `<button type="button" data-person="${esc(g.key)}" data-action="handleSettlePerson" aria-label="All paid back, ${esc(g.name)}" class="${PILL_GO}">All paid back</button>` : ''}
             </div>
             ${g.lines.map(l => `
               <div class="pl-11 py-1.5 flex items-center gap-2 text-sm">
@@ -3310,7 +3314,7 @@ window.addEventListener('storage', e => {
             <div class="flex items-center gap-2 shrink-0">
               <span class="whitespace-nowrap tabular-nums ${amtTone(r.amount)}">${fmtSigned(r.amount)}</span>
               ${r.pending ? SAVING_TAG
-                : `<button type="button" data-action="undoPaidBack" data-row="${r.row}" class="${PILL_QUIET}">Undo</button>`}
+                : `<button type="button" data-action="undoPaidBack" data-row="${r.row}" aria-label="Undo ${esc(onScreen(displayName(r.desc)))} paid back" class="${PILL_QUIET}">Undo</button>`}
             </div>
           </div>
         `).join('') + '</div>' + (settled.length ? '' : quietRow('Nothing paid back yet')) + showMoreBtn('settled', settled.length, SETTLED_PREVIEW);
@@ -3434,11 +3438,9 @@ window.addEventListener('storage', e => {
 
     // Who "Everyone paid" clears: everyone but the people you owe on balance (Jon, 2026-12-24: what he owes is left alone).
     // Someone who owes you on balance (or is all square) is cleared whole, the odd line you owe them included, as their own
-    // "All paid back" does; so is the month's savings share. Someone with a line still saving waits until it is saved: only
-    // saved rows can be cleared, and half of what is between you is not to be.
+    // "All paid back" does; so is the month's savings share. Someone with a line still saving waits (groupSaving).
     function settleAllKeys() {
-      const saving = state.checking.filter(r => r.need && r.pending).map(r => owedPerson(r.desc).key);
-      return owedLines(state).filter(g => g.side !== 'owe' && !saving.includes(g.key)).map(g => g.key);
+      return owedGroupsNow().filter(g => g.side !== 'owe' && !groupSaving(g)).map(g => g.key);
     }
     // Shown on the Still owed list only (it acts on that list), and only for two people or more: with one, their own
     // "All paid back" (or the item's tick) does the same job.
