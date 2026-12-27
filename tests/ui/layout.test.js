@@ -128,7 +128,7 @@ uiSuite(async ({ open, step }) => {
         bad = bad.concat(await check('.owed-groups button[data-action="handleSettlePerson"]', 3));
         await page.evaluate(() => setView('budgets'));
         await page.evaluate(() => { document.getElementById('paidFold').open = true; });
-        bad = bad.concat(await check('#clearedBudgetsList button:not([aria-label])', 1));
+        bad = bad.concat(await check('#clearedBudgetsList button[data-action="restoreBudget"]', 1));
         await page.evaluate(() => setView('activity'));
         bad = bad.concat(await check('#txFilterBtn', 1));
         await page.click('#txFilterBtn');

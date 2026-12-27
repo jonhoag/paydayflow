@@ -126,6 +126,26 @@ uiSuite(async ({ open, step }) => {
     });
   }
 
+  await step('"All paid back" is not offered while a line of theirs is still saving, and clears them whole once it is saved', async () => {
+    const { ctx, page } = await open(touch(411, 847));
+    await seedSheet(page, [[91, 'kim Taxi', 9.5], [92, 'kim Cinema', 12], [93, 'lee Lunch', 7.1], [94, 'lee Tea', 3]]);
+    const offered = () => page.$$eval('.owed-groups [data-action="handleSettlePerson"]', b => b.map(x => x.dataset.person).sort());
+    assert.deepStrictEqual(await offered(), ['kim', 'lee']);
+    // A real spend split with Kim, its save held up long enough to look.
+    await page.evaluate(() => { MOCK.latency = 3000; openAddModal(); document.getElementById('inpMerchant').value = 'Shoes'; document.getElementById('inpAmount').value = '80'; selectSplit('half'); submitExpense(); });
+    assert.ok(await page.evaluate(() => state.checking.some(r => r.desc === 'kim Shoes' && r.pending)), 'the save came back too soon to look');
+    assert.deepStrictEqual(await offered(), ['lee'], 'Kim can be cleared with a line still saving');
+    await page.evaluate(() => { MOCK.latency = 50; });
+    await page.waitForFunction(() => apiInflight === 0 && state.checking.some(r => r.desc === 'kim Shoes' && !r.pending), null, { timeout: 10000 });
+    assert.deepStrictEqual(await offered(), ['kim', 'lee'], 'it did not come back once saved');
+    const kims = await page.evaluate(() => state.checking.filter(r => r.need && /^kim /.test(r.desc)).map(r => r.row).sort());
+    assert.strictEqual(kims.length, 3);
+    const s = await sendsAndSettles(page, 'settleAllNeeds', () => page.click('.owed-groups [data-action="handleSettlePerson"][data-person="kim"]'));
+    assert.deepStrictEqual([...s.rows].sort(), kims);
+    assert.deepStrictEqual(await stillOwed(page), [['lee Lunch', 'lee Tea'], ['lee Lunch', 'lee Tea']]);
+    await ctx.close();
+  });
+
   await step('"Kim paid…": the list is in the order it clears, before and after an amount is typed', async () => {
     const { ctx, page } = await open(touch(411, 847));
     await page.evaluate(OWED);

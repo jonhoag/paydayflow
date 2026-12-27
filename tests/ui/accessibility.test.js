@@ -54,6 +54,21 @@ uiSuite(async ({ open, step }) => {
       assert.ok(labels.length > 0, 'no Activity rows');
       for (const l of labels) assert.match(l, /^Edit .+, [+−]?£[\d,]+\.\d\d, (Amex|Barclays|Nationwide|Marcus)$/);
     });
+    await step('Undo and "All paid back" say which bill, line or person they are for; an amount in a name is hidden in Pub mode', async () => {
+      await page.evaluate(() => {
+        state.budgets = [{ row: 5, name: 'Rent', amount: 0, originalBudget: -500, isRecurring: true }, { row: 6, name: '£50 cash', amount: 0, originalBudget: -50, isRecurring: false }];
+        state.checking = [{ row: 91, desc: 'kim Taxi', amount: 9.5, need: true }, { row: 92, desc: 'kim Cinema', amount: 12, need: true }, { row: 93, desc: 'lee £20 lunch', amount: 10, need: false }];
+        renderAll();
+      });
+      const labels = action => page.$$eval('[data-action="' + action + '"]', b => b.map(x => x.getAttribute('aria-label')));
+      assert.deepStrictEqual(await labels('restoreBudget'), ['Undo Rent paid', 'Undo £50 cash paid']);
+      assert.deepStrictEqual(await labels('undoPaidBack'), ['Undo Lee £20 lunch paid back']);
+      assert.deepStrictEqual(await labels('handleSettlePerson'), ['All paid back, Kim']);
+      await page.evaluate(() => setPub(true));
+      assert.deepStrictEqual(await labels('restoreBudget'), ['Undo Rent paid', 'Undo £••• cash paid']);
+      assert.deepStrictEqual(await labels('undoPaidBack'), ['Undo Lee £••• lunch paid back']);
+      await page.evaluate(async () => { setPub(false); forceSyncSheet(); while (apiInflight > 0) await new Promise(r => setTimeout(r, 20)); });
+    });
     await step('month picker and Activity search show where the keyboard is', async () => {
       await page.evaluate(() => { if (document.getElementById('txFilterPanel').classList.contains('hidden')) toggleTxFilters(); });
       for (const id of ['monthSelector', 'txSearch']) {
