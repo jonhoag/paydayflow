@@ -1480,9 +1480,11 @@ window.addEventListener('storage', e => {
     // unpaid ones: same words, same amount) was counted there, so it isn't counted again, even once it is paid back
     // here. Anything else is left alone. A row with a save time is matched to its spend by that time instead (the spend
     // saved just above it, see SHARE_TS_BACK in Code.js) and counts only for a card spend, plus or minus; the words are
-    // used for rows with no time or no spend in reach.
-    function paybacksByShop(st, cardShops, prev) {
-      const out = Object.create(null);
+    // used for rows with no time or no spend in reach. `counted` (a Map, if given) notes what this made of a row, for
+    // nationwideMoney: 'card' (it is in the cards' figures, or was in last month's), or a share of a Nationwide row: 'out' of a
+    // spend, 'in' of money that came in.
+    function paybacksByShop(st, cardShops, prev, counted = new Map()) {
+      const out = Object.create(null), onCard = new Set(cardShops);
       const checking = st && st.checking || [];
       // Words without a part-paid marker; shop matching also drops an " extra" / " less" ending (those rows top a payback up or down).
       const keyOf = r => spendKey(partPaid(r.desc).base), shopKey = r => keyOf(r).replace(EXTRA_LESS, '');
@@ -1503,11 +1505,12 @@ window.addEventListener('storage', e => {
         if (!amt || isBankFix(r)) return;   // (a correction is no payback, whatever shop its words might match)
         const key = shopKey(r), less = extraLess(r.desc) === 'less' && isOwedLine(r);
         const ck = keyOf(r) + '|' + amt.toFixed(2);
-        if (carried[ck]) { carried[ck]--; return; }   // owed or paid back since: counted last month either way (a passed-on refund line too)
+        if (carried[ck]) { carried[ck]--; counted.set(r, 'card'); return; }   // owed or paid back since: counted last month either way (a passed-on refund line too)
         const parent = parentSpendOf(timed, { ...r, acct: 'checking' });
         if (parent) {
           // A found parent decides, whatever the words say. Only a card spend's shares count (either sign: a share of
           // a refund passed on is minus).
+          counted.set(r, parent.acct !== 'checking' ? 'card' : Number(parent.amount) > 0 && !refundShopOf(parent.desc) ? 'in' : 'out');
           if (parent.acct !== 'checking') {
             const pk = spendKey(refundShopOf(parent.desc) && Number(parent.amount) > 0 ? refundShopOf(parent.desc) : parent.desc);   // (a passed-on refund reduces its shop's paybacks)
             if (pk !== spendKey(parent.desc)) passed[pk] = (passed[pk] || 0) + amt; else out[pk] = (out[pk] || 0) + amt;
@@ -1516,7 +1519,7 @@ window.addEventListener('storage', e => {
         }
         // No time, or no spend in reach (older rows, times trimmed): the words, as before.
         const whole0 = keyOf(r), passedOn = amt < 0 && !less ? shops.find(sh => refunded.has(sh) && whole0.endsWith(' refund ' + sh)) : '';   // "kim refund tesco" (no time): money passed on from Tesco's refund
-        if (passedOn) { passed[passedOn] = (passed[passedOn] || 0) + amt; return; }
+        if (passedOn) { passed[passedOn] = (passed[passedOn] || 0) + amt; counted.set(r, 'card'); return; }
         if (!(amt > 0 || less)) return;   // a "less" line takes money off a payback
         if (amt > 0 && REFUND_WORDS.test(partPaid(r.desc).base.trim())) return;   // a "Refund <shop>" landing on Nationwide is money back to you, not a payback by someone
         // (a card spend really called "Tesco Extra" has its own share "kim Tesco Extra": a share of a shop is tried before an extra/less line of one)
@@ -1525,6 +1528,7 @@ window.addEventListener('storage', e => {
         const whole = keyOf(r), plain = shops.find(sh => whole.endsWith(' ' + sh)), topped = shops.find(sh => key.endsWith(' ' + sh));
         const shop = plain && topped && key !== whole && topped.length + whole.length - key.length > plain.length ? topped : plain || topped;
         if (shop) out[shop] = (out[shop] || 0) + amt;   // only card shops are ever read back
+        if (shop) counted.set(r, onCard.has(shop) ? 'card' : 'out');
       });
       Object.keys(passed).forEach(k => { out[k] = (out[k] || 0) + Math.max(passed[k], -Math.max(out[k] || 0, 0)); });   // (a passed-on refund takes off at most what was paid back)
       return out;
@@ -1532,7 +1536,8 @@ window.addEventListener('storage', e => {
     // Amex and Barclays spending by category and shop, each with `charged` (as on the card) and `share` (yours: less
     // what was paid back for it, never below £0), and the month's `charged`, `share` and `paidBack`. Pass last month
     // as `prev` when there is one (see paybacksByShop). Categories and shops come largest first by `charged`.
-    function summariseSpend(st, overrides, prev) {
+    // `counted`: see paybacksByShop.
+    function summariseSpend(st, overrides, prev, counted) {
       const cats = {};
       ['amex', 'barclays'].forEach(acct => (st && st[acct] || []).forEach(r => {
         const key0 = spendKey(r.desc);
@@ -1546,7 +1551,7 @@ window.addEventListener('storage', e => {
         m.charged += amt;
         if (!refundOf) m.count++;
       }));
-      const back = paybacksByShop(st, Object.values(cats).flatMap(c => Object.keys(c.merchants)), prev);
+      const back = paybacksByShop(st, Object.values(cats).flatMap(c => Object.keys(c.merchants)), prev, counted);
       const r2 = n => +n.toFixed(2);
       const sum = { charged: 0, share: 0, paidBack: 0 };
       const categories = Object.values(cats).map(c => {
@@ -1562,6 +1567,43 @@ window.addEventListener('storage', e => {
         return { cat: c.cat, charged: r2(cc), share: r2(cs), merchants: merchants.sort((a, b) => b.charged - a.charged) };
       }).sort((a, b) => b.charged - a.charged);
       return { charged: r2(sum.charged), share: r2(sum.share), paidBack: r2(sum.paidBack), categories };
+    }
+    // A month's Nationwide money apart from the cards: `pay`, other money in (`moneyIn`) and what went out (`moneyOut`: the
+    // mortgage, bills and anything else paid from there, bills still to pay included). Yours only, like the cards' share: what
+    // someone (or your savings) paid back for a Nationwide spend comes off what went out, and a part of money in that you
+    // passed on comes off money in. Left out: opening balances, card payments, corrections, your own payday savings
+    // (`toSavings`: a test for those words) and the cards' paybacks. `counted` is what summariseSpend made of the rows (see
+    // paybacksByShop; it goes by the row objects themselves, so both must be given the same `st`).
+    function nationwideMoney(st, counted, toSavings, skipped = new Set()) {
+      const t = { pay: 0, moneyIn: 0, moneyOut: 0 }, checking = st.checking || [];
+      const skip = r => { const key = spendKey(r.desc); return !Number(r.amount) || counted.get(r) === 'card' || SPEND_SKIP.test(key) || (Number(r.amount) < 0 && toSavings.test(key)); };
+      const comesIn = r => Number(r.amount) > 0 && !isOwedLine(r) && !refundShopOf(r.desc) && !counted.has(r);
+      const inWords = checking.filter(r => comesIn(r) && !skip(r) && !isPayRow(r)).map(r => spendKey(r.desc));
+      // "kim Cashback", minus (or its "less" line, plus): a part of money in passed on.
+      const passedOn = r => (Number(r.amount) < 0 || extraLess(r.desc) === 'less') && isOwedLine(r)
+        && inWords.some(w => spendKey(partPaid(r.desc).base).replace(EXTRA_LESS, '').endsWith(' ' + w));
+      checking.filter(r => !skip(r)).forEach(r => {
+        const share = counted.get(r);
+        t[isPayRow(r) ? 'pay' : share ? (share === 'in' ? 'moneyIn' : 'moneyOut') : comesIn(r) || passedOn(r) ? 'moneyIn' : 'moneyOut'] += Number(r.amount);
+      });
+      t.moneyOut = -t.moneyOut;
+      (st.budgets || []).forEach(b => {
+        const amt = Number(b.amount || 0);
+        if (!skipped.has(b.row)) t[amt < 0 ? 'moneyOut' : 'moneyIn'] += Math.abs(amt);
+      });
+      Object.keys(t).forEach(k => { t[k] = +t[k].toFixed(2); });
+      return t;
+    }
+    // The savings moved on payday when this month was started (last month's money): the first of your own savings rows in
+    // Marcus. One made days after the pay went in is this month's own saving instead; so is one with no save time (typed
+    // in the sheet) that isn't the first thing in Marcus, other people's savings aside.
+    const OPENING_DAYS = 3;
+    function openingSavings(st, mySavings) {
+      const rows = (st.marcus || []).filter(r => !isStartRow(r)).sort((a, b) => a.row - b.row);
+      const row = rows.find(r => Number(r.amount) > 0 && mySavings.test(spendKey(r.desc)));
+      const pay = (st.checking || []).find(isPayRow), timed = row && row.clientTs && pay && pay.clientTs;
+      if (!row || (timed ? row.clientTs - pay.clientTs > OPENING_DAYS * 86400000 : rows.slice(0, rows.indexOf(row)).some(r => !(Number(r.amount) > 0 && /\bsavings\b/.test(spendKey(r.desc)))))) return 0;
+      return +Number(row.amount).toFixed(2);
     }
     // Payday is the 30th (the last day in February), or the Friday before when that falls on a weekend.
     function paydayIn(year, month) {
@@ -1718,6 +1760,8 @@ window.addEventListener('storage', e => {
         categories: Object.keys(s.cats).map(cat => ({ cat, charged: s.cats[cat][0], share: s.cats[cat][1], merchants: [] })).sort((a, b) => b.charged - a.charged),
       };
     }
+    // A month's figures as this device has them (the one on screen, its saved copy, or one fetched this session), or null.
+    const monthCopy = m => m === activeMonth ? state : savedMonth(m) || fetchedMonths.get(m) || null;
     // The one way to get a month's card spending: { sum, exact }, or null when there is nothing to show. A month's Mine
     // figure needs the month before it (owed rows carried over were counted there), so it is exact when that month is
     // known (the live month, this device's copy, or one fetched this session) or there is none. The Total figures
@@ -1728,9 +1772,9 @@ window.addEventListener('storage', e => {
     //               month before) may stand in. Never where categories are shown: its category choices are as of when it was sent;
     //   guess:      give the figure even when it is not exact (carried-over rows counted twice), with exact false.
     function spendFor(name, overrides, { ask, field, totalsOnly, guess } = {}) {
-      const copyOf = m => m === activeMonth ? state : savedMonth(m) || fetchedMonths.get(m) || null;
-      const st = copyOf(name), before = monthBefore(name), prev = before && copyOf(before);
-      if (st && (field === 'charged' || !before || prev)) return { sum: summariseSpend(st, overrides, prev), exact: true };
+      const st = monthCopy(name), before = monthBefore(name), prev = before && monthCopy(before);
+      const counted = new Map();   // (see nationwideMoney)
+      if (st && (field === 'charged' || !before || prev)) return { sum: summariseSpend(st, overrides, prev, counted), exact: true, counted };
       const row = totalsOnly && name !== activeMonth && yearRows && yearRows.find(r => r.month === name);
       if (row) return { sum: yearSum(row.summary), exact: true };
       if (ask) askForMonth(st ? before : name);
@@ -1762,18 +1806,25 @@ window.addEventListener('storage', e => {
     // as charged and your share by category, what was paid back, "Saved" (yours: your own savings rows in Marcus, from
     // the config's words, or null without them; total: the raw change in Marcus over the month, interest and money
     // taken out included) and Money Left at the end. `prev` is the month before (see paybacksByShop).
+    // Then the Nationwide figures (see nationwideMoney) and `opened`, the payday savings that belong to the month before
+    // (see openingSavings, savedFor); all null when the config's words aren't known.
     // `cats` is { category: [charged, share] }; yearSum (above) unpacks it: keep the two in step.
-    let MY_SAVINGS = null;
+    let MY_SAVINGS = null, TO_SAVINGS = null;
+    const knowsSavingsWords = () => !!(MY_SAVINGS && TO_SAVINGS);
+    // Your own savings in a month's Marcus: all of it, and the part moved on the payday that started the month.
+    const ownSavings = st => ({ savedMine: MY_SAVINGS ? sumAmounts((st.marcus || []).filter(r => Number(r.amount) > 0 && MY_SAVINGS.test(spendKey(r.desc)))) : null,
+      opened: MY_SAVINGS ? openingSavings(st, MY_SAVINGS) : null });
     function monthSummary(st, prev, overrides) {
-      const sum = summariseSpend(st, overrides, prev);
+      const counted = new Map(), sum = summariseSpend(st, overrides, prev, counted);
       const cats = {};
       sum.categories.forEach(c => { cats[c.cat] = [c.charged, c.share]; });
       const marcus = (st.marcus || []).filter(r => !isStartRow(r));
       return {
         charged: sum.charged, share: sum.share, paidBack: sum.paidBack, cats,
-        savedMine: MY_SAVINGS ? sumAmounts(marcus.filter(r => Number(r.amount) > 0 && MY_SAVINGS.test(spendKey(r.desc)))) : null,
+        ...ownSavings(st),
         savedTotal: sumAmounts(marcus),
         left: sheetFigures(st, new Set()).eomSavingsJ,
+        ...(knowsSavingsWords() ? nationwideMoney(st, counted, TO_SAVINGS) : NO_NATIONWIDE),
       };
     }
     // A month's figures: this device's copy, or (`fresh`, or none here) fetched from the sheet. A fetched month isn't
@@ -1808,6 +1859,8 @@ window.addEventListener('storage', e => {
     const YEAR_CACHE_KEY = 'pf_year';          // the summaries last fetched, so the Year view shows at once (and offline)
     const YEAR_FILL_MAX = 24;                  // at most this many missing months are worked out in one go
     const YEAR_FIGURES = ['charged', 'share', 'paidBack', 'savedMine', 'savedTotal', 'left'];
+    const NO_NATIONWIDE = { pay: null, moneyIn: null, moneyOut: null, opened: null };   // as in a summary made before these were kept (it is made again: see fillYear)
+    const YEAR_NEWER = Object.keys(NO_NATIONWIDE);
     const MUTED = 'text-slate-500 dark:text-slate-400', STRONG = 'text-slate-900 dark:text-white';
     const NARROW_MQ = window.matchMedia('(max-width: 379px)');   // single-letter month names under the bars
     let spendTab = 'month';                    // 'month' or 'year'
@@ -1828,7 +1881,7 @@ window.addEventListener('storage', e => {
     let pubOn = false;
     const PUB_MASK = '£•••';
     // A whole number for a table cell (no £ sign): dots in Pub mode.
-    const fmtWhole = v => pubOn ? '•••' : NUM_WHOLE.format(Math.round(v));
+    const fmtWhole = v => pubOn ? '•••' : NUM_WHOLE.format(Math.round(v) + 0);   // (+ 0: never "-0")
     const fmtGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + (pubOn ? PUB_MASK : '£' + NUM_WHOLE.format(Math.abs(v))); };
     const monthYear = name => monthSortValue(name) ? Math.floor(monthSortValue(name) / 12) : 0;
     // "November 2026" from "November Payday 2026" (or the name as it is).
@@ -1846,6 +1899,7 @@ window.addEventListener('storage', e => {
         else if (typeof v === 'number' && isFinite(v)) out[k] = v;
         else return null;
       }
+      for (const k of YEAR_NEWER) out[k] = typeof s[k] === 'number' && isFinite(s[k]) ? s[k] : null;
       Object.keys(s.cats && typeof s.cats === 'object' ? s.cats : {}).forEach(c => {
         const p = s.cats[c];
         if (SPEND_CATEGORIES.indexOf(c) !== -1 && Array.isArray(p) && p.length === 2 && p.every(v => typeof v === 'number' && isFinite(v))) out.cats[c] = [p[0], p[1]];
@@ -1868,7 +1922,7 @@ window.addEventListener('storage', e => {
     function sameSummary(a, b) {
       if (!a || !b) return false;
       const same = (x, y) => (x === null || y === null) ? x === y : Math.abs(x - y) < 0.005;
-      if (!YEAR_FIGURES.every(k => same(a[k], b[k]))) return false;
+      if (!YEAR_FIGURES.concat(YEAR_NEWER).every(k => same(a[k], b[k]))) return false;
       const ca = a.cats || {}, cb = b.cats || {};
       return [...new Set(Object.keys(ca).concat(Object.keys(cb)))].every(c => ca[c] && cb[c] && same(ca[c][0], cb[c][0]) && same(ca[c][1], cb[c][1]));
     }
@@ -1908,13 +1962,14 @@ window.addEventListener('storage', e => {
         if (spendTab === 'year' && !document.getElementById('spendModal').classList.contains('hidden')) renderSpend();
       });
     }
-    // Finished months the backend has no summary for (from before summaries were kept, or one that didn't arrive):
+    // Finished months the backend has no summary for (from before summaries were kept, or one that didn't arrive), or only
+    // one without the Nationwide figures (which need the config's words to be known):
     // worked out and sent one at a time, oldest first (each lands in the view as it is saved). Once the summaries have
     // been read; tried again when the month list changes (applyServerState), but each month once a session.
     // True if a fill was started. `retry` (opening Year again) also takes months that failed, up to YEAR_RETRIES_MAX more times each.
     function fillYear(retry = false) {
       if (yearFilling || !yearLoaded || !yearRows) return false;
-      const have = new Set(yearRows.map(r => r.month));
+      const have = new Set(yearRows.filter(r => r.summary.pay !== null || !knowsSavingsWords()).map(r => r.month));
       const missing = finishedMonths().filter(m => !have.has(m) && (yearFillTries.get(m) || 0) < (retry ? 1 + YEAR_RETRIES_MAX : 1)).slice(0, YEAR_FILL_MAX).reverse();
       missing.forEach(m => yearFillTries.set(m, (yearFillTries.get(m) || 0) + 1));
       if (!missing.length) return false;
@@ -1931,6 +1986,7 @@ window.addEventListener('storage', e => {
       if (!yearRows || state.loading || yearResent.has(activeMonth) || finishedMonths().indexOf(activeMonth) === -1) return;
       const stored = yearRows.find(r => r.month === activeMonth);
       if (!stored) return;   // a missing one is the Year view's to fill
+      if (!MY_SAVINGS || (stored.summary.pay !== null && !TO_SAVINGS)) return;   // it would lose figures that need the config's words
       const before = monthBefore(activeMonth), prev = before ? savedMonth(before) : null;
       if (before && !prev) return;
       if (sameSummary(monthSummary(state, prev, loadSpendOverrides()), stored.summary)) return;
@@ -1944,6 +2000,28 @@ window.addEventListener('storage', e => {
       const order = finishedMonths().reverse();
       return (yearRows || []).filter(r => order.indexOf(r.month) !== -1).sort((a, b) => order.indexOf(a.month) - order.indexOf(b.month));
     }
+    // What you saved out of a month: your own savings during it, plus what you moved on the payday that ended it, which is
+    // the first thing in the next month's tab. Null when that isn't known (the next month was deleted, say). The month
+    // still going is asked for if this device hasn't it, once (askForMonth), and drawn when it comes; a finished one only
+    // with `ask` (in the Year view fillYear makes its summary).
+    function savedFor(month, { savedMine, opened }, ask) {
+      const next = (state.availableMonths || []).find(m => monthSortValue(m) === monthSortValue(month) + 1);
+      if (!next || savedMine === null || opened === null) return null;
+      const row = next !== activeMonth && (yearRows || []).find(x => x.month === next && x.summary.opened !== null);
+      let moved = row ? row.summary.opened : null;
+      if (!row && MY_SAVINGS && !(next === activeMonth && state.loading)) {   // on screen, or the month still going (it has no summary)
+        const st = monthCopy(next);
+        if (st) moved = openingSavings(st, MY_SAVINGS); else if (ask || finishedMonths().indexOf(next) === -1) askForMonth(next);
+      }
+      return moved === null ? null : +(savedMine - opened + moved).toFixed(2);
+    }
+    // A month in the Year view's three parts (yours); all but the cards null while its Nationwide figures or what was
+    // saved aren't known (part of a bar would look like the whole of it). `kept` is what is not explained by them: money
+    // left in Nationwide, or (minus) money that was already there.
+    function monthParts({ summary: s, saved }) {
+      if (s.pay === null || saved === null) return { saved: null, cards: s.share, bills: null, pay: null, moneyIn: null, kept: 0 };
+      return { saved, cards: s.share, bills: s.moneyOut, pay: s.pay, moneyIn: s.moneyIn, kept: +(s.pay + s.moneyIn - saved - s.share - s.moneyOut).toFixed(2) };
+    }
     // The years to choose from (only when there are months in more than one).
     function yearPeriods(inSheet) {
       const years = [...new Set(inSheet.map(r => monthYear(r.month)).filter(Boolean).map(String))].sort().reverse();
@@ -1955,7 +2033,7 @@ window.addEventListener('storage', e => {
       yearPickCat = yearPickCat === c ? null : c;
       yearPickMonth = null;
       renderSpend();
-      if (yearPickCat) { const ch = document.getElementById('yearChart'); if (ch && ch.scrollIntoView) ch.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+      if (yearPickCat) { const ch = document.getElementById('yearChart'); if (ch && ch.scrollIntoView) ch.scrollIntoView({ block: 'nearest', behavior: scrollMotion() }); }
     }
     function clearYearPick() { yearPickMonth = yearPickCat = null; renderSpend(); }
     function setYearTable(view) { yearTable = view === 'table'; renderSpend(); }
@@ -1963,16 +2041,17 @@ window.addEventListener('storage', e => {
     const yearViewSwitch = () => '<div role="group" aria-label="Show as" class="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit text-xs font-semibold">'
       + [['chart', 'Chart'], ['table', 'Table']].map(([v, t]) => '<button type="button" data-action="setYearTable" data-arg="' + v + '" aria-pressed="' + (yearTable === (v === 'table')) + '" class="' + (yearTable === (v === 'table') ? SEG_ON : SEG_OFF) + '">' + t + '</button>').join('') + '</div>';
 
-    // What stood out, worked out by rules from 3 months on (at most three): a category clearly up or down lately
-    // (spent on in each of the last 3 months), a month far above a category's usual (a trip, say), the best month for
-    // money left, months nothing was saved (yours) or Marcus went down (in all).
+    // What stood out, worked out by rules from 3 months on (at most three, the first that apply): a category clearly up or
+    // down lately (spent on in each of the last 3 months), a month far above a category's usual (a trip, say); then for
+    // yours, the month you saved most, months nothing was saved, and the lowest month on cards; for the total, months
+    // Marcus went down and the best month for money left. "Other" is left out: it is only what has no category yet.
     function yearNotes(rows, mine) {
       if (rows.length < 3) return [];
-      const notes = [];
+      const notes = [], named = SPEND_CATEGORIES.filter(c => c !== 'Other');
       const avg = list => list.length ? list.reduce((a, b) => a + b, 0) / list.length : 0;
-      if (rows.length >= 4) {
+      if (rows.length >= 5) {   // (at least two months to compare with)
         let best = null;
-        SPEND_CATEGORIES.forEach(c => {
+        named.forEach(c => {
           if (!rows.slice(-3).every(r => catAmt(r, c, mine) > 0)) return;
           const late = avg(rows.slice(-3).map(r => catAmt(r, c, mine))), early = avg(rows.slice(0, -3).map(r => catAmt(r, c, mine)));
           const diff = late - early;
@@ -1981,17 +2060,28 @@ window.addEventListener('storage', e => {
         if (best) notes.push([best.c + (best.diff > 0 ? ' is up' : ' is down'), 'Last 3 months ' + fmtGBP0(best.late) + ' a month, against ' + fmtGBP0(best.early) + ' before.']);
       }
       let big = null;
-      SPEND_CATEGORIES.forEach(c => {
-        const list = rows.map(r => catAmt(r, c, mine)), median = list.slice().sort((a, b) => a - b)[Math.floor(list.length / 2)];
-        list.forEach((v, i) => { if (v >= 150 && v >= 3 * Math.max(median, 1) && (!big || v > big.v)) big = { c, v, m: rows[i].month }; });
+      named.forEach(c => {
+        const list = rows.map(r => catAmt(r, c, mine)), median = list.slice().sort((a, b) => a - b)[Math.floor((list.length - 1) / 2)];
+        list.forEach((v, i) => { if (v >= 150 && v >= 3 * Math.max(median, 1) && (!big || v > big.v)) big = { c, v, median, m: rows[i].month }; });
       });
-      if (big) notes.push(['A big month for ' + big.c, monthTitle(big.m) + ': ' + fmtGBP0(big.v) + '.']);
-      const bestLeft = rows.reduce((a, r) => r.summary.left > a.summary.left ? r : a, rows[0]);
-      if (bestLeft.summary.left > 0) notes.push(['Best month: ' + monthLabel(bestLeft.month), fmtGBP0(bestLeft.summary.left) + ' left at payday.']);
-      const key = mine ? 'savedMine' : 'savedTotal';
-      const low = rows.filter(r => r.summary[key] !== null && (mine ? r.summary[key] <= 0 : r.summary[key] < 0));
-      if (low.length && low.length <= 2) notes.push([(mine ? 'Nothing saved in ' : 'Marcus went down in ') + low.map(r => monthLabel(r.month)).join(' and '),
-        low.map(r => monthLabel(r.month) + ' ' + fmtGBP0(r.summary[key])).join(', ') + '.']);
+      if (big) notes.push(['A big month for ' + big.c, monthTitle(big.m) + ': ' + fmtGBP0(big.v) + (big.median >= 1 ? ', against ' + fmtGBP0(big.median) + ' in a usual month.' : '. Most months have little or none.')]);
+      const pick = (list, f, better) => list.reduce((a, r) => better(f(r), f(a)) ? r : a, list[0]);
+      const monthsOf = (list, f) => [list.map(r => monthLabel(r.month)).join(' and '), list.map(r => monthLabel(r.month) + ' ' + fmtGBP0(f(r))).join(', ') + '.'];
+      if (mine) {
+        const known = rows.filter(r => r.saved !== null), savedOf = r => r.saved;
+        if (known.length) {
+          const most = pick(known, savedOf, (a, b) => a > b), v = most.saved, pay = most.summary.pay;
+          if (known.some(r => r.saved < v)) notes.push(['Most saved: ' + monthLabel(most.month), fmtGBP0(v) + (pay > 0 ? ', ' + Math.round(v / pay * 100) + '% of your pay.' : '.')]);
+          const none = known.filter(r => r.saved <= 0);
+          if (none.length && none.length <= 2) { const [names, amounts] = monthsOf(none, savedOf); notes.push(['Nothing saved in ' + names, amounts]); }
+        }
+        const share = r => r.summary.share, low = pick(rows, share, (a, b) => a < b), under = avg(rows.map(share)) - share(low);
+        if (under >= 15) notes.push(['Cards were lowest in ' + monthLabel(low.month), fmtGBP0(share(low)) + ', ' + fmtGBP0(under) + ' under your average.']);
+      } else {
+        const down = rows.filter(r => r.summary.savedTotal < 0), left = r => r.summary.left, best = pick(rows, left, (a, b) => a > b);
+        if (down.length && down.length <= 2) { const [names, amounts] = monthsOf(down, r => r.summary.savedTotal); notes.push(['Marcus went down in ' + names, amounts]); }
+        if (left(best) > 0) notes.push(['Best month: ' + monthLabel(best.month), fmtGBP0(left(best)) + ' left at payday.']);
+      }
       return notes.slice(0, 3);
     }
 
@@ -1999,7 +2089,8 @@ window.addEventListener('storage', e => {
       const mine = k === 'share';
       const inSheet = yearRowsInSheet(), periods = yearPeriods(inSheet);
       if (yearPeriod !== 'last' && periods.indexOf(yearPeriod) === -1) yearPeriod = 'last';   // that year has gone
-      const rows = yearPeriod === 'last' ? inSheet.slice(-12) : inSheet.filter(r => String(monthYear(r.month)) === yearPeriod);
+      const rows = (yearPeriod === 'last' ? inSheet.slice(-12) : inSheet.filter(r => String(monthYear(r.month)) === yearPeriod))
+        .map(r => ({ ...r, saved: savedFor(r.month, r.summary) }));   // worked out once for the whole view
       const n = rows.length, wide = WIDE_SCREEN_MQ.matches;
       if (yearPickMonth && !rows.some(r => r.month === yearPickMonth)) yearPickMonth = null;
       const totals = SPEND_CATEGORIES.map(c => ({ c, v: rows.reduce((a, r) => a + catAmt(r, c, mine), 0), any: rows.some(r => r.summary.cats[c]) }))
@@ -2036,60 +2127,94 @@ window.addEventListener('storage', e => {
       html += yearCatsHtml(rows, totals);
       return html + (wide ? '</div>' : '');
     }
-    // The three figures (spent, saved, left at payday) and what was paid back.
+    // Yours: what you saved (of the months it is known for). The total: three figures (charged, Marcus, left at payday) and what was paid back.
     function yearFiguresHtml(rows, mine) {
-      const n = rows.length, sum = f => rows.reduce((a, r) => a + f(r), 0);
-      const spent = sum(r => r.summary[mine ? 'share' : 'charged']), charged = sum(r => r.summary.charged), paidBack = sum(r => r.summary.paidBack);
-      const key = mine ? 'savedMine' : 'savedTotal', known = rows.filter(r => r.summary[key] !== null);
-      const savedMonths = known.filter(r => r.summary[key] > 0).length;
-      const fig = (label, big, small) => '<div class="min-w-0 px-2.5 first:pl-0 last:pr-0"><div class="text-xs ' + MUTED + ' whitespace-nowrap">' + label + '</div>'
+      const n = rows.length, sum = (list, f) => list.reduce((a, r) => a + f(r), 0);
+      if (mine) {
+        const known = rows.filter(r => r.saved !== null), saved = sum(known, r => r.saved), pay = sum(known, r => r.summary.pay);
+        const small = !known.length ? (yearLoading || yearFilling || state.loading ? 'Getting your months…' : 'Not worked out yet')
+          : fmtGBP0(saved / known.length) + ' a month' + (pay > 0 ? ' · ' + Math.round(saved / pay * 100) + '% of your pay' : '');
+        return bigFigure('You saved', known.length ? fmtGBP0(saved) : '£—', small);
+      }
+      const fig = (label, big, small) => '<div class="min-w-0 px-2"><div class="text-xs ' + MUTED + ' whitespace-nowrap">' + label + '</div>'
         + '<div class="text-lg font-semibold tabular-nums ' + STRONG + ' whitespace-nowrap">' + big + '</div><div class="text-xs ' + MUTED + ' tabular-nums whitespace-nowrap">' + small + '</div></div>';
       return '<div><div class="grid grid-cols-3 divide-x divide-slate-200 dark:divide-slate-700 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-1">'
-        + fig(mine ? 'You spent' : 'Charged', fmtGBP0(spent), fmtGBP0(spent / n) + ' a month')
-        + fig('Saved', known.length ? fmtGBP0(known.reduce((a, r) => a + r.summary[key], 0)) : '—', mine ? savedMonths + (savedMonths === 1 ? ' month' : ' months') : 'Marcus in all')
-        + fig('Left at payday', fmtGBP0(sum(r => r.summary.left) / n), 'on average') + '</div>'
-        + '<div class="mt-1.5 text-xs ' + MUTED + ' tabular-nums">' + (mine ? 'Charged ' + fmtGBP0(charged) + ' · ' + fmtGBP0(paidBack) + ' paid back to you' : 'Includes ' + fmtGBP0(paidBack) + ' others paid back') + '</div></div>';
+        + fig('Charged', fmtGBP0(sum(rows, r => r.summary.charged)), fmtGBP0(sum(rows, r => r.summary.charged) / n) + ' a month')
+        + fig('Saved', fmtGBP0(sum(rows, r => r.summary.savedTotal)), 'Marcus in all')
+        + fig('Left at payday', fmtGBP0(sum(rows, r => r.summary.left) / n), 'on average') + '</div>'
+        + '<div class="mt-1.5 text-xs ' + MUTED + ' tabular-nums">Includes ' + fmtGBP0(sum(rows, r => r.summary.paidBack)) + ' paid back to you</div></div>';
+    }
+    // Yours, with no category picked: each month's money in one bar, split into its three parts, and the figures of the
+    // month picked (the latest until one is) beside it on a wide screen, below it otherwise.
+    function yearMoneyHtml(rows, wide) {
+      const h = wide ? 180 : 146, parts = new Map(rows.map(r => [r, monthParts(r)]));
+      const r = rows.find(x => x.month === yearPickMonth) || rows[rows.length - 1], p = parts.get(r);
+      const up = v => Math.max(0, v || 0), max = Math.max(1, ...[...parts.values()].map(x => up(x.saved) + up(x.cards) + up(x.bills)));
+      const words = v => v === null ? '—' : fmtGBP0(v);
+      const bars = yearBarsHtml(rows, h, x => {
+        const on = x === r, q = parts.get(x);
+        return { on, label: 'saved ' + words(q.saved) + ', cards ' + words(q.cards) + ', mortgage and bills ' + words(q.bills),
+          bar: '<span class="flex flex-col gap-0.5 w-[72%] max-w-[34px] rounded-t-md rounded-b-sm overflow-hidden' + (on ? '' : ' opacity-50') + '">'
+            + ['bills', 'cards', 'saved'].filter(k => up(q[k]) > 0).map(k => '<span class="block ' + MONEY_PARTS[k][1] + '" style="height:' + Math.max(1, Math.round(up(q[k]) / max * (h - 4))) + 'px"></span>').join('') + '</span>' };
+      });
+      const line = (k, label, v) => '<div class="flex items-center justify-between gap-2 py-0.5"><span class="min-w-0 inline-flex items-center gap-1.5">' + (k ? partDot(k) : '') + '<span class="truncate">' + label + '</span></span>'
+        + '<span class="shrink-0 whitespace-nowrap text-sm tabular-nums ' + (k ? 'font-semibold ' : '') + STRONG + '">' + words(v) + '</span></div>';
+      // The payday that ended the month: December's tab runs from 30 November to 30 December, when January's is started.
+      const at = monthSortValue(r.month), payday = paydayIn(Math.floor(at / 12), at % 12).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const rule = '<div class="my-1 border-t border-slate-200 dark:border-slate-700"></div>';
+      const card = '<div class="' + (wide ? '' : 'mt-2.5 ') + 'bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs ' + MUTED + '" id="yearMonthCard"><div class="text-sm font-semibold ' + STRONG + '">' + esc(monthTitle(r.month)) + '</div>'
+        + line('', 'Pay', p.pay) + line('', 'Other money in', p.moneyIn) + (p.kept <= -1 ? line('', 'Already in Nationwide', -p.kept) : '') + rule
+        + line('saved', p.saved === null || r.summary.savedMine - r.summary.opened > 0 ? 'Saved' : 'Saved on payday, ' + payday, p.saved) + line('cards', 'Cards, your share', p.cards) + line('bills', 'Mortgage and bills', p.bills)
+        + (p.kept >= 1 ? line('', 'Kept in Nationwide', p.kept) : '') + '</div>';
+      return '<div id="yearChart"' + (wide ? ' class="grid grid-cols-2 gap-6 items-end"' : '') + '><div class="min-w-0"><div class="text-sm font-semibold ' + MUTED + '">Where your money went</div>'
+        + '<div class="mt-1.5 mb-2.5 flex items-center gap-3 text-xs ' + MUTED + '">' + ['saved', 'cards', 'bills'].map(k => '<span class="inline-flex items-center gap-1.5 whitespace-nowrap">' + partDot(k) + MONEY_PARTS[k][0] + '</span>').join('') + '</div>'
+        + bars + '</div>' + card + '</div>';
+    }
+    // The row of bars both charts share: a button per month (`draw(row)` gives its { bar, label, on }), then in the first
+    // year a flat slot for each month to come. Single-letter month names on a narrow phone.
+    function yearBarsHtml(rows, h, draw) {
+      const short = t => NARROW_MQ.matches ? t.charAt(0) : t;
+      const first = monthSortValue(rows[0].month), last = monthSortValue(rows[rows.length - 1].month);
+      const slots = yearPeriod === 'last' && last ? Math.max(0, 11 - (last - first)) : 0;   // (from the first month to the last: one deleted between them is no reason for a slot more)
+      const area = '<span class="w-full flex items-end justify-center" style="height:' + h + 'px">';
+      return '<div class="flex items-end gap-0.5">' + rows.map(r => {
+        const { bar, label, on } = draw(r);
+        return '<button type="button" data-action="pickYearMonth" data-arg="' + esc(r.month) + '" aria-pressed="' + on + '" aria-label="' + esc(monthTitle(r.month)) + ' ' + label + '" class="flex-1 min-w-0 flex flex-col items-center gap-1">'
+          + area + bar + '</span><span class="text-[11px] ' + (on ? 'font-semibold ' + STRONG : MUTED) + '">' + esc(short(monthLabel(r.month, true))) + '</span></button>';
+      }).join('') + Array.from({ length: slots }, (_, i) => '<div class="flex-1 min-w-0 flex flex-col items-center gap-1" aria-hidden="true">' + area + '<span class="block w-[72%] max-w-[34px] h-[3px] rounded-sm bg-slate-300 dark:bg-slate-700"></span></span>'
+        + '<span class="text-[11px] ' + MUTED + ' opacity-60">' + short(MONTHS[(last + 1 + i) % 12].slice(0, 3)) + '</span></div>').join('') + '</div>';
     }
     // The chart: one bar per month (a picked category on its own scale; a picked month brighter, with its line below),
     // an average line, and in the first months flat slots for the months to come.
     function yearChartHtml(rows, mine, wide) {
+      if (mine && !yearPickCat) return yearMoneyHtml(rows, wide);
       const n = rows.length, cat = yearPickCat, k = mine ? 'share' : 'charged';
       const amt = r => cat ? catAmt(r, cat, mine) : r.summary[k];
       const max = Math.max(1, ...rows.map(amt)) * 1.08, avg = rows.reduce((a, r) => a + amt(r), 0) / n;
       const h = wide ? 180 : 130;
-      const short = t => NARROW_MQ.matches ? t.charAt(0) : t;
-      const last = monthSortValue(rows[n - 1].month);
-      const slots = yearPeriod === 'last' && n < 12 && last ? 12 - n : 0;
       const clear = cat ? '<button type="button" data-action="clearYearPick" aria-label="Show every category" class="hit ml-2 font-semibold text-emerald-600 dark:text-emerald-400">' + esc(cat) + ' <span aria-hidden="true">✕</span></button>'
         : yearPickMonth ? '<button type="button" data-action="clearYearPick" aria-label="Show no month" class="hit ml-2 font-semibold text-emerald-600 dark:text-emerald-400">' + esc(monthLabel(yearPickMonth, true)) + ' <span aria-hidden="true">✕</span></button>' : '';
-      let html = '<div id="yearChart"><div class="flex items-center justify-between gap-2 mb-2"><div class="text-sm font-semibold ' + MUTED + ' truncate">' + esc(cat ? cat + ', month by month' : (mine ? 'You spent, month by month' : 'Charged, month by month')) + '</div>'
+      let html = '<div id="yearChart"><div class="flex items-center justify-between gap-2 mb-2"><div class="text-sm font-semibold ' + MUTED + ' truncate">' + esc((cat || 'Charged') + ', month by month') + '</div>'
         + '<div class="text-xs ' + MUTED + ' whitespace-nowrap tabular-nums inline-flex items-center"><span class="inline-block w-3.5 border-t border-dashed border-slate-400 mr-1" aria-hidden="true"></span>avg ' + fmtGBP0(avg) + clear + '</div></div>'
-        + '<div class="relative"><div class="flex items-end gap-0.5">';
-      rows.forEach(r => {
-        const v = amt(r), on = yearPickMonth === r.month, dim = yearPickMonth && !on;
-        html += '<button type="button" data-action="pickYearMonth" data-arg="' + esc(r.month) + '" aria-pressed="' + on + '" aria-label="' + esc(monthTitle(r.month)) + ' ' + fmtGBP0(v) + '" class="flex-1 min-w-0 flex flex-col items-center gap-1">'
-          + '<span class="w-full flex items-end justify-center" style="height:' + h + 'px"><span class="block w-[72%] max-w-[34px] rounded-t-md rounded-b-sm bg-emerald-500' + (dim ? ' opacity-30' : '') + '" style="height:' + Math.max(v > 0 ? 2 : 0, Math.round(Math.max(0, v) / max * h)) + 'px"></span></span>'
-          + '<span class="text-[11px] ' + (on ? 'font-semibold ' + STRONG : MUTED) + '">' + esc(short(monthLabel(r.month, true))) + '</span></button>';
-      });
-      for (let i = 1; i <= slots; i++) {
-        html += '<div class="flex-1 min-w-0 flex flex-col items-center gap-1" aria-hidden="true"><span class="w-full flex items-end justify-center" style="height:' + h + 'px"><span class="block w-[72%] max-w-[34px] h-[3px] rounded-sm bg-slate-300 dark:bg-slate-700"></span></span>'
-          + '<span class="text-[11px] ' + MUTED + ' opacity-60">' + short(MONTHS[(last + i) % 12].slice(0, 3)) + '</span></div>';
-      }
-      html += '</div>' + (n >= 2 && avg > 0 ? '<div class="absolute inset-x-0 border-t border-dashed border-slate-400/70 pointer-events-none" style="top:' + Math.round(h - avg / max * h) + 'px"></div>' : '') + '</div>';
+        + '<div class="relative">' + yearBarsHtml(rows, h, r => {
+          const v = amt(r), on = yearPickMonth === r.month, dim = yearPickMonth && !on;
+          return { on, label: fmtGBP0(v), bar: '<span class="block w-[72%] max-w-[34px] rounded-t-md rounded-b-sm bg-emerald-500' + (dim ? ' opacity-30' : '') + '" style="height:' + Math.max(v > 0 ? 2 : 0, Math.round(Math.max(0, v) / max * h)) + 'px"></span>' };
+        });
+      html += (n >= 2 && avg > 0 ? '<div class="absolute inset-x-0 border-t border-dashed border-slate-400/70 pointer-events-none" style="top:' + Math.round(h - avg / max * h) + 'px"></div>' : '') + '</div>';
+      // The total's picked month (yours has its own card, yearMoneyHtml: picking a month lets go of a category).
       const r = yearPickMonth && rows.find(x => x.month === yearPickMonth);
       if (r) {
         const most = Object.keys(r.summary.cats).filter(c => catAmt(r, c, mine) > 0).sort((a, b) => catAmt(r, b, mine) - catAmt(r, a, mine))[0];
-        const sv = r.summary[mine ? 'savedMine' : 'savedTotal'];
         html += '<div class="mt-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs ' + MUTED + '">'
           + '<div class="flex justify-between gap-2"><span class="text-sm font-semibold ' + STRONG + '">' + esc(monthTitle(r.month)) + '</span><span class="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums ' + STRONG + '">' + fmtGBP0(r.summary[k]) + '</span></div>'
-          + '<div class="tabular-nums truncate">Saved ' + (sv === null ? '—' : fmtGBP0(sv)) + ' · left ' + fmtGBP0(r.summary.left) + (most ? ' · most on ' + esc(most) + ' ' + fmtGBP0(catAmt(r, most, mine)) : '') + '</div></div>';
+          + '<div class="tabular-nums truncate">Saved ' + fmtGBP0(r.summary.savedTotal) + ' · left ' + fmtGBP0(r.summary.left) + (most ? ' · most on ' + esc(most) + ' ' + fmtGBP0(catAmt(r, most, mine)) : '') + '</div></div>';
       }
       return html + '</div>';
     }
     // By category over the period, each with its share of the whole; tap one to see it in the chart.
     function yearCatsHtml(rows, totals) {
       const all = totals.reduce((a, x) => a + Math.max(0, x.v), 0);
-      return '<div><div class="flex items-center justify-between gap-2"><div class="text-sm font-semibold ' + MUTED + '">By category</div><div class="text-xs ' + MUTED + '">Tap one to see it in the chart</div></div><div class="divide-y divide-slate-100 dark:divide-slate-800/70">'
+      return '<div><div class="flex items-center justify-between gap-2"><div class="text-sm font-semibold ' + MUTED + '">Cards by category</div><div class="text-xs ' + MUTED + '">Tap one to see it in the chart</div></div><div class="divide-y divide-slate-100 dark:divide-slate-800/70">'
         + totals.map(x => {
           const on = yearPickCat === x.c, pct = all > 0 ? Math.round(Math.max(0, x.v) / all * 100) : 0;
           return '<button type="button" data-action="pickYearCat" data-cat="' + esc(x.c) + '" aria-pressed="' + on + '" class="w-full text-left py-2.5 flex items-center gap-3' + (on ? ' bg-emerald-500/10 rounded-xl px-2 -mx-2' : '') + '">'
@@ -2113,14 +2238,14 @@ window.addEventListener('storage', e => {
       });
       const line = (label, f, noTotal) => {
         const vals = rows.map(f), known = vals.filter(v => v !== null), total = known.reduce((a, b) => a + b, 0);
-        return '<tr class="border-t border-slate-200 dark:border-slate-700"><td class="text-xs font-semibold ' + MUTED + ' pr-2 py-1">' + label + '</td>'
+        return '<tr class="border-t border-slate-200 dark:border-slate-700"><td class="text-xs font-semibold ' + MUTED + ' pr-2 py-1 whitespace-nowrap">' + label + '</td>'
           + vals.map(v => '<td class="' + cell + ' font-semibold ' + STRONG + '">' + (v === null ? '—' : fmtWhole(v)) + '</td>').join('')
           + '<td class="' + cell + ' font-semibold ' + STRONG + '">' + (noTotal || !known.length ? '–' : fmtGBP0(total)) + '</td><td class="' + cell + ' ' + MUTED + '">' + (known.length ? fmtGBP0(total / known.length) : '—') + '</td></tr>';
       };
-      html += line(mine ? 'You spent' : 'Charged', r => r.summary[mine ? 'share' : 'charged'])
-        + line('Paid back to you', r => r.summary.paidBack)
-        + line('Saved', r => r.summary[mine ? 'savedMine' : 'savedTotal'])
-        + line('Left at payday', r => r.summary.left, true);
+      const s = k => r => r.summary[k];
+      html += mine ? line('Cards, your share', s('share')) + line('Mortgage and bills', s('moneyOut')) + line('Saved', r => r.saved)
+          + line('Money in', r => r.summary.pay === null ? null : r.summary.pay + r.summary.moneyIn)
+        : line('Charged', s('charged')) + line('Paid back to you', s('paidBack')) + line('Saved', s('savedTotal')) + line('Left at payday', s('left'), true);
       return html + '</tbody></table></div><p class="text-xs ' + MUTED + '">Shaded: well above that category\'s usual month.</p>';
     }
     // Only a copy that is a list is shown at first; without one the Year view says it is getting your months.
@@ -2130,6 +2255,30 @@ window.addEventListener('storage', e => {
     [NARROW_MQ, WIDE_SCREEN_MQ].forEach(mq => { if (mq.addEventListener) mq.addEventListener('change', () => { if (!document.getElementById('spendModal').classList.contains('hidden')) renderSpend(); }); });
     // A thin bar: this share of the whole, in the one accent colour.
     const shareBar = pct => '<div class="mt-1.5 h-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full rounded-full bg-emerald-500" style="width:' + Math.max(0, Math.min(100, pct)) + '%"></div></div>';
+
+    // The big figure at the top of Spending, with its label and a line under it (as in both views).
+    const bigFigure = (label, big, small) => '<div id="spendHead"><div class="text-sm ' + MUTED + ' truncate">' + label + '</div>'
+      + '<div class="text-3xl font-semibold tracking-tight tabular-nums ' + STRONG + '">' + big + '</div><div class="text-xs ' + MUTED + ' tabular-nums">' + small + '</div></div>';
+    // The three parts of a month's money, in one look everywhere: [words, colour].
+    const MONEY_PARTS = {
+      saved: ['Saved', 'bg-emerald-500'],
+      cards: ['Cards', 'bg-slate-500 dark:bg-slate-400'],
+      bills: ['Mortgage and bills', 'bg-slate-300 dark:bg-slate-600'],
+    };
+    const partDot = k => '<span class="inline-block shrink-0 w-2.5 h-2.5 rounded-sm ' + MONEY_PARTS[k][1] + '" aria-hidden="true"></span>';
+    // This month's money as one bar under the big figure (yours only). The month still going shows what is left so far:
+    // the Home screen's Money Left, What if included. A finished one shows what was saved.
+    function monthStripHtml(cards, counted) {
+      if (state.loading || !knowsSavingsWords()) return '';
+      const going = finishedMonths().indexOf(activeMonth) === -1, off = going ? skippedBudgetRows : new Set();
+      const money = nationwideMoney(state, counted, TO_SAVINGS, off);
+      const saved = going ? null : savedFor(activeMonth, ownSavings(state), true);
+      const parts = [['saved', saved === null ? (going ? 'Left so far' : 'Left') : 'Saved', saved === null ? sheetFigures(state, off).eomSavingsJ : saved], ['cards', 'Cards', cards], ['bills', 'Mortgage and bills', money.moneyOut]];
+      const all = parts.reduce((a, [, , v]) => a + Math.max(0, v), 0);
+      if (!(all > 0)) return '';
+      return '<div id="spendParts"><div class="flex gap-0.5 h-2 rounded-full overflow-hidden" aria-hidden="true">' + parts.filter(([, , v]) => v > 0).map(([k, , v]) => '<span class="' + MONEY_PARTS[k][1] + '" style="width:' + (v / all * 100).toFixed(2) + '%"></span>').join('') + '</div>'
+        + '<div class="mt-2 flex justify-between gap-2">' + parts.map(([k, label, v]) => '<div class="min-w-0"><div class="flex items-center gap-1.5 text-xs whitespace-nowrap ' + MUTED + '">' + partDot(k) + label + '</div><div class="pl-4 text-sm font-semibold tabular-nums ' + STRONG + '">' + fmtGBP0(v) + '</div></div>').join('') + '</div></div>';
+    }
 
     function renderSpend() {
       const overrides = loadSpendOverrides();
@@ -2142,7 +2291,7 @@ window.addEventListener('storage', e => {
         return;
       }
       const prevName = previousMonthName();
-      const sum = spendFor(activeMonth, overrides, { ask: true, guess: true }).sum;   // always shown, as it arrives
+      const { sum, exact, counted } = spendFor(activeMonth, overrides, { ask: true, guess: true });   // always shown, as it arrives
       const prev = prevName && spendFor(prevName, overrides, { ask: true, field: k });   // not shown while it would be too low
       const prevSum = prev && prev.sum;
       const prevLabel = prevName && monthSortValue(prevName) ? monthLabel(prevName, true) : 'last month';
@@ -2151,9 +2300,8 @@ window.addEventListener('storage', e => {
       const opts = sel => ['<option value="">Automatic</option>'].concat(SPEND_CATEGORIES.map(c => '<option value="' + esc(c) + '"' + (c === sel ? ' selected' : '') + '>' + esc(c) + '</option>')).join('');
       const sub = [mine ? 'of ' + fmtGBP(sum.charged) + ' charged' : fmtGBP(sum.paidBack) + ' paid back to you'];
       if (prevSum) sub.push(esc(monthLabel(prevName)) + ': ' + fmtGBP(prevSum[k]));
-      let html = '<div id="spendHead"><div class="text-sm text-slate-500 dark:text-slate-400 truncate">' + (mine ? 'Your spending' : 'Spent on cards') + ' · ' + esc(monthLabel(activeMonth)) + '</div>'
-        + '<div class="text-3xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-white">' + fmtGBP(sum[k]) + '</div>'
-        + '<div class="text-xs text-slate-500 dark:text-slate-400 tabular-nums">' + sub.join(' · ') + '</div></div>';
+      let html = bigFigure((mine ? 'Your spending' : 'Spent on cards') + ' · ' + esc(monthLabel(activeMonth)), fmtGBP(sum[k]), sub.join(' · '));
+      if (mine && exact) html += monthStripHtml(sum.share, counted);
       if (!catRows.length) html += '<p class="text-sm text-slate-500 dark:text-slate-400">No card spending recorded in this month yet.</p>';
       html += '<div class="divide-y divide-slate-100 dark:divide-slate-800/70">';
       catRows.forEach(c => {
@@ -3076,8 +3224,12 @@ window.addEventListener('storage', e => {
       QUICK_SPLIT = names.indexOf(String(cfg.quickSplit || '').trim().toLowerCase()) !== -1 ? String(cfg.quickSplit).trim().toLowerCase() : '';
       SETTLED_PREFIX = new RegExp('^(' + names.concat('savings').map(escRe).join('|') + ')\\b', 'i');
       setSpendWords(cfg.spendWords);
-      const mine = (Array.isArray(cfg.mySavings) ? cfg.mySavings : []).map(spendKey).filter(Boolean);
-      MY_SAVINGS = mine.length ? new RegExp('^(' + mine.map(escRe).join('|') + ')(?=$| )') : null;
+      const startsWithOneOf = list => {   // a test for a row's words (null with none)
+        const words = (Array.isArray(list) ? list : []).map(spendKey).filter(Boolean);
+        return words.length ? new RegExp('^(' + words.map(escRe).join('|') + ')(?=$| )') : null;
+      };
+      MY_SAVINGS = startsWithOneOf(cfg.mySavings);
+      TO_SAVINGS = startsWithOneOf(cfg.toSavings);
       if (remember) lsSet(CONFIG_KEY, configShown);
       renderPersonChips();
       renderQuickSplit();

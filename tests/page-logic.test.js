@@ -10,8 +10,8 @@ const vm = require('vm');
 const assert = require('assert');
 const { step: test, finish } = require('./lib/steps').makeSteps();
 
-const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix', 'activityPaidNote', 'cardPaymentPair'];
-const NEEDS = ['displayName', 'payOrder', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'passedOnWords', 'isFriendNamedShop', 'isOwedLine', 'AMOUNT_HINT', 'CARD_PAYMENT', 'PAY_FROM', 'paymentName', 'accountCard'];
+const UNDER_TEST = ['parseAmount', 'equalShares', 'getNextMonthName', 'failureKind', 'serverError', 'describePasskeyError', 'sheetFigures', 'usableMonth', 'splitPersonKey', 'owedPerson', 'sharesOf', 'monthBefore', 'SPEND_SKIP', 'spendKey', 'isShareOfRefund', 'syncFailure', 'handleSaveError', 'NUM_WHOLE', 'NUM_PENCE', 'fmtGBP', 'fmtGBP0', 'waitForOnlineOr', 'addBudgetOptimistic', 'yearTableHtml', 'dayLabel', 'spendFor', 'spendMonthTotals', 'askForMonth', 'isStartRow', 'isPayRow', 'fmtGBPReal', 'maskMoney', 'owedMessage', 'halfSharePence', 'halfOf', 'partPaid', 'owedLines', 'owedTotals', 'planPayment', 'refundLeft', 'isPassedOn', 'paybacksByShop', 'spendLineKind', 'spendLineKindOf', 'personShareOfSpend', 'billToTick', 'parseSigned', 'bankGap', 'isBankFix', 'activityPaidNote', 'cardPaymentPair', 'nationwideMoney', 'openingSavings'];
+const NEEDS = ['displayName', 'payOrder', 'MONTHS', 'isConnectionError', 'ACCTS', 'MONTH_LISTS', 'sumAmounts', 'fmtWhole', 'SHARE_ROWS_MAX', 'parentSpendOf', 'monthSortValue', 'newestFirst', 'SHEET_READS', 'LATE_LANDING_MS', 'lateReadTimer', 'summariseSpend', 'PAID_MARKER', 'EXTRA_LESS', 'extraLess', 'money2', 'yearSum', 'numberRows', 'monthsAsked', 'fetchedMonths', 'pubOn', 'PUB_MASK', 'billPhrase', 'isTickableBill', 'BANK_FIX_KEY', 'REFUND_WORDS', 'refundShopOf', 'passedOnWords', 'isFriendNamedShop', 'isOwedLine', 'AMOUNT_HINT', 'CARD_PAYMENT', 'PAY_FROM', 'paymentName', 'accountCard', 'monthCopy', 'OPENING_DAYS'];
 
 // The app's scripts (APP_SCRIPTS: net.js, app.js), which share one scope.
 const app = require('../build-sw').APP_SCRIPTS.map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
@@ -40,11 +40,11 @@ vm.runInContext("let activeMonth = 'M1'; function setTimeout(fn, ms) { const t =
 // stand-ins (asked = the months requested from the sheet; reply(i, s) answers the i-th request; token = signed in).
 vm.runInContext("const asked = [], pending = [], savedToDevice = []; const saved = {}; let yearRows = null, token = true; const savedMonth = m => saved[m] || null; const hasValidToken = () => token; const apiCall = (a, p) => { asked.push(p.sheetName); return new Promise(res => pending.push(res)); }; const savePhoneCache = (name) => savedToDevice.push(name); const document = { getElementById: () => ({ classList: { contains: () => true } }) }; const renderSpend = () => {}, renderActSpend = () => {}; const categoryFor = () => 'Other'; this.spendWorld = { asked, pending, saved, savedToDevice, reply(i, s) { pending[i](s); return new Promise(r => setTimeout0(r)); }, setToken(t) { token = t; }, setYear(r) { yearRows = r; }, setLive(name, st) { activeMonth = name; state = { ...st, availableMonths: state.availableMonths }; } };", sandbox);
 vm.runInContext("const MUTED = 'm', STRONG = 's'; const esc = x => String(x); const monthLabel = m => m; const catAmt = (r, c) => r.cats[c];", sandbox);
-vm.runInContext("const ACCOUNT_CARDS = { amex: { name: 'Amex' }, barclays: { name: 'Barclays' }, checking: { name: 'Nationwide' }, marcus: { name: 'Marcus' } }; let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', LATE_LANDING_MS };', sandbox);
+vm.runInContext("const ACCOUNT_CARDS = { amex: { name: 'Amex' }, barclays: { name: 'Barclays' }, checking: { name: 'Nationwide' }, marcus: { name: 'Marcus' } }; let QUICK_SPLIT = 'kim', SETTLED_PREFIX = /^(kim|lee|robin|sam|jo|savings)\\b/i;\n" + NEEDS.concat(UNDER_TEST).map(appPart).join('\n') + '\nthis.api = { ' + UNDER_TEST.join(', ') + ', summariseSpend, LATE_LANDING_MS };', sandbox);
 const { spendFor, spendMonthTotals } = sandbox.api;
 vm.runInContext('this.spendWorld.resetAsked = () => { monthsAsked.clear(); fetchedMonths.clear(); };', sandbox);
 const { NUM_WHOLE, fmtGBP, fmtGBP0, waitForOnlineOr, addBudgetOptimistic, yearTableHtml } = sandbox.api;
-const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, spendLineKindOf, personShareOfSpend, billToTick, parseSigned, bankGap, isBankFix, activityPaidNote, cardPaymentPair } = sandbox.api;
+const { parseAmount, equalShares, getNextMonthName, failureKind, serverError, describePasskeyError, sheetFigures, usableMonth, splitPersonKey, owedPerson, sharesOf, monthBefore, SPEND_SKIP, spendKey, isShareOfRefund, syncFailure, handleSaveError, dayLabel, fmtGBPReal, maskMoney, owedMessage, halfSharePence, halfOf, partPaid, owedLines, owedTotals, planPayment, refundLeft, isPassedOn, paybacksByShop, spendLineKind, spendLineKindOf, personShareOfSpend, billToTick, parseSigned, bankGap, isBankFix, activityPaidNote, cardPaymentPair, nationwideMoney, openingSavings } = sandbox.api;
 
 const same = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);   // arrays made inside the sandbox
 
@@ -703,10 +703,10 @@ const body = { action: 'getCachedSheetState', payload: { sheetName: 'X' } };
 // ---- money formatting: one shared Intl.NumberFormat gives exactly what toLocaleString gave ----
 const oldGBP = val => { const n = Number(val || 0); return (n < 0 ? '−' : '') + '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 const oldGBP0 = n => { const v = Math.round(n); return (v < 0 ? '−' : '') + '£' + Math.abs(v).toLocaleString('en-GB'); };
-const oldWhole = v => Math.round(v).toLocaleString('en-GB');
+const oldWhole = v => (Math.round(v) + 0).toLocaleString('en-GB');   // (+ 0: a few pence out is "0", never "-0")
 // The whole-pound figure yearTableHtml shows for a category in one month: its own table cell, read back from the real function.
 const newWhole = v => {
-  const html = yearTableHtml([{ month: 'X', cats: { Food: v }, summary: { share: 1, charged: 1, paidBack: 1, savedMine: 1, savedTotal: 1, left: 1 } }], [{ c: 'Food', v: 1 }], true);
+  const html = yearTableHtml([{ month: 'X', saved: 1, cats: { Food: v }, summary: { share: 1, charged: 1, paidBack: 1, savedMine: 1, savedTotal: 1, left: 1 } }], [{ c: 'Food', v: 1 }], true);
   return /^<td[^>]*>([^<]*)</.exec(html.split('Food</td>')[1])[1];
 };
 const moneyValues = [0, -0, 0.004, 0.005, -0.005, 0.015, 1.005, 2.675, 1.255, 12.5, -12.5, 0.1 + 0.2, 999.995, 1000, 1234.5, -1234.567, 999999.994, 1234567.891, -98765432.1, 1e15, 1e21, -1e21,
@@ -966,6 +966,57 @@ test('paybacksByShop: a carried marker row that grew this month is not counted t
   const prev = owedMonth([[41, 'kim Waitrose (paid 5.00)', 32.3, 0, true]]);
   same(JSON.parse(JSON.stringify(paybacksByShop(owedMonth([[7, 'kim Waitrose (paid 20.00)', 32.3, 0, true]]), ['waitrose'], prev))), {});
   same(JSON.parse(JSON.stringify(paybacksByShop(owedMonth([[7, 'kim Waitrose (paid 20.00)', 32.3, 0, true]]), ['waitrose'], null))), { waitrose: 32.3 });
+});
+// ---- nationwideMoney / openingSavings: a month's money apart from the cards ----
+// Rows: [desc, amount, need, save time].
+const nwMonth = (checking, more) => Object.assign({ checking: checking.map(([desc, amount, need, clientTs], i) => ({ row: 5 + i, desc, amount, need: !!need, clientTs: clientTs || 0 })), marcus: [], amex: [], barclays: [], budgets: [] }, more);
+const TO_SAVINGS = /^me to savings(?=$| )/, MY_SAVINGS = /^my savings(?=$| )/;
+const nwMoney = (st, prev, skipped) => { const counted = new Map(); sandbox.api.summariseSpend(st, {}, prev, counted); return JSON.parse(JSON.stringify(nationwideMoney(st, counted, TO_SAVINGS, skipped))); };
+test('nationwideMoney: pay, other money in, and what went out; opening balance, card payments, corrections and your own payday savings are left out', () => {
+  same(nwMoney(nwMonth([['start', 12.34], ['paycheck', 2000], ['me to savings', -300], ['Mortgage', -900], ['Cashback', 40], ['Amex CC Payment', -500], ['Bank correction', -1.5]])), { pay: 2000, moneyIn: 40, moneyOut: 900 });
+});
+test('nationwideMoney: what someone pays back for a Nationwide spend comes off it (paid or not, by time or words); yours is what is left', () => {
+  same(nwMoney(nwMonth([['Mortgage', -900, false, 9000], ['kim Mortgage', 450, true, 8997], ['Internet', -30], ['lee Internet', 15, false]])), { pay: 0, moneyIn: 0, moneyOut: 465 });
+});
+test('nationwideMoney: the save time says whose share a row is, whatever the words: people not in the list, paid back since, and a card spend with the same name', () => {
+  same(nwMoney(nwMonth([['Holiday', -500, false, 9000], ['zed Holiday', 250, false, 8997]], { amex: [{ row: 5, desc: 'Holiday', amount: -80, clientTs: 20000 }] })), { pay: 0, moneyIn: 0, moneyOut: 250 });
+  same(nwMoney(nwMonth([['Win', 100, false, 9000], ['zed Win', -50, false, 8997]])), { pay: 0, moneyIn: 50, moneyOut: 0 });
+  same(nwMoney(nwMonth([['Train', -64], ['zed Train', 32]])), { pay: 0, moneyIn: 0, moneyOut: 32 });   // no times: the words
+});
+test('nationwideMoney: the opening balance and the pay are not money in to pass on ("kim Fresh start" is something you owe); an extra line of a passed-on part is', () => {
+  same(nwMoney(nwMonth([['Start', 100], ['paycheck', 2000], ['kim Fresh start', -40, true]])), { pay: 2000, moneyIn: 0, moneyOut: 40 });
+  same(nwMoney(nwMonth([['Cashback', 40], ['kim Cashback', -20, true], ['kim Cashback extra', -5, true], ['kim Cashback less', 2, true]])), { pay: 0, moneyIn: 17, moneyOut: 0 });
+});
+test('nationwideMoney: a payback for a card spend is not money in (it is already off your share), nor is one carried over from last month', () => {
+  const st = nwMonth([['kim Tesco', 20, true], ['kim Old shop', 7, true]], { amex: [{ row: 5, desc: 'Tesco', amount: -50, clientTs: 0 }] });
+  same(nwMoney(st, nwMonth([['kim Old shop', 7, true]])), { pay: 0, moneyIn: 0, moneyOut: 0 });
+});
+test('nationwideMoney: a part of money in that you passed on comes off money in, not on to what went out', () => {
+  same(nwMoney(nwMonth([['Christmas money', 100], ['kim Christmas money', -50, true]])), { pay: 0, moneyIn: 50, moneyOut: 0 });
+});
+test('nationwideMoney: a refund to Nationwide comes off what went out', () => {
+  same(nwMoney(nwMonth([['Train', -60], ['Refund Train', 25]])), { pay: 0, moneyIn: 0, moneyOut: 35 });
+});
+test('nationwideMoney: bills still to pay count (Money Left takes them off too); ones switched off in What if do not', () => {
+  const st = nwMonth([['Rent', -100]], { budgets: [{ row: 7, name: 'Water', amount: -58 }, { row: 8, name: 'Gas', amount: -20 }] });
+  same(nwMoney(st), { pay: 0, moneyIn: 0, moneyOut: 178 });
+  same(nwMoney(st, null, new Set([8])), { pay: 0, moneyIn: 0, moneyOut: 158 });
+});
+test('nationwideMoney: pay + in - out - your cards - own savings + the opening balance is Money Left', () => {
+  const st = nwMonth([['start', 7.5], ['paycheck', 2000], ['me to savings', -300], ['Mortgage', -900, false, 9000], ['kim Mortgage', 450, true, 8997], ['Gift', 30], ['kim Tesco', 20, true]],
+    { amex: [{ row: 5, desc: 'Tesco', amount: -50, clientTs: 0 }], budgets: [{ row: 5, name: 'Water', amount: -58 }] });
+  const m = nwMoney(st), share = sandbox.api.summariseSpend(st, {}, null).share;
+  assert.strictEqual(+(7.5 + m.pay + m.moneyIn - m.moneyOut - share - 300).toFixed(2), sheetFigures(st, new Set()).eomSavingsJ);
+});
+test('openingSavings: the first of your own savings rows, not someone else\'s, not one made days after payday, and 0 with none', () => {
+  const T = 1700000000000, DAY = 86400000, pay = [['paycheck', 2000, false, T - 2]];
+  const marcus = rows => nwMonth(pay, { marcus: rows.map(([desc, amount, clientTs], i) => ({ row: 5 + i, desc, amount, clientTs })) });
+  assert.strictEqual(openingSavings(marcus([['kim savings', 90, T], ['my savings', 300, T], ['my savings', 20, T + 9 * DAY]]), MY_SAVINGS), 300);
+  assert.strictEqual(openingSavings(marcus([['my savings', 20, T + 9 * DAY]]), MY_SAVINGS), 0);
+  assert.strictEqual(openingSavings(marcus([['Start', 900, 0], ['my savings', 300, 0], ['my savings', 20, 0]]), MY_SAVINGS), 300);   // no save times (an older month): the first thing in Marcus
+  assert.strictEqual(openingSavings(marcus([['Start', 900, 0], ['kim savings', 90, 0], ['my savings', 300, 0]]), MY_SAVINGS), 300);   // someone else's savings may come first
+  assert.strictEqual(openingSavings(marcus([['Start', 900, 0], ['Interest', 14, 0], ['my savings', 20, 0]]), MY_SAVINGS), 0);   // further down: saved during the month
+  assert.strictEqual(openingSavings(marcus([['my savings', -40, T], ['kim savings', 90, T]]), MY_SAVINGS), 0);
 });
 test('isPassedOn: a settled less line and a settled refund share show under Paid back', () => {
   const none = [];

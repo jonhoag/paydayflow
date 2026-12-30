@@ -45,6 +45,7 @@ Neutrals are Tailwind **slate**. Brand = **emerald**. **Rose** = errors, destruc
 | Destructive solid (final confirm only) | `bg-rose-600 text-white` | same | Delete anyway |
 | Caution (`CAREFUL`; `CAREFUL_BOX` keeps the words' own colours) | `bg-amber-500/10 border border-amber-500/60 text-amber-700` | `dark:text-amber-300` | question box, waiting banner, What if chip, badge and hint, Moving to Marcus box |
 | Hero ("Money Left") | `bg-emerald-50 border-emerald-200 text-emerald-950` | `dark:bg-[#0E1E1A] dark:border-emerald-900 dark:text-emerald-50` | home |
+| Parts of a month's money (`MONEY_PARTS`: Spending's bars, strip and keys) | saved `bg-emerald-500`, cards `bg-slate-500`, mortgage and bills `bg-slate-300` | saved same, cards `dark:bg-slate-400`, mortgage and bills `dark:bg-slate-600` | always in that order, saved at the bottom or left |
 
 Rules:
 - **Solid green is for action buttons only** (Save, Pay, Create month, the bottom-bar plus). A chosen option in a pick-one row is soft `PICKED`, never solid (a test asserts it). Inside a sheet with a primary button, a chosen big card uses the outline `PICK_ON`, so the button stays the one solid green thing.
@@ -168,6 +169,8 @@ A sheet has **one** solid green button. Destructive is rose tint first, rose sol
 - **Account tile:** `pay-tile relative text-left bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 pl-4 pr-6 py-3 min-w-0`; `text-xs font-medium` caption with the bank mark; figure `kpi-figure tabular-nums whitespace-nowrap`; a `›` cue only while it opens something. Grid `grid-cols-2 min-[720px]:grid-cols-4 gap-2.5`.
 - **Hero:** emerald card, `rounded-2xl p-5`, caps label, figure, one note line.
 - **Inset card in a sheet:** `rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3.5 space-y-2.5`. Caution variant: amber border + `bg-amber-500/10`.
+
+- **Charts (Spending):** bars, never lines or rings; months along the bottom, one letter each below 380px (`yearBarsHtml`). One figure = green bars. A month's money = one bar in the three `MONEY_PARTS` colours, 2px apart, with a key above and every figure in words in the month's card below (beside it on a wide screen): colour is never the only way to tell. The month picked is at full strength, the others faded (half; 30% for the one-figure chart). The view's one big figure is `bigFigure` (`text-3xl`).
 
 ### 5.7 Toasts
 One toast on screen. Use `showToast(msg, opts)` only; never draw your own.

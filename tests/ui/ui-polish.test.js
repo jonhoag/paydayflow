@@ -47,6 +47,8 @@ uiSuite(async ({ open, step }) => {
     for (const opts of [fold, foldApp, foldWhole, foldSideways]) {
       const { ctx, page } = await open(opts);
       await idle(page);
+      // The words of an ordinary day, whatever today is: on payday itself the second part is empty, with no text to measure.
+      await page.evaluate(() => { document.getElementById('dailyLeft').innerHTML = '<span class="font-semibold tabular-nums">£24.10</span> <span>a day</span>'; document.getElementById('dailyPayday').textContent = 'Payday Wed 30 Dec'; });
       const m = await heroMeasure(page);
       console.log('    hero ' + opts.viewport.width + 'x' + opts.viewport.height + ': height ' + m.hero.height.toFixed(1) + ', baselines ' + JSON.stringify(m.base) + ', centres ' + JSON.stringify(m.centre.map(c => +c.toFixed(1))));
       assert.ok(m.hero.height < 70, 'the hero is ' + m.hero.height + 'px tall: not one row');
@@ -150,7 +152,7 @@ uiSuite(async ({ open, step }) => {
   });
 
   await step('spending sheet: it keeps (nearly) one height going from This month to Year', async () => {
-    // (Was 535px at 411 before.) The minimum height, min(700px, 90vh), is a little above the tallest month view at 344, 411 and 749x638.
+    // (Was 535px at 411 before.) The minimum height, min(775px, 92vh), is a little above the tallest month view at 344, 411 and 749x638.
     for (const opts of [foldedPhone, narrow, fold]) {
       const { ctx, page } = await open(opts);
       await idle(page);
