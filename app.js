@@ -2071,7 +2071,7 @@ window.addEventListener('storage', e => {
         const known = rows.filter(r => r.saved !== null), savedOf = r => r.saved;
         if (known.length) {
           const most = pick(known, savedOf, (a, b) => a > b), v = most.saved, pay = most.summary.pay;
-          if (known.some(r => r.saved < v)) notes.push(['Most saved: ' + monthLabel(most.month), fmtGBP0(v) + (pay > 0 ? ', ' + Math.round(v / pay * 100) + '% of your pay.' : '.')]);
+          if (v > 0 && known.some(r => r.saved < v)) notes.push(['Most saved: ' + monthLabel(most.month), fmtGBP0(v) + (pay > 0 ? ', ' + Math.round(v / pay * 100) + '% of your pay.' : '.')]);
           const none = known.filter(r => r.saved <= 0);
           if (none.length && none.length <= 2) { const [names, amounts] = monthsOf(none, savedOf); notes.push(['Nothing saved in ' + names, amounts]); }
         }

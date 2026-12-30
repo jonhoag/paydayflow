@@ -147,6 +147,8 @@ uiSuite(async ({ open, step, errors, dropExpectedSyncErrors }) => {
     assert.ok(/ saved £320, cards £250, mortgage and bills £1,480$/.test(b[11]) && / saved £0, cards £680, /.test(b[9]) && / saved £320, /.test(b[4]), JSON.stringify(b));
     assert.ok(/October 2026 Pay £2,000 Other money in £50 Saved on payday, 30 Oct £320 Cards, your share £250 Mortgage and bills £1,480/.test(t), t);   // the latest month until one is picked
     assert.ok(/What stood out Eating out is up .* A big month for Travel August 2026: £430\. Most months have little or none\. Most saved: March £320, 16% of your pay/.test(t), t);
+    const most = await page.evaluate(list => list.map(saved => yearNotes(saved.map((v, i) => ({ month: ['June', 'July', 'August'][i] + ' Payday 2026', saved: v, summary: { share: 100, pay: 2000, cats: {} } })), true).some(n => /^Most saved/.test(n[0]))), [[0, 0, -50], [300, 300, 300], [300, 200, 300]]);
+    assert.deepStrictEqual(most, [false, false, true]);   // not for £0, nor when every month saved the same
     await page.evaluate(() => setSpendTab('year'));   // opened again: from this device, not asked again
     assert.strictEqual((await calls(page, 'getYearSummaries')).length, before + 1);
   });
