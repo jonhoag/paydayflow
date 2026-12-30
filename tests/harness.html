@@ -80,7 +80,7 @@
   const SPEND_CATEGORIES = ['Groceries', 'Eating out', 'Transport', 'Bills & subscriptions', 'Shopping', 'Travel', 'Entertainment', 'Health', 'Other'];
   // The names the backend sends with every reply (the real ones live only in the private backend).
   const CONFIG = q.get('noconfig') ? null
-    : { people: ['kim', 'lee', 'robin', 'sam', 'jo'], quickSplit: 'kim', spendWords: { 'Entertainment': ['bowling'] }, mySavings: [NEW_MONTH_LABELS.savings] };
+    : { people: ['kim', 'lee', 'robin', 'sam', 'jo'], quickSplit: 'kim', spendWords: { 'Entertainment': ['bowling'] }, mySavings: [NEW_MONTH_LABELS.savings], toSavings: [NEW_MONTH_LABELS.toSavings] };
   const sum = a => +a.reduce((t, x) => t + Number(x.amount || 0), 0).toFixed(2);
   // Like the server's add-times: kept per month by account|row for every add and move (dropped on delete), and sent
   // as each row's clientTs. Rows put straight into the pretend sheet have none, like rows typed into the real one.
@@ -718,6 +718,7 @@
       const amount = (v, nullable) => { if (v === null && nullable) return null; if (typeof v !== 'number' || !isFinite(v) || Math.abs(v) > 1e7) throw new Error('A month summary figure is not an amount.'); return Math.round(v * 100) / 100; };
       const out = { v: 1 };
       ['charged', 'share', 'paidBack', 'savedMine', 'savedTotal', 'left'].forEach(k => { out[k] = amount(sum[k], k === 'savedMine'); });
+      ['pay', 'moneyIn', 'moneyOut', 'opened'].forEach(k => { out[k] = sum[k] === undefined ? null : amount(sum[k], true); });
       if (!sum.cats || typeof sum.cats !== 'object' || Array.isArray(sum.cats)) throw new Error('A month summary needs its categories.');
       out.cats = {};
       Object.keys(sum.cats).forEach(c => {

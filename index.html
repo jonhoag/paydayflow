@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com">
   <!-- Styles are pre-built into tailwind.css (see build-css.js); the service worker keeps a copy for offline use. -->
-  <link rel="stylesheet" href="tailwind.css?v=bf36063fc9">
+  <link rel="stylesheet" href="tailwind.css?v=3b4f5d4636">
   <style>
     /* Inter, served from this site (SIL Open Font License: fonts/OFL.txt): one variable file per set of characters,
        fetched only when the page uses them. Text shows in the fallback font until it arrives. */
@@ -109,7 +109,7 @@
     .pay-tile:disabled .pay-cue { display: none; }
     /* The Spending sheet's Year side gets more room on wider screens (the unfolded phone, a computer). */
     /* One sheet height for This month and Year, so the sheet does not jump when you switch. */
-    #spendModal [role="dialog"]{ min-height: min(700px, 90vh); }
+    #spendModal [role="dialog"]{ min-height: min(775px, 92vh); }
     /* The same for an account's sheet: Pay off, Balance and My bank says are one height (the tallest of them), so switching tabs does not jump. 100%: with the keyboard up the sheet ends where the keyboard starts (--kb), so it is never taller than that room. */
     #payModal [role="dialog"]{ min-height: min(640px, calc(100vh - 80px), 100%); display: flex; flex-direction: column; }
     #payModal [role="dialog"] > .sheet-foot{ margin-top: auto; }   /* the button sits at the bottom on the shorter tab too */
@@ -1201,6 +1201,6 @@
   <!-- The app itself (everything above is only the layout). It runs here, once the page above is in place: net.js
        (talking to the server, saves and the offline outbox) first, then app.js (everything else), which starts it. -->
   <script src="net.js?v=2eba97244e"></script>
-  <script src="app.js?v=9826a85bea"></script>
+  <script src="app.js?v=89502491c2"></script>
 </body>
 </html>
