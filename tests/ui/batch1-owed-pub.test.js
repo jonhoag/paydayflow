@@ -351,6 +351,35 @@ uiSuite(async ({ open, step, errors }) => {
     assert.ok(await page.evaluate(() => pubOn));
   });
 
+  // A row typed into the sheet as "£50 taxi" has the amount where a person's name goes (first owed to you, then owed by you).
+  await step('an amount where a name goes is hidden in Owed, on Home and in the "paid…" sheet, and shows with Pub mode off', async () => {
+    const seen = where => page.evaluate(ss => ss.map(s => { const el = document.querySelector(s); return el.innerHTML.replace(/data-person="[^"]*"/g, '').includes('£50'); }), where);
+    for (const amount of [12, -12]) {
+      const paidSheet = amount > 0, where = ['.owed-groups', '.owed-summary', ...(paidSheet ? ['#owedPayModal'] : [])];   // (the sheet only opens for someone who owes you)
+      await page.evaluate(a => {
+        if (!pubOn) togglePub();
+        state.checking = state.checking.filter(r => !/^£50 /.test(r.desc)).concat([{ row: 951, desc: '£50 taxi', amount: a, need: true }, { row: 952, desc: '£50 refund', amount: -2, need: true }]);
+        renderAll(); setSplitPanel('pending'); setView('pending');
+        if (a > 0) openOwedPay('£50');
+      }, amount);
+      if (paidSheet) {   // more than is owed: the red line names them
+        await page.fill('#owedPayAmount', '900');
+        assert.match(await page.textContent('#owedPayMsg'), /^£••• owes £•••, so £••• is more than that/);
+      }
+      assert.deepStrictEqual(await seen(where), where.map(() => false), 'Pub mode on, ' + amount);
+      assert.deepStrictEqual(await leaks(page), [], 'leaks, ' + amount);
+      await page.evaluate(() => togglePub());
+      assert.deepStrictEqual(await seen(where), where.map(() => true), 'Pub mode off, ' + amount);
+      if (paidSheet) {
+        assert.strictEqual(await page.textContent('#owedPayTitle'), '£50 paid');
+        await page.evaluate(() => togglePub());   // on again while the sheet is open
+        assert.strictEqual(await page.textContent('#owedPayTitle'), '£••• paid');
+        await page.evaluate(() => closeOwedPay());
+      }
+    }
+    await page.evaluate(() => { state.checking = state.checking.filter(r => !/^£50 /.test(r.desc)); if (!pubOn) togglePub(); renderAll(); });
+  });
+
   await step('the Send message still carries the real figures while Pub mode is on', async () => {
     await page.evaluate(([a]) => {
       if (!state.checking.some(r => r.desc === 'kim Tesco')) state.checking.push({ row: 901, desc: 'kim Tesco', amount: 23.4, need: true, clientTs: a });
