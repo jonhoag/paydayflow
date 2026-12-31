@@ -146,6 +146,51 @@ uiSuite(async ({ open, step }) => {
     await ctx.close();
   });
 
+  // A spend still in the queue (waiting, or set aside in Not sent) whose "saving…" rows a sync has taken off the screen: its
+  // people are left alone all the same, until it is saved or removed.
+  const QUEUED = {
+    'an I owe': { merchant: 'Theatre', person: 'kim', grossAmount: 30, iOwe: true },
+    'a share': { merchant: 'Shoes', grossAmount: 80, account: 'amex', splits: [{ person: 'kim', amount: 40, need: true }], marcusShare: 0, markNeed: true },
+    'the Undo of a deleted Owed line': { merchant: 'kim Theatre', grossAmount: 30, isRefund: false, account: 'checking', splits: [], marcusShare: 0, markNeed: false, need: true },
+    'the Undo of a deleted spend': { restore: true, spend: { acct: 'amex', desc: 'Shoes', amount: -80 }, rows: [{ acct: 'checking', desc: 'kim Shoes', amount: 40, need: true, tsBack: 3 }], untrim: [] },
+    'the Undo of a deleted spend, part paid': { restore: true, spend: { acct: 'amex', desc: 'Shoes', amount: -80 }, rows: [], untrim: [{ row: 91, expect: { desc: 'kim Taxi', amount: 9.5, need: false }, back: { desc: 'kim Taxi (paid 9.50)', amount: 40 } }] },
+  };
+  const NOT_OWED = {
+    'a share already paid': { merchant: 'Shoes', grossAmount: 80, account: 'amex', splits: [{ person: 'kim', amount: 40, need: false }], marcusShare: 0, markNeed: false },
+    'a spend of your own': { merchant: 'kim Shoes', grossAmount: 80, account: 'amex', splits: [], marcusShare: 0, markNeed: false },
+    'a share in another month': { sheetName: 'June Payday 2020', merchant: 'Shoes', grossAmount: 80, account: 'amex', splits: [{ person: 'kim', amount: 40, need: true }], marcusShare: 0, markNeed: true },
+  };
+  await step('a queued spend no longer on screen: "Everyone paid" and "All paid back" leave its people alone, and only them', async () => {
+    const { ctx, page } = await open(touch(411, 847));
+    await seedSheet(page, [[91, 'kim Taxi', 9.5], [92, 'kim Cinema', 12], [93, 'lee Lunch', 7.1], [94, 'lee Tea', 3], [95, 'robin Lunch', 5]]);
+    // (set aside, so nothing sends it while the test looks)
+    const queue = payload => page.evaluate(p => { saveOutbox(p ? [{ id: 'q1', payload: { sheetName: activeMonth, clientId: 'q1', ...p }, setAside: 'Made up.' }] : []); updateSyncUi(); renderAll(); return [settleAllKeys().sort(), [...document.querySelectorAll('.owed-groups [data-action="handleSettlePerson"]')].map(b => b.dataset.person).sort()]; }, payload);
+    for (const [what, p] of Object.entries(QUEUED)) assert.deepStrictEqual(await queue(p), [['lee', 'robin'], ['lee']], what);
+    for (const [what, p] of Object.entries(NOT_OWED)) assert.deepStrictEqual(await queue(p), [['kim', 'lee', 'robin'], ['kim', 'lee']], what);
+    // The real thing: a sync takes the "saving…" row away; Remove in Not sent lets the person be cleared again.
+    await queue(QUEUED['an I owe']);
+    await page.evaluate(() => { state.checking.push({ row: 98, desc: 'kim Theatre', amount: -30, need: true, pending: true }); renderAll(); forceSyncSheet(); });
+    await page.waitForFunction(() => apiInflight === 0 && !state.checking.some(r => r.pending), null, { timeout: 8000 });
+    const s = await sendsAndSettles(page, 'settleAllNeeds', () => page.click('#btnSettleAll'));
+    assert.deepStrictEqual([...s.rows].sort(), [93, 94, 95]);
+    assert.deepStrictEqual(await stillOwed(page), [['kim Cinema', 'kim Taxi'], ['kim Cinema', 'kim Taxi']]);
+    assert.ok(!(await visible(page, '.owed-groups [data-action="handleSettlePerson"]')));
+    await page.evaluate(() => removeSetAside('q1'));
+    await page.waitForSelector('.owed-groups [data-action="handleSettlePerson"][data-person="kim"]', { timeout: 8000 });
+    await ctx.close();
+  });
+
+  await step('a queued savings share leaves the savings line alone', async () => {
+    const { ctx, page } = await open(touch(411, 847));
+    await seedSheet(page, [[91, 'savings Taxi', 9.5], [92, 'kim Cinema', 12], [93, 'lee Lunch', 7.1]]);
+    const keys = (markNeed, share = 80) => page.evaluate(([m, marcusShare]) => { saveOutbox([{ id: 'q1', payload: { sheetName: activeMonth, clientId: 'q1', merchant: 'Shoes', grossAmount: 80, account: 'amex', splits: [], marcusShare, markNeed: m }, setAside: 'Made up.' }]); return settleAllKeys().sort(); }, [markNeed, share]);
+    assert.deepStrictEqual(await keys(true), ['kim', 'lee']);
+    assert.deepStrictEqual(await keys(false), ['kim', 'lee', 'savings']);
+    assert.deepStrictEqual(await keys(true, 0), ['kim', 'lee', 'savings'], 'a spend savings has no share of');
+    await page.evaluate(() => saveOutbox([]));
+    await ctx.close();
+  });
+
   await step('"Kim paid…": the list is in the order it clears, before and after an amount is typed', async () => {
     const { ctx, page } = await open(touch(411, 847));
     await page.evaluate(OWED);

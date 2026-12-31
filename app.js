@@ -3341,14 +3341,25 @@ window.addEventListener('storage', e => {
     }
     // The Owed model over what is on screen. Rows still saving join in too, under a text row id ("p0"), so they show
     // "saving…" but can never be ticked or planned for a payment (those use owedLines(state): saved rows only).
+    // `saving`: a line of theirs is still saving, on screen or only in the queue. "All paid back" and "Everyone paid" leave them
+    // until it is saved: half of what is between you is not to be cleared.
     function owedGroupsNow() {
       let n = 0;
-      return owedLines({ checking: state.checking.map(r => r.pending ? { ...r, pending: false, row: 'p' + n++ } : r) });
+      const queued = queuedOwedKeys();
+      return owedLines({ checking: state.checking.map(r => r.pending ? { ...r, pending: false, row: 'p' + n++ } : r) })
+        .map(g => ({ ...g, saving: g.lines.some(lineSaving) || queued.has(g.key) }));
     }
     const lineSaving = l => typeof l.row === 'string';
-    // Someone with a line still saving is not cleared by "All paid back" or "Everyone paid" until it is saved: only saved
-    // rows can be cleared, and half of what is between you is not to be.
-    const groupSaving = g => g.lines.some(lineSaving);
+    // What is in the queue for the month on screen (waiting, being sent or set aside). A sync takes its "saving…" rows off the screen.
+    const queuedHere = () => loadOutbox().filter(x => { const p = x.payload || {}; return !p.sheetName || p.sheetName === activeMonth; });
+    // The people (owedPerson keys) whose Owed lines will change when the queue is sent: an I owe, a share or the savings share still
+    // owed, or the Undo of a deleted line or spend. (queuedFor says which accounts change: a new kind of save goes in both.)
+    function queuedOwedKeys() {
+      const words = queuedHere().flatMap(({ payload: p = {} }) => p.restore
+        ? (p.rows || []).filter(r => r.acct === 'checking' && r.need).map(r => r.desc).concat((p.untrim || []).map(t => t.back.desc))
+        : [p.iOwe && p.person, p.need && p.merchant, p.markNeed && Number(p.marcusShare) > 0 && 'savings', ...(p.splits || []).map(s => s.need && s.person)]);
+      return new Set(words.filter(Boolean).map(w => owedPerson(w).key));
+    }
     // Only a person who owes you something (never the month's own "savings" share, which is money moved, not paid back by a person).
     const canPayBack = g => g.net > 0 && g.key !== 'savings';
     // ---- "Send them what they owe": a plain message for the phone's own share sheet (copied, on a computer) ----
@@ -3407,6 +3418,7 @@ window.addEventListener('storage', e => {
           + `<span class="block text-rose-600 dark:text-rose-400">You owe ${esc(fmtGBP(youOwe))}</span>`;
 
       showSettleAll();
+      const who = g => esc(onScreen(g.name));   // (a row typed into the sheet as "£50 taxi" has a figure for a name)
       const avatar = g => `<span class="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center text-sm font-bold" style="background:${personColour(g.key)}26;color:${personColour(g.key)}">${esc(g.name.charAt(0) || '?')}</span>`;
       const now = new Date();
       // The faint lines under an item's name: the day it was saved (a row typed into the sheet has none: no made-up day), and,
@@ -3423,8 +3435,8 @@ window.addEventListener('storage', e => {
       const summary = `<div class="owed-summary">${groups.map(g => `
           <button type="button" data-action="setView" data-arg="pending" class="w-full py-2 flex items-center gap-3 text-left">
             ${avatar(g)}
-            <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-900 dark:text-white truncate">${esc(onScreen(g.name))}</span>
-              <span class="block text-xs text-slate-600 dark:text-slate-300">${g.net <= -0.005 ? 'You owe ' + esc(g.name) : count(g)}</span></span>
+            <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-900 dark:text-white truncate">${who(g)}</span>
+              <span class="block text-xs text-slate-600 dark:text-slate-300">${g.net <= -0.005 ? 'You owe ' + who(g) : count(g)}</span></span>
             <span class="shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${amtTone(g.net)}">${fmtSigned(g.net)}</span>
             <span class="text-slate-400">${icon('chevron_right', 'w-4 h-4')}</span>
           </button>`).join('')}
@@ -3435,10 +3447,10 @@ window.addEventListener('storage', e => {
           <div class="py-2">
             <div class="flex items-center gap-3 py-1">
               ${avatar(g)}
-              <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-900 dark:text-white truncate">${esc(g.name)}</span>
+              <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-900 dark:text-white truncate">${who(g)}</span>
                 <span class="block text-xs text-slate-600 dark:text-slate-300 tabular-nums">${count(g)} · ${g.net <= -0.005
-                  ? `<span class="text-rose-600 dark:text-rose-400">you owe ${esc(g.name)} ${esc(fmtGBP(-g.net))}</span>` : fmtSigned(g.net)}</span></span>
-              ${g.lines.length > 1 && !groupSaving(g) ? `<button type="button" data-person="${esc(g.key)}" data-action="handleSettlePerson" aria-label="All paid back, ${esc(g.name)}" class="${PILL_GO}">All paid back</button>` : ''}
+                  ? `<span class="text-rose-600 dark:text-rose-400">you owe ${who(g)} ${esc(fmtGBP(-g.net))}</span>` : fmtSigned(g.net)}</span></span>
+              ${g.lines.length > 1 && !g.saving ? `<button type="button" data-person="${esc(g.key)}" data-action="handleSettlePerson" aria-label="All paid back, ${who(g)}" class="${PILL_GO}">All paid back</button>` : ''}
             </div>
             ${g.lines.map(l => `
               <div class="pl-11 py-1.5 flex items-center gap-2 text-sm">
@@ -3446,12 +3458,12 @@ window.addEventListener('storage', e => {
                 <span class="shrink-0 whitespace-nowrap tabular-nums ${amtTone(l.owed)}">${fmtSigned(l.owed)}</span>
                 ${lineSaving(l)
                   ? SAVING_TAG
-                  : `<button type="button" data-action="markPaidBack" data-row="${l.row}" aria-label="Mark ${esc(g.name)} ${esc(onScreen(l.what))} paid back" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
+                  : `<button type="button" data-action="markPaidBack" data-row="${l.row}" aria-label="Mark ${who(g)} ${esc(onScreen(l.what))} paid back" class="${TICK_BTN}">${icon('check', 'w-3.5 h-3.5')}</button>`}
               </div>`).join('')}
             ${g.net > 0 ? `<div class="pl-11 max-[399px]:pl-0 flex flex-wrap gap-x-4">
-              ${canPayBack(g) && g.lines.some(l => !lineSaving(l)) ? `<button type="button" data-person="${esc(g.key)}" data-action="openOwedPay" aria-label="Record what ${esc(g.name)} paid"
-                      class="${link}">${icon('pound', 'w-3.5 h-3.5')}${esc(g.name)} paid…</button>` : ''}
-              <button type="button" data-person="${esc(g.key)}" data-action="shareOwed" aria-label="Send what they owe, ${esc(g.name)}"
+              ${canPayBack(g) && g.lines.some(l => !lineSaving(l)) ? `<button type="button" data-person="${esc(g.key)}" data-action="openOwedPay" aria-label="Record what ${who(g)} paid"
+                      class="${link}">${icon('pound', 'w-3.5 h-3.5')}${who(g)} paid…</button>` : ''}
+              <button type="button" data-person="${esc(g.key)}" data-action="shareOwed" aria-label="Send what they owe, ${who(g)}"
                       class="${link}">${icon('share', 'w-3.5 h-3.5')}Send what they owe</button>
             </div>` : ''}
           </div>`).join('')}</div>`;
@@ -3503,7 +3515,6 @@ window.addEventListener('storage', e => {
       owedPayKey = personKey;
       document.getElementById('owedPayAmount').value = '';
       clearFieldError('owedPayAmount');
-      document.getElementById('owedPayTitle').textContent = g.name + ' paid';
       renderOwedPay();
       document.getElementById('owedPayModal').classList.remove('hidden');
       document.getElementById('owedPayAmount').focus();
@@ -3524,8 +3535,9 @@ window.addEventListener('storage', e => {
       const plan = has && !unreadable ? planPayment(g.lines, typed, g.name) : null;
       const byRow = new Map(g.lines.map(l => [l.row, l]));
       const shown = plan && plan.ok ? plan.preview : payOrder(g.lines).map(l => ({ row: l.row, state: 'untouched', left: l.owed, paid: l.paid }));
-      const now = new Date();
-      document.getElementById('owedPayHint').textContent = 'Ticks off the oldest first.' + (g.lines.some(l => l.owed < 0) ? ' What you owe ' + g.name + ' comes off first.' : '');
+      const now = new Date(), name = onScreen(g.name);
+      document.getElementById('owedPayTitle').textContent = name + ' paid';
+      document.getElementById('owedPayHint').textContent = 'Ticks off the oldest first.' + (g.lines.some(l => l.owed < 0) ? ' What you owe ' + name + ' comes off first.' : '');
       document.getElementById('owedPayList').innerHTML = shown.map(p => {
         const l = byRow.get(p.row), done = p.state === 'cleared', part = p.state === 'part';
         const day = dayLabel(l.ts, now, true), left = l.owed > 0 && (part || p.paid > 0) ? esc(fmtGBP(p.left)) + ' left' : '';
@@ -3590,9 +3602,9 @@ window.addEventListener('storage', e => {
 
     // Who "Everyone paid" clears: everyone but the people you owe on balance (Jon, 2026-12-24: what he owes is left alone).
     // Someone who owes you on balance (or is all square) is cleared whole, the odd line you owe them included, as their own
-    // "All paid back" does; so is the month's savings share. Someone with a line still saving waits (groupSaving).
+    // "All paid back" does; so is the month's savings share. Someone with a line still saving waits (owedGroupsNow).
     function settleAllKeys() {
-      return owedGroupsNow().filter(g => g.side !== 'owe' && !groupSaving(g)).map(g => g.key);
+      return owedGroupsNow().filter(g => g.side !== 'owe' && !g.saving).map(g => g.key);
     }
     // Shown on the Still owed list only (it acts on that list), and only for two people or more: with one, their own
     // "All paid back" (or the item's tick) does the same job.
@@ -4780,10 +4792,10 @@ window.addEventListener('storage', e => {
     }
     // The first thing in the queue that will change this account's rows when sent: a spend, refund, correction or payment on it
     // (a payment's `payFrom` too), an I owe or shares (they land on Nationwide), a Marcus share, or an Undo that puts rows back.
+    // (queuedOwedKeys says which people's Owed lines change: a new kind of save goes in both.)
     function queuedFor(acct) {
-      return loadOutbox().find(x => {
+      return queuedHere().find(x => {   // (another month's rows are not in the balance on screen)
         const p = x.payload || {};
-        if (p.sheetName && p.sheetName !== activeMonth) return false;   // (another month's rows are not in the balance on screen)
         const marcus = Number(p.marcusShare) > 0, shares = (p.splits || []).length > 0 || p.iOwe || marcus;   // (a savings share is a Marcus row and a Nationwide one)
         const accts = p.restore ? [p.spend && p.spend.acct, ...(p.rows || []).map(r => r.acct), (p.untrim || []).length > 0 && 'checking'] : [p.account || 'checking', p.payFrom, shares && 'checking', marcus && 'marcus'];
         return accts.includes(acct);
